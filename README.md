@@ -96,3 +96,11 @@ Improve a site's internal linking from Google Search Console data. Guards every 
 > `npx -y skills add microlinkhq/skills/weekly-summary`
 
 Fill your section of the team's weekly meeting page in Notion with what you shipped since the last meeting, built from your git commits across every repo in a workspace folder. Groups work by repo, writes one outcome per bullet, links every public page, pull request and package, verifies each link answers 200, and adds screenshots of visual changes. Use when the user invokes /weekly-summary, asks to fill or write their weekly update, weekly meeting notes, "what I did this week" in Notion, or shares a Weekly Meeting page link.
+
+### teardown
+
+> `npx -y skills add microlinkhq/skills/teardown`
+
+Creates technical illustrations of physical objects and of how things work, such as display pixels or interface layers, with coherent views, fine linework and part fills. Use when the user invokes /teardown, or asks for a technical drawing, an exploded view, an assembly or section drawing, or line-art icons of an object or concept, as a preview page with SVG, PNG and PDF downloads.
+
+Created by [Jakub Krehel](https://github.com/jakubkrehel), MIT licensed.
