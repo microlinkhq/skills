@@ -7,6 +7,12 @@
 
 Always use `pnpm` as the package manager. Use when installing, adding, or removing dependencies, running scripts, or any npm/yarn/pnpm command. Replaces npm and yarn with pnpm equivalents.
 
+### create-local-skill
+
+> `npx -y skills add microlinkhq/skills/create-local-skill`
+
+Create project-local skills for Cursor and Claude Code when users ask to create, add, or update reusable repo instructions.
+
 ### microlink
 
 > `npx -y skills add microlinkhq/skills/microlink`
@@ -77,7 +83,7 @@ Visual regression diffs between two URLs or two images with microlink difftool, 
 
 > `npx -y skills add microlinkhq/skills/loop-review`
 
-Drives each pull request it is given to an empty code review and an empty simplification: loops `/code-review-and-quality`, testing every sibling of every condition the diff adds. The sibling list is the names that statement contains, including a name it leaves allowed. It is not every type or spelling that could be written in its place. Mutate each condition, then `/code-simplification`, and push every fix to the pull request branch. Reviews in the tree the feature was written in when it is clean, and keeps one tree per pull request between runs. Use when the user invokes `/loop-review` with one or more GitHub pull request or GitLab merge request URLs, `owner/repo#number` or `group/project!number` references.
+Drives each pull request it is given to an empty code review and an empty simplification: loops the code-review-and-quality skill, testing every sibling of every condition the diff adds. The sibling list is the names that statement contains, including a name it leaves allowed, plus every member of a set the statement must cover (programs a gate checks, files an image copies). It is not every type or spelling that could be written in its place. Mutate each condition, then the code-simplification skill, and push every fix to the pull request branch. Then runs the autopilot skill on it: review comments, conflicts and CI until the pull request is merge-ready. Reviews in the tree the feature was written in when it is clean, and keeps one tree per pull request between runs. Use when the user invokes /loop-review with one or more GitHub pull request or GitLab merge request URLs, owner/repo#number or group/project!number references.
 
 ### seo-link-building
 
@@ -90,9 +96,3 @@ Improve a site's internal linking from Google Search Console data. Guards every 
 > `npx -y skills add microlinkhq/skills/weekly-summary`
 
 Fill your section of the team's weekly meeting page in Notion with what you shipped since the last meeting, built from your git commits across every repo in a workspace folder. Groups work by repo, writes one outcome per bullet, links every public page, pull request and package, verifies each link answers 200, and adds screenshots of visual changes. Use when the user invokes /weekly-summary, asks to fill or write their weekly update, weekly meeting notes, "what I did this week" in Notion, or shares a Weekly Meeting page link.
-
-### youtube-dl-exec
-
-> `npx -y skills add microlinkhq/skills/youtube-dl-exec`
-
-Run `yt-dlp` from Node.js using `youtube-dl-exec` for metadata extraction, media downloads, subtitle workflows, and subprocess control. Use when the user mentions `youtube-dl-exec`, `yt-dlp` automation, downloading media, or extracting structured video information.

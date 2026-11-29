@@ -21,7 +21,14 @@ mkdir -p .agents/skills/<skill-name>
 
 ### Step 3: Write the SKILL.md
 
-Create `.agents/skills/<skill-name>/SKILL.md` following the `create-skill` skill guidelines. Read its references as needed for structure, best practices, and examples.
+Create `.agents/skills/<skill-name>/SKILL.md`:
+
+- Start with YAML frontmatter that has a `name` and a `description`. The `name` is the directory name. The `description` is at most 1024 characters. It says what the skill does and when to use it, with words users would type.
+- Write the body as short, imperative steps, in the order they run.
+- Put long reference material in separate files in the skill directory, and say in `SKILL.md` when to read each one.
+- Put work that must give the same result every time in a script, and run the script from a step.
+
+If a `create-skill` skill is available, such as the one built into Cursor, read it for more structure and examples.
 
 ### Step 4: Set Up the Symlink
 

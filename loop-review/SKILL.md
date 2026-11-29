@@ -2,13 +2,13 @@
 name: loop-review
 description: >-
   Drives each pull request it is given to an empty code review and an empty
-  simplification: loops /code-review-and-quality, testing every sibling of
+  simplification: loops the code-review-and-quality skill, testing every sibling of
   every condition the diff adds. The sibling list is the names that statement
   contains, including a name it leaves allowed, plus every member of a set
   the statement must cover (programs a gate checks, files an image copies). It
   is not every type or spelling that could be written in its place. Mutate each condition, then
-  /code-simplification, and push every fix to the pull request branch. Then
-  runs /autopilot on it: review comments, conflicts and CI until the pull
+  the code-simplification skill, and push every fix to the pull request branch. Then
+  runs the autopilot skill on it: review comments, conflicts and CI until the pull
   request is merge-ready. Reviews in the tree the feature was written in when
   it is clean, and keeps one tree per pull request between runs. Use when the user invokes /loop-review with
   one or more GitHub pull request or GitLab merge request URLs, owner/repo#number
@@ -18,7 +18,7 @@ disable-model-invocation: true
 
 # Loop Review
 
-Two loops, in this order, on each pull request: review until a pass is empty, then simplify until a pass is empty. Then Autopilot: run /autopilot until the pull request is merge-ready.
+Two loops, in this order, on each pull request: review until a pass is empty, then simplify until a pass is empty. Then Autopilot: run the `autopilot` skill until the pull request is merge-ready.
 
 One invocation owns the whole surface. Finish every sibling of every condition in this run. The next invocation is not where a name on this run's list is allowed to appear. A type or spelling the statement does not contain is not on that list. The exception is a list whose job is to check or supply every member of a set (Sibling walk): every member of that set is on the list, named in the statement or not.
 
@@ -57,8 +57,8 @@ Every tool call re-sends the whole conversation, so the cost of a run is its num
 
 ## Terms
 
-- **Finding**: anything `/code-review-and-quality` names, at any severity (Critical, required, Nit, Optional, Consider, FYI); a sentence that a test, command, or check was not run; an untested sibling; a sibling that failed, including one set aside as unrealistic, private, a known limit, or out of scope; a mutation that stays green for a name on the sibling list, including a ban of a name the condition leaves allowed. A green mutation that adds a type or spelling the statement does not name is not a finding.
-- **Simplification**: a change `/code-simplification` would make.
+- **Finding**: anything the `code-review-and-quality` skill names, at any severity (Critical, required, Nit, Optional, Consider, FYI); a sentence that a test, command, or check was not run; an untested sibling; a sibling that failed, including one set aside as unrealistic, private, a known limit, or out of scope; a mutation that stays green for a name on the sibling list, including a ban of a name the condition leaves allowed. A green mutation that adds a type or spelling the statement does not name is not a finding.
+- **Simplification**: a change the `code-simplification` skill would make.
 - **Pass**: one run of one skill on the diff as it is now. It judges without regard to earlier verdicts or severity labels. The run keeps a log of every pass's findings and fixes, used only to detect oscillation and to write the report. A pass never reads that log.
 - **Empty pass**: a pass that lists nothing. A review pass is empty only after every sibling of the diff as it is now has been run. A sibling left unrun, or run and then set aside, means the pass is not empty.
 - **Condition**: a branch, guard, or match the diff adds.
@@ -108,7 +108,7 @@ Arm the objective once, immediately after Setup and before the first pass: the b
 - If the host has no goal tool, print the objective. It is the goal: the run does not end and does not hand control back until Autopilot ends.
 
 ```text
-On <PR>, run /code-review-and-quality until a fresh pass lists zero findings, then /code-simplification until a fresh pass lists zero simplifications; if simplification edits the diff, review again. Stop the loops only when a review pass and the simplification pass after it both list nothing, as loop-review's Exit defines it; then run /autopilot on <PR> as loop-review's Autopilot defines it, and end only when Autopilot ends. Every severity is work, a check that was not run is an open finding (run it, or stop as BLOCKED naming the missing input; do not relabel it FYI), and a pass is empty only after its whole sibling walk and every mutation ran. "Nothing to promote" and "no code change left" are not exits. Arm this objective unchanged: do not add "with a concrete fix", "promotable", or any other qualifier.
+On <PR>, follow the code-review-and-quality skill until a fresh pass lists zero findings, then the code-simplification skill until a fresh pass lists zero simplifications; if simplification edits the diff, review again. Stop the loops only when a review pass and the simplification pass after it both list nothing, as loop-review's Exit defines it; then follow the autopilot skill on <PR> as loop-review's Autopilot defines it, and end only when Autopilot ends. Every severity is work, a check that was not run is an open finding (run it, or stop as BLOCKED naming the missing input; do not relabel it FYI), and a pass is empty only after its whole sibling walk and every mutation ran. "Nothing to promote" and "no code change left" are not exits. Arm this objective unchanged: do not add "with a concrete fix", "promotable", or any other qualifier.
 ```
 
 Start the first review pass in the same turn.
