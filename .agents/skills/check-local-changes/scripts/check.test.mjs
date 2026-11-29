@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+
+const CHECK = join(import.meta.dirname, 'check.js')
+
+const skill = (name, description = 'Does one thing.') =>
+  `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n`
+
+const section = name => `### ${name}\n\n> \`npx -y skills add microlinkhq/skills/${name}\`\n\nDoes one thing.\n`
+
+const env = {
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+  XDG_CONFIG_HOME: '/dev/null'
+}
+
+const setup = (t, files) => {
+  const root = mkdtempSync(join(tmpdir(), 'check-skills-'))
+  t.after(() => rmSync(root, { recursive: true }))
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.test', ...args], { cwd: root, env })
+  const write = (path, content) => {
+    mkdirSync(join(root, path, '..'), { recursive: true })
+    writeFileSync(join(root, path), content)
+  }
+  git('init', '-q')
+  for (const [path, content] of Object.entries(files)) write(path, content)
+  git('add', '-A')
+  git('-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'init')
+  const check = () => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [CHECK], { cwd: root, env, encoding: 'utf8' })
+    return { status, output: stdout + stderr }
+  }
+  return { check, write }
+}
+
+const VALID = { 'README.md': section('one'), 'one/SKILL.md': skill('one') }
+
+test('a valid repo passes, with and without local changes', t => {
+  const { check, write } = setup(t, VALID)
+  assert.equal(check().status, 0)
+  write('one/notes.md', 'notes')
+  assert.equal(check().status, 0)
+})
+
+test('a README section for a deleted skill fails, even when nothing changed', t => {
+  const { check } = setup(t, { ...VALID, 'README.md': section('one') + section('gone') })
+  const { status, output } = check()
+  assert.equal(status, 1)
+  assert.match(output, /README\.md lists `gone` but gone\/SKILL\.md does not exist/)
+})
+
+test('a README section whose folder has no SKILL.md fails', t => {
+  const { check } = setup(t, { ...VALID, 'README.md': section('one') + section('empty'), 'empty/notes.md': 'notes' })
+  assert.equal(check().status, 1)
+})
+
+test('every skill is checked, not only the changed ones', t => {
+  const { check, write } = setup(t, {
+    'README.md': section('one') + section('two'),
+    'one/SKILL.md': skill('one'),
+    'two/SKILL.md': skill('other')
+  })
+  write('one/notes.md', 'notes')
+  const { status, output } = check()
+  assert.equal(status, 1)
+  assert.match(output, /two\/SKILL\.md frontmatter name is `other`, expected `two`/)
+})
+
+test('a skill missing from the README fails, also when its name starts another one', t => {
+  const { check } = setup(t, { 'README.md': section('one-more'), 'one/SKILL.md': skill('one'), 'one-more/SKILL.md': skill('one-more') })
+  const { status, output } = check()
+  assert.equal(status, 1)
+  assert.match(output, /README\.md has no `### one` section/)
+})
+
+test('each section needs its own install command', t => {
+  const { check } = setup(t, {
+    'README.md': `${section('one-more').replace('### one-more', '### one')}\n${section('one-more')}\n${section('one').split('\n')[2]}\n`,
+    'one/SKILL.md': skill('one'),
+    'one-more/SKILL.md': skill('one-more')
+  })
+  const { status, output } = check()
+  assert.equal(status, 1)
+  assert.match(output, /`### one` section has no install command/)
+})
+
+test('a companion skill stays out of the README, also with a folded description', t => {
+  const folded = ['>', '>-', '>+', '|', '|-'].map(style => `${style}\n  Not an entry point.\n  Open it from one.`)
+  for (const description of ['Not an entry point. Open it from one.', ...folded]) {
+    const { check } = setup(t, { ...VALID, 'two/SKILL.md': skill('two', description) })
+    assert.equal(check().status, 0)
+  }
+})
+
+test('a companion skill cannot link outside its folder either', t => {
+  const companion = `${skill('two', 'Not an entry point.')}\n[one](../one/SKILL.md)\n`
+  assert.equal(setup(t, { ...VALID, 'two/SKILL.md': companion }).check().status, 1)
+})
+
+test('a folded description counts its text toward the limit', t => {
+  const fold = length => `>-\n  ${'a'.repeat(length - 2)}\n  b`
+  assert.equal(setup(t, { ...VALID, 'one/SKILL.md': skill('one', fold(1024)) }).check().status, 0)
+  const { status, output } = setup(t, { ...VALID, 'one/SKILL.md': skill('one', fold(1025)) }).check()
+  assert.equal(status, 1)
+  assert.match(output, /description is 1025 chars/)
+})
+
+test('a field after a folded description is not part of it', t => {
+  const description = `>-\n  ${'a'.repeat(1024)}\nmetadata:\n  internal: true`
+  assert.equal(setup(t, { ...VALID, 'one/SKILL.md': skill('one', description) }).check().status, 0)
+})
+
+test('a folder without SKILL.md or a README section only warns', t => {
+  const { status, output } = setup(t, { ...VALID, 'empty/notes.md': 'notes' }).check()
+  assert.equal(status, 0)
+  assert.match(output, /`empty\/` has no SKILL\.md and no README entry/)
+})
+
+test('a relative link out of the skill fails, a link inside it or a full URL passes', t => {
+  const withLink = link => setup(t, { ...VALID, 'one/SKILL.md': `${skill('one')}\n[two](${link})\n` }).check()
+  for (const link of ['../two/SKILL.md', './../two/SKILL.md', 'docs/../../two/SKILL.md']) {
+    const { status, output } = withLink(link)
+    assert.equal(status, 1, link)
+    assert.match(output, /one\/SKILL\.md links outside its folder/)
+  }
+  assert.equal(withLink('notes.md) and [three](../three/SKILL.md').status, 1)
+  for (const link of ['notes.md', './docs/../notes.md', 'https://example.com/a/../../../../b']) {
+    assert.equal(withLink(link).status, 0, link)
+  }
+})
+
+test('a changed folder without SKILL.md and a junk file fail', t => {
+  const { check, write } = setup(t, VALID)
+  write('draft/notes.md', 'notes')
+  write('one/.DS_Store', '')
+  const { status, output } = check()
+  assert.equal(status, 1)
+  assert.match(output, /draft\/SKILL\.md is missing/)
+  assert.match(output, /junk file staged for commit: one\/\.DS_Store/)
+})

@@ -2,10 +2,8 @@
 'use strict'
 
 /**
- * Validates uncommitted changes in the microlinkhq/skills repo.
- *
- * Failures (exit 1) are scoped to files touched by the working tree so the
- * check stays green on pre-existing drift, which is reported as warnings.
+ * Validates every skill in the microlinkhq/skills repo, its README entry, and
+ * the uncommitted changes.
  */
 
 const { execSync } = require('child_process')
@@ -33,16 +31,25 @@ const changedPaths = () =>
       return arrow === -1 ? entry : entry.slice(arrow + 4)
     })
 
+const BLOCK_SCALAR = /^[>|][+-]?$/
+
 const parseFrontmatter = file => {
   const content = fs.readFileSync(file, 'utf8')
   const match = content.match(/^---\n([\s\S]*?)\n---/)
   if (!match) return null
   const fields = {}
+  let block = null
   for (const line of match[1].split('\n')) {
-    const sep = line.indexOf(':')
-    if (sep > 0 && !/^\s/.test(line)) {
-      fields[line.slice(0, sep).trim()] = line.slice(sep + 1).trim()
+    if (/^\s/.test(line)) {
+      if (block) fields[block] = `${fields[block]} ${line.trim()}`.trim()
+      continue
     }
+    const sep = line.indexOf(':')
+    if (sep <= 0) continue
+    const key = line.slice(0, sep).trim()
+    const value = line.slice(sep + 1).trim()
+    block = BLOCK_SCALAR.test(value) ? key : null
+    fields[key] = block ? '' : value
   }
   return fields
 }
@@ -55,15 +62,26 @@ const skillDirs = () =>
 
 const readmeSections = () => {
   const content = fs.readFileSync(README, 'utf8')
-  return [...content.matchAll(/^### (.+)$/gm)].map(m => m[1].trim())
+  return new Map(
+    content
+      .split(/^### /m)
+      .slice(1)
+      .map(section => {
+        const [name, ...body] = section.split('\n')
+        return [name.trim(), body.join('\n')]
+      })
+  )
 }
 
-const readmeAddedSections = () => {
-  const diff = execSync('git diff HEAD -- README.md', { cwd: ROOT, encoding: 'utf8' })
-  return [...diff.matchAll(/^\+### (.+)$/gm)].map(m => m[1].trim())
-}
+const hasSkillFile = name => fs.existsSync(path.join(ROOT, name, 'SKILL.md'))
 
-const checkSkill = name => {
+const linksOutside = content =>
+  [...content.matchAll(/\]\(([^)\s]+)/g)]
+    .map(match => match[1])
+    .filter(link => !/^[a-z][a-z0-9+.-]*:/i.test(link))
+    .filter(link => path.posix.normalize(link).startsWith('../'))
+
+const checkSkill = (name, sections) => {
   const skillFile = path.join(ROOT, name, 'SKILL.md')
 
   if (!fs.existsSync(skillFile)) {
@@ -93,25 +111,23 @@ const checkSkill = name => {
     )
   }
 
+  for (const link of linksOutside(fs.readFileSync(skillFile, 'utf8'))) {
+    failures.push(`${name}/SKILL.md links outside its folder: ${link} (use the full GitHub URL)`)
+  }
+
   // Companion skills are opened from an entry-point skill. They stay out of
   // README so `npx skills add` is not offered for them.
   if (fields.description?.startsWith('Not an entry point.')) return
 
-  const readme = fs.readFileSync(README, 'utf8')
-  if (!readme.includes(`### ${name}`)) {
+  if (!sections.has(name)) {
     failures.push(`README.md has no \`### ${name}\` section`)
-  } else if (!readme.includes(`skills add microlinkhq/skills/${name}`)) {
+  } else if (!sections.get(name).includes(`skills add microlinkhq/skills/${name}\``)) {
     failures.push(`README.md \`### ${name}\` section has no install command`)
   }
 }
 
 const main = () => {
   const changed = changedPaths()
-
-  if (changed.length === 0) {
-    console.log('working tree is clean — nothing to check')
-    return
-  }
 
   const junk = changed.filter(p => /(^|\/)(\.DS_Store|node_modules(\/|$))/.test(p))
   for (const p of junk) failures.push(`junk file staged for commit: ${p}`)
@@ -131,28 +147,23 @@ const main = () => {
     )
   ]
 
-  for (const name of touchedSkills) checkSkill(name)
-
   const dirs = skillDirs()
   const sections = readmeSections()
-  const addedSections = changed.includes('README.md') ? readmeAddedSections() : []
+  const skills = [...new Set([...dirs.filter(hasSkillFile), ...touchedSkills])]
 
-  for (const section of sections) {
-    if (dirs.includes(section)) continue
-    const message = `README.md lists \`${section}\` but the directory does not exist`
-    ;(addedSections.includes(section) ? failures : warnings).push(message)
+  for (const name of skills) checkSkill(name, sections)
+
+  for (const section of sections.keys()) {
+    if (hasSkillFile(section)) continue
+    failures.push(`README.md lists \`${section}\` but ${section}/SKILL.md does not exist`)
   }
 
   for (const dir of dirs) {
-    if (sections.includes(dir)) continue
-    if (!fs.existsSync(path.join(ROOT, dir, 'SKILL.md'))) {
-      warnings.push(`\`${dir}/\` has no SKILL.md and no README entry — dead directory?`)
-    } else if (!touchedSkills.includes(dir)) {
-      warnings.push(`\`${dir}/\` has a SKILL.md but no README.md entry`)
-    }
+    if (skills.includes(dir) || sections.has(dir)) continue
+    warnings.push(`\`${dir}/\` has no SKILL.md and no README entry — dead directory?`)
   }
 
-  console.log(`checked ${changed.length} changed path(s), ${touchedSkills.length} skill(s): ${touchedSkills.join(', ') || 'none'}`)
+  console.log(`checked ${skills.length} skill(s), ${changed.length} changed path(s)`)
 
   for (const w of warnings) console.log(`⚠ ${w}`)
   for (const f of failures) console.error(`✗ ${f}`)

@@ -5,7 +5,7 @@ description: Validate uncommitted changes in this skills repo before committing.
 
 # Check Local Changes
 
-Validate the working tree of this skills repo: every touched skill must have a well-formed `SKILL.md` and a matching `README.md` entry, and no junk files may land in the commit.
+Validate the working tree of this skills repo: every skill must have a well-formed `SKILL.md` and a matching `README.md` entry, and no junk files may land in the commit.
 
 ## Workflow
 
@@ -15,22 +15,24 @@ Validate the working tree of this skills repo: every touched skill must have a w
 node .agents/skills/check-local-changes/scripts/check.js
 ```
 
-The script inspects `git status --porcelain` and reports:
+The script checks every skill, changed or not, and the paths in `git status --porcelain`. It reports:
 
-**Failures** (exit 1, scoped to changed files):
+**Failures** (exit 1):
 
-- Touched skill directory without `SKILL.md`
+- Changed skill directory without `SKILL.md`
 - `SKILL.md` missing frontmatter, `name`, or `description`
 - Frontmatter `name` not matching the directory name or not kebab-case
 - `description` over 1024 characters
-- Touched skill missing its `### <name>` README section or install command (`npx -y skills add microlinkhq/skills/<name>`). Skipped when `description` starts with `Not an entry point.`
-- README section added in this diff pointing to a non-existent directory
+- Skill missing its `### <name>` README section or install command (`npx -y skills add microlinkhq/skills/<name>`). Skipped when `description` starts with `Not an entry point.`
+- Relative link in `SKILL.md` to a file outside its folder. It breaks when the skill is installed on its own or under another name. Use the full GitHub URL
+- README section for a skill that has no `SKILL.md`, such as one that was deleted
 - `.DS_Store` or `node_modules` about to be committed
 
-**Warnings** (informational, pre-existing drift):
+**Warnings** (informational):
 
-- Skill directories missing from README
-- Pre-existing README sections without a directory
+- Directories with no `SKILL.md` and no README section
+
+Tests: `node --test .agents/skills/check-local-changes/scripts/`.
 
 ### Step 2: Review the diff in latent space
 
