@@ -61,7 +61,7 @@ const metadata = await metascraper({
 - JS-heavy pages: use a rendered HTML source (for example, `html-get`).
 - At scale: if browser infra is not desired, use Microlink API as managed alternative.
 
-For accurate rendered markup, get the HTML with `html-get` before running `metascraper`. For more help with it, see the optional [html-get](https://raw.githubusercontent.com/microlinkhq/skills/master/html-get/SKILL.md) skill.
+For accurate rendered markup, get the rendered HTML before running `metascraper`, with `html-get` or another source. If you use `html-get`, the optional [html-get](https://raw.githubusercontent.com/microlinkhq/skills/master/html-get/SKILL.md) skill has more help.
 
 ## Core API
 

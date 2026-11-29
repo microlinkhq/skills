@@ -76,8 +76,8 @@ const readmeSections = () => {
 const hasSkillFile = name => fs.existsSync(path.join(ROOT, name, 'SKILL.md'))
 
 const linksOutside = content =>
-  [...content.matchAll(/\]\(([^)\s]+)/g)]
-    .map(match => match[1])
+  [...content.matchAll(/\]\((?:<([^>\n]+)>|([^)\s]+))/g)]
+    .map(([, bracketed, plain]) => bracketed ?? plain)
     .filter(link => !/^[a-z][a-z0-9+.-]*:/i.test(link))
     .filter(link => path.posix.normalize(link).startsWith('../'))
 
@@ -121,7 +121,7 @@ const checkSkill = (name, sections) => {
 
   if (!sections.has(name)) {
     failures.push(`README.md has no \`### ${name}\` section`)
-  } else if (!sections.get(name).includes(`skills add microlinkhq/skills/${name}\``)) {
+  } else if (!sections.get(name).includes(`\`npx -y skills add microlinkhq/skills/${name}\``)) {
     failures.push(`README.md \`### ${name}\` section has no install command`)
   }
 }

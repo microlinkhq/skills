@@ -89,6 +89,12 @@ test('each section needs its own install command', t => {
   assert.match(output, /`### one` section has no install command/)
 })
 
+test('an install command without npx -y fails', t => {
+  const { status, output } = setup(t, { ...VALID, 'README.md': section('one').replace('npx -y ', '') }).check()
+  assert.equal(status, 1)
+  assert.match(output, /`### one` section has no install command/)
+})
+
 test('a companion skill stays out of the README, also with a folded description', t => {
   const folded = ['>', '>-', '>+', '|', '|-'].map(style => `${style}\n  Not an entry point.\n  Open it from one.`)
   for (const description of ['Not an entry point. Open it from one.', ...folded]) {
@@ -123,13 +129,13 @@ test('a folder without SKILL.md or a README section only warns', t => {
 
 test('a relative link out of the skill fails, a link inside it or a full URL passes', t => {
   const withLink = link => setup(t, { ...VALID, 'one/SKILL.md': `${skill('one')}\n[two](${link})\n` }).check()
-  for (const link of ['../two/SKILL.md', './../two/SKILL.md', 'docs/../../two/SKILL.md']) {
+  for (const link of ['../two/SKILL.md', './../two/SKILL.md', 'docs/../../two/SKILL.md', '<../two/SKILL.md>', '<../two/my file.md>']) {
     const { status, output } = withLink(link)
     assert.equal(status, 1, link)
     assert.match(output, /one\/SKILL\.md links outside its folder/)
   }
   assert.equal(withLink('notes.md) and [three](../three/SKILL.md').status, 1)
-  for (const link of ['notes.md', './docs/../notes.md', 'https://example.com/a/../../../../b']) {
+  for (const link of ['notes.md', './docs/../notes.md', 'https://example.com/a/../../../../b', '<notes.md>', '<https://example.com/a/../../../../b>']) {
     assert.equal(withLink(link).status, 0, link)
   }
 })
