@@ -188,11 +188,16 @@ test('a metadata summary counts quoted and folded text, not the quotes or the in
   }
   assert.equal(withSummary(`>-\n    ${'a'.repeat(80)}\n\n    ${'b'.repeat(79)}`).status, 0)
   assert.equal(withSummary(`>-\n    ${'a'.repeat(80)}\n\n    ${'b'.repeat(80)}`).status, 1)
+  assert.equal(withSummary(`>-\n    ${'a'.repeat(80)}\n\n\n    ${'b'.repeat(79)}`).status, 1)
   assert.equal(withSummary(`>-\n    ${'a'.repeat(150)}\n  later: true`).status, 0)
   for (const quote of ['"', "'"]) {
     assert.equal(withSummary(`${quote}${'a'.repeat(80)}\n  ${'a'.repeat(79)}${quote}`).status, 0, quote)
     assert.equal(withSummary(`${quote}${'a'.repeat(80)}\n  ${'a'.repeat(80)}${quote}`).status, 1, quote)
   }
+  assert.equal(withSummary(`"${'a'.repeat(80)}\\\n  ${'a'.repeat(80)}"`).status, 0)
+  assert.equal(withSummary(`"${'a'.repeat(81)}\\\n  ${'a'.repeat(80)}"`).status, 1)
+  assert.equal(withSummary(`"${'a'.repeat(78)}\\\\\n  ${'a'.repeat(80)}"`).status, 1)
+  assert.equal(withSummary(`'${'a'.repeat(79)}\\\n  ${'a'.repeat(80)}'`).status, 1)
 })
 
 test('a summary inside a flow metadata map is held to the same limits', t => {
@@ -219,6 +224,8 @@ test('a summary inside a flow metadata map is held to the same limits', t => {
   assert.equal(withFlow(`{ summary: "${'a'.repeat(68)} }" }`).status, 0)
   assert.equal(withFlow(`{ summary: "${'a'.repeat(68)} {" }`).status, 0)
   assert.equal(withFlow('{}').status, 0)
+  assert.equal(withFlow('{\n}').status, 0)
+  assert.equal(withFlow(`{\n  summary: "${'a'.repeat(80)}\n  ${'a'.repeat(79)}",\n  internal: true\n}`).status, 0)
   assert.equal(withFlow('{ internal: true }').status, 0)
   assert.equal(withFlow(`{ summary: [${'a'.repeat(80)}] }`).status, 1)
   assert.equal(withFlow(`{ summary: { ${'a'.repeat(70)} } }`).status, 1)
@@ -229,6 +236,7 @@ test('a summary inside a flow metadata map is held to the same limits', t => {
   assert.equal(withFlow(`{\n  summary: '${'a'.repeat(80)}\n  ${'a'.repeat(79)}'\n}`).status, 0)
   assert.equal(withFlow(`{\n  summary: "${'a'.repeat(70)}"\n}`).status, 0)
   assert.equal(withFlow(`{\n  summary: >-\n    ${'a'.repeat(80)}\n    ${'b'.repeat(79)}\n}`).status, 0)
+  assert.equal(withFlow(`{\n  summary: >-\n    ${'a'.repeat(80)}\n\n\n    ${'b'.repeat(79)}\n}`).status, 1)
   assert.equal(withFlow(`{\n  summary: >-\n    ${'a'.repeat(79)},\n    ${'b'.repeat(80)}\n}`).status, 1)
 })
 

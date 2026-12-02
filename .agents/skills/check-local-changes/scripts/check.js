@@ -126,24 +126,36 @@ const stripTrailingComma = line => {
   return end.slice(0, -1)
 }
 
-const quoteContinues = line => {
+const unclosedQuote = line => {
   for (let i = 0; i < line.length; i++) {
     const ch = line[i]
     if ((ch === '"' || ch === "'") && opensString(line, i)) {
       const close = skipString(line, i)
-      if (close === -1) return true
+      if (close === -1) return ch
       i = close
     }
   }
-  return false
+  return ''
+}
+
+const escapedBreak = text => {
+  let count = 0
+  for (let i = text.length - 1; i >= 0 && text[i] === '\\'; i--) count += 1
+  return count % 2 === 1
 }
 
 const joinWrappedQuotes = lines => {
   const joined = []
   let pending = null
   for (const line of lines) {
-    const current = pending === null ? line : `${pending} ${line.trim()}`
-    if (quoteContinues(current)) pending = current
+    let current = line
+    if (pending !== null) {
+      current =
+        unclosedQuote(pending) === '"' && escapedBreak(pending)
+          ? pending.slice(0, -1) + line.trim()
+          : `${pending} ${line.trim()}`
+    }
+    if (unclosedQuote(current)) pending = current
     else {
       joined.push(current)
       pending = null
@@ -157,9 +169,11 @@ const flowLines = text => {
   const end = flowEnd(text)
   const inner = text.slice(text.indexOf('{') + 1, end === -1 ? text.length : end)
   if (!inner.includes('\n')) return splitFlow(inner).map(part => `  ${part.trim()}`)
-  const lines = inner.split('\n').filter(line => line.trim())
-  const base = Math.min(...lines.map(line => line.match(/^\s*/)[0].length))
-  return lines.map(line => (line.match(/^\s*/)[0].length === base ? stripTrailingComma(line) : line))
+  const lines = inner.split('\n')
+  const indents = lines.filter(line => line.trim()).map(line => line.match(/^\s*/)[0].length)
+  if (indents.length === 0) return []
+  const base = Math.min(...indents)
+  return lines.map(line => (line.trim() && line.match(/^\s*/)[0].length === base ? stripTrailingComma(line) : line))
 }
 
 const parseMap = lines => {
@@ -167,8 +181,17 @@ const parseMap = lines => {
   let block = null
   for (const line of joinWrappedQuotes(lines)) {
     const indent = line.match(/^\s*/)[0].length
-    if (block && indent > block.indent) {
-      entries[block.key] = `${entries[block.key]} ${line.trim()}`.trim()
+    if (block && (!line.trim() || indent > block.indent)) {
+      if (!line.trim()) {
+        block.gaps = (block.gaps || 0) + 1
+        continue
+      }
+      const piece = line.trim()
+      if (entries[block.key]) {
+        const gaps = block.gaps || 0
+        entries[block.key] += `${gaps === 0 ? ' ' : '\n'.repeat(gaps)}${piece}`
+      } else entries[block.key] = piece
+      block.gaps = 0
       continue
     }
     const sep = line.indexOf(':')
@@ -205,7 +228,10 @@ const parseFrontmatter = file => {
       continue
     }
     const sep = line.indexOf(':')
-    if (sep <= 0) continue
+    if (sep <= 0) {
+      if (inMetadata && !line.trim()) metadataLines.push(line)
+      continue
+    }
     const key = line.slice(0, sep).trim()
     const value = line.slice(sep + 1).trim()
     block = BLOCK_SCALAR.test(value) ? key : null
