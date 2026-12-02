@@ -1,6 +1,8 @@
 ---
 name: difftool
 description: Visual regression diffs between two URLs or two images with microlink difftool, via its CLI, its GitHub Action (sticky PR comment with screenshots), or the web app at difftool.microlink.io. Use when the user mentions difftool, visual diff, visual regression, comparing a preview deploy against production, screenshot diffs on pull requests, or comparing two images side by side, including private local images.
+metadata:
+  summary: Catch visual regressions by diffing screenshots of two URLs or two images with microlink difftool, from its CLI, a GitHub Action or the web app.
 ---
 
 # difftool

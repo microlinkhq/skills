@@ -1,6 +1,8 @@
 ---
 name: weekly-summary
 description: Fill your section of the team's weekly meeting page in Notion with what you shipped since the last meeting, built from your git commits across every repo in a workspace folder. Groups work by repo, writes one outcome per bullet, links every public page, pull request and package, verifies each link answers 200, and adds screenshots of visual changes. Use when the user invokes /weekly-summary, asks to fill or write their weekly update, weekly meeting notes, "what I did this week" in Notion, or shares a Weekly Meeting page link.
+metadata:
+  summary: Write your section of the team's weekly meeting page in Notion from your git commits, grouped by repo, with checked links and screenshots.
 ---
 
 # Weekly Summary

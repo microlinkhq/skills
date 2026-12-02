@@ -16,6 +16,8 @@ const README = path.join(ROOT, 'README.md')
 const IGNORED_DIRS = new Set(['node_modules', '.git', '.agents', '.claude'])
 const KEBAB_CASE = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const MAX_DESCRIPTION = 1024
+const MIN_SUMMARY = 70
+const MAX_SUMMARY = 160
 
 const failures = []
 const warnings = []
@@ -32,26 +34,250 @@ const changedPaths = () =>
     })
 
 const BLOCK_SCALAR = /^[>|][+-]?$/
+const QUOTED = /^(["'])(.*)\1$/
+const FLOW_COLLECTION = /^[[{]/
+
+const unquote = value => {
+  const match = value.match(QUOTED)
+  if (!match) return value
+  const [, quote, text] = match
+  if (quote === "'") return text.replace(/''/g, "'")
+  return text.replace(/\\(["\\n])/g, (_, ch) => (ch === 'n' ? '\n' : ch))
+}
+
+const scalar = value => {
+  if (QUOTED.test(value)) return unquote(value)
+  if (FLOW_COLLECTION.test(value)) return null
+  return value
+}
+
+const skipString = (text, start) => {
+  const quote = text[start]
+  for (let i = start + 1; i < text.length; i++) {
+    if (quote === '"' && text[i] === '\\') {
+      i += 1
+      continue
+    }
+    if (quote === "'" && text[i] === "'" && text[i + 1] === "'") {
+      i += 1
+      continue
+    }
+    if (text[i] === quote) return i
+  }
+  return -1
+}
+
+const opensString = (text, start) => {
+  for (let i = start - 1; i >= 0; i--) {
+    const ch = text[i]
+    if (ch === ' ' || ch === '\t' || ch === '\n') continue
+    return ch === ':' || ch === ',' || ch === '{' || ch === '['
+  }
+  return true
+}
+
+const flowEnd = text => {
+  let depth = 0
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if ((ch === '"' || ch === "'") && opensString(text, i)) {
+      const end = skipString(text, i)
+      if (end === -1) return -1
+      i = end
+      continue
+    }
+    if (ch === '{' || ch === '[') depth += 1
+    else if (ch === '}' || ch === ']') {
+      depth -= 1
+      if (depth === 0) return i
+    }
+  }
+  return -1
+}
+
+const splitFlow = text => {
+  const parts = []
+  let start = 0
+  let depth = 0
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if ((ch === '"' || ch === "'") && opensString(text, i)) {
+      const end = skipString(text, i)
+      if (end === -1) return parts
+      i = end
+      continue
+    }
+    if (ch === '{' || ch === '[') depth += 1
+    else if (ch === '}' || ch === ']') depth -= 1
+    else if (ch === ',' && depth === 0) {
+      parts.push(text.slice(start, i))
+      start = i + 1
+    }
+  }
+  parts.push(text.slice(start))
+  return parts.filter(part => part.trim())
+}
+
+const stripTrailingComma = line => {
+  const end = line.trimEnd()
+  if (!end.endsWith(',')) return line
+  for (let i = 0; i < end.length; i++) {
+    const ch = end[i]
+    if ((ch === '"' || ch === "'") && opensString(end, i)) {
+      const close = skipString(end, i)
+      if (close === -1) return line
+      i = close
+    }
+  }
+  return end.slice(0, -1)
+}
+
+const unclosedQuote = line => {
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if ((ch === '"' || ch === "'") && opensString(line, i)) {
+      const close = skipString(line, i)
+      if (close === -1) return ch
+      i = close
+    }
+  }
+  return ''
+}
+
+const escapedBreak = text => {
+  let count = 0
+  for (let i = text.length - 1; i >= 0 && text[i] === '\\'; i--) count += 1
+  return count % 2 === 1
+}
+
+const joinWrappedQuotes = lines => {
+  const joined = []
+  let pending = null
+  for (const line of lines) {
+    let current = line
+    if (pending !== null) {
+      current =
+        unclosedQuote(pending) === '"' && escapedBreak(pending)
+          ? pending.slice(0, -1) + line.trim()
+          : `${pending} ${line.trim()}`
+    }
+    if (unclosedQuote(current)) pending = current
+    else {
+      joined.push(current)
+      pending = null
+    }
+  }
+  if (pending !== null) joined.push(pending)
+  return joined
+}
+
+const flowLines = text => {
+  const end = flowEnd(text)
+  const inner = text.slice(text.indexOf('{') + 1, end === -1 ? text.length : end)
+  if (!inner.includes('\n')) return splitFlow(inner).map(part => `  ${part.trim()}`)
+  const lines = inner.split('\n')
+  const indents = lines.filter(line => line.trim()).map(line => line.match(/^\s*/)[0].length)
+  if (indents.length === 0) return []
+  const base = Math.min(...indents)
+  const pairs = []
+  for (const line of joinWrappedQuotes(lines)) {
+    if (!line.trim() || line.match(/^\s*/)[0].length !== base) {
+      pairs.push(line)
+      continue
+    }
+    for (const part of splitFlow(stripTrailingComma(line))) pairs.push(`  ${part.trim()}`)
+  }
+  return pairs
+}
+
+const parseMap = lines => {
+  const entries = {}
+  let block = null
+  const flushKeep = () => {
+    if (!block?.keep || !block.gaps || !entries[block.key]) return
+    entries[block.key] += '\n'.repeat(block.gaps)
+    block.gaps = 0
+  }
+  for (const line of joinWrappedQuotes(lines)) {
+    const indent = line.match(/^\s*/)[0].length
+    if (block && (!line.trim() || indent > block.indent)) {
+      if (!line.trim()) {
+        block.gaps = (block.gaps || 0) + 1
+        continue
+      }
+      const piece = line.trim()
+      const gaps = block.gaps || 0
+      let separator = ' '
+      if (block.literal) separator = '\n'.repeat(gaps + 1)
+      else if (gaps > 0) separator = '\n'.repeat(gaps)
+      entries[block.key] = entries[block.key] ? entries[block.key] + separator + piece : (block.literal ? '\n'.repeat(gaps) : '') + piece
+      block.gaps = 0
+      continue
+    }
+    flushKeep()
+    const sep = line.indexOf(':')
+    if (sep <= 0) continue
+    const key = line.slice(0, sep).trim()
+    const value = line.slice(sep + 1).trim()
+    block = BLOCK_SCALAR.test(value) ? { key, indent, literal: value.startsWith('|'), keep: value.endsWith('+') } : null
+    entries[key] = block ? '' : scalar(value)
+  }
+  flushKeep()
+  return entries
+}
 
 const parseFrontmatter = file => {
   const content = fs.readFileSync(file, 'utf8')
   const match = content.match(/^---\n([\s\S]*?)\n---/)
   if (!match) return null
   const fields = {}
+  const metadataLines = []
   let block = null
+  let inMetadata = false
+  let flow = null
   for (const line of match[1].split('\n')) {
+    if (flow) {
+      flow.push(line)
+      if (flowEnd(flow.join('\n')) !== -1) {
+        fields.metadata = parseMap(flowLines(flow.join('\n')))
+        flow = null
+      }
+      continue
+    }
     if (/^\s/.test(line)) {
       if (block) fields[block] = `${fields[block]} ${line.trim()}`.trim()
+      if (inMetadata) metadataLines.push(line)
       continue
     }
     const sep = line.indexOf(':')
-    if (sep <= 0) continue
+    if (sep <= 0) {
+      if (inMetadata && !line.trim()) metadataLines.push(line)
+      continue
+    }
     const key = line.slice(0, sep).trim()
     const value = line.slice(sep + 1).trim()
     block = BLOCK_SCALAR.test(value) ? key : null
-    fields[key] = block ? '' : value
+    if (key === 'metadata' && value.startsWith('{')) {
+      if (flowEnd(value) === -1) flow = [value]
+      else fields.metadata = parseMap(flowLines(value))
+      inMetadata = false
+      continue
+    }
+    const metadataBlock = key === 'metadata' && !block && (value === '' || value.startsWith('#'))
+    inMetadata = metadataBlock
+    fields[key] = block || metadataBlock ? '' : value
   }
+  if (flow) fields.metadata = { summary: null }
+  else if (fields.metadata === '') fields.metadata = parseMap(metadataLines)
   return fields
+}
+
+const summaryProblem = summary => {
+  if (typeof summary !== 'string') return 'is not a plain string'
+  if (summary.length < MIN_SUMMARY || summary.length > MAX_SUMMARY) {
+    return `is ${summary.length} chars (${MIN_SUMMARY} to ${MAX_SUMMARY})`
+  }
+  return null
 }
 
 const skillDirs = () =>
@@ -110,6 +336,10 @@ const checkSkill = (name, sections) => {
       `${name}/SKILL.md description is ${fields.description.length} chars (max ${MAX_DESCRIPTION})`
     )
   }
+
+  const summary = fields.metadata?.summary
+  const problem = summary === undefined ? null : summaryProblem(summary)
+  if (problem) failures.push(`${name}/SKILL.md metadata.summary ${problem}`)
 
   for (const link of linksOutside(fs.readFileSync(skillFile, 'utf8'))) {
     failures.push(`${name}/SKILL.md links outside its folder: ${link} (use the full GitHub URL)`)

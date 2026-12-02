@@ -1,6 +1,8 @@
 ---
 name: microlink
 description: Complete Microlink product reference — return shapes, options, CLI, and when to run a method over HTTP or MCP. Use when the user mentions Microlink, microlink.io, api.microlink.io, screenshots, PDFs, markdown, scraping, embed URLs, the microlink CLI, or wiring Microlink into an assistant, or wants to report a Microlink bug or feedback. This file is enough to call any product. Installs @microlink/mcp when this session must execute a product.
+metadata:
+  summary: Reference for every Microlink API product, from screenshots, PDFs and markdown to metadata and scraping, over the SDK, CLI, HTTP or MCP.
 ---
 
 # microlink.io

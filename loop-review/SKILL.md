@@ -14,6 +14,8 @@ description: >-
   one or more GitHub pull request or GitLab merge request URLs, owner/repo#number
   or group/project!number references.
 disable-model-invocation: true
+metadata:
+  summary: Loop code review and simplification on a GitHub or GitLab pull request until a pass finds nothing, then drive it to merge-ready.
 ---
 
 # Loop Review
