@@ -189,7 +189,10 @@ const parseMap = lines => {
       const piece = line.trim()
       if (entries[block.key]) {
         const gaps = block.gaps || 0
-        entries[block.key] += `${gaps === 0 ? ' ' : '\n'.repeat(gaps)}${piece}`
+        let separator = ' '
+        if (block.literal) separator = '\n'.repeat(gaps + 1)
+        else if (gaps > 0) separator = '\n'.repeat(gaps)
+        entries[block.key] += separator + piece
       } else entries[block.key] = piece
       block.gaps = 0
       continue
@@ -198,7 +201,7 @@ const parseMap = lines => {
     if (sep <= 0) continue
     const key = line.slice(0, sep).trim()
     const value = line.slice(sep + 1).trim()
-    block = BLOCK_SCALAR.test(value) ? { key, indent } : null
+    block = BLOCK_SCALAR.test(value) ? { key, indent, literal: value.startsWith('|') } : null
     entries[key] = block ? '' : scalar(value)
   }
   return entries
