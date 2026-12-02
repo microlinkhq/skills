@@ -39,6 +39,102 @@ const FLOW_COLLECTION = /^[[{]/
 
 const unquote = value => value.replace(QUOTED, '$2')
 
+const scalar = value => {
+  if (QUOTED.test(value)) return unquote(value)
+  if (FLOW_COLLECTION.test(value)) return null
+  return value
+}
+
+const skipString = (text, start) => {
+  const quote = text[start]
+  for (let i = start + 1; i < text.length; i++) {
+    if (quote === '"' && text[i] === '\\') {
+      i += 1
+      continue
+    }
+    if (quote === "'" && text[i] === "'" && text[i + 1] === "'") {
+      i += 1
+      continue
+    }
+    if (text[i] === quote) return i
+  }
+  return -1
+}
+
+const opensString = (text, start) => {
+  for (let i = start - 1; i >= 0; i--) {
+    const ch = text[i]
+    if (ch === ' ' || ch === '\t' || ch === '\n') continue
+    return ch === ':' || ch === ',' || ch === '{' || ch === '['
+  }
+  return true
+}
+
+const flowEnd = text => {
+  let depth = 0
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if ((ch === '"' || ch === "'") && opensString(text, i)) {
+      const end = skipString(text, i)
+      if (end === -1) return -1
+      i = end
+      continue
+    }
+    if (ch === '{' || ch === '[') depth += 1
+    else if (ch === '}' || ch === ']') {
+      depth -= 1
+      if (depth === 0) return i
+    }
+  }
+  return -1
+}
+
+const splitFlow = text => {
+  const parts = []
+  let start = 0
+  let depth = 0
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if ((ch === '"' || ch === "'") && opensString(text, i)) {
+      const end = skipString(text, i)
+      if (end === -1) return parts
+      i = end
+      continue
+    }
+    if (ch === '{' || ch === '[') depth += 1
+    else if (ch === '}' || ch === ']') depth -= 1
+    else if (ch === ',' && depth === 0) {
+      parts.push(text.slice(start, i))
+      start = i + 1
+    }
+  }
+  parts.push(text.slice(start))
+  return parts.filter(part => part.trim())
+}
+
+const stripTrailingComma = line => {
+  const end = line.trimEnd()
+  if (!end.endsWith(',')) return line
+  for (let i = 0; i < end.length; i++) {
+    const ch = end[i]
+    if ((ch === '"' || ch === "'") && opensString(end, i)) {
+      const close = skipString(end, i)
+      if (close === -1) return line
+      i = close
+    }
+  }
+  return end.slice(0, -1)
+}
+
+const flowLines = text => {
+  const end = flowEnd(text)
+  const inner = text.slice(text.indexOf('{') + 1, end === -1 ? text.length : end)
+  if (!inner.includes('\n')) return splitFlow(inner).map(part => `  ${part.trim()}`)
+  const lines = inner.split('\n').filter(line => line.trim())
+  const base = Math.min(...lines.map(line => line.match(/^\s*/)[0].length))
+  return lines.map(line => (line.match(/^\s*/)[0].length === base ? stripTrailingComma(line) : line))
+}
+
 const parseMap = lines => {
   const entries = {}
   let block = null
@@ -53,7 +149,7 @@ const parseMap = lines => {
     const key = line.slice(0, sep).trim()
     const value = line.slice(sep + 1).trim()
     block = BLOCK_SCALAR.test(value) ? { key, indent } : null
-    entries[key] = block ? '' : unquote(value)
+    entries[key] = block ? '' : scalar(value)
   }
   return entries
 }
@@ -66,7 +162,16 @@ const parseFrontmatter = file => {
   const metadataLines = []
   let block = null
   let inMetadata = false
+  let flow = null
   for (const line of match[1].split('\n')) {
+    if (flow) {
+      flow.push(line)
+      if (flowEnd(flow.join('\n')) !== -1) {
+        fields.metadata = parseMap(flowLines(flow.join('\n')))
+        flow = null
+      }
+      continue
+    }
     if (/^\s/.test(line)) {
       if (block) fields[block] = `${fields[block]} ${line.trim()}`.trim()
       if (inMetadata) metadataLines.push(line)
@@ -77,15 +182,22 @@ const parseFrontmatter = file => {
     const key = line.slice(0, sep).trim()
     const value = line.slice(sep + 1).trim()
     block = BLOCK_SCALAR.test(value) ? key : null
+    if (key === 'metadata' && value.startsWith('{')) {
+      if (flowEnd(value) === -1) flow = [value]
+      else fields.metadata = parseMap(flowLines(value))
+      inMetadata = false
+      continue
+    }
     inMetadata = key === 'metadata' && !block
     fields[key] = block ? '' : value
   }
-  if (fields.metadata === '') fields.metadata = parseMap(metadataLines)
+  if (flow) fields.metadata = { summary: null }
+  else if (fields.metadata === '') fields.metadata = parseMap(metadataLines)
   return fields
 }
 
 const summaryProblem = summary => {
-  if (FLOW_COLLECTION.test(summary)) return 'is not a plain string'
+  if (typeof summary !== 'string') return 'is not a plain string'
   if (summary.length < MIN_SUMMARY || summary.length > MAX_SUMMARY) {
     return `is ${summary.length} chars (${MIN_SUMMARY} to ${MAX_SUMMARY})`
   }
