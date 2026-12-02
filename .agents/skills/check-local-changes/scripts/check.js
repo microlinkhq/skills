@@ -126,6 +126,33 @@ const stripTrailingComma = line => {
   return end.slice(0, -1)
 }
 
+const quoteContinues = line => {
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if ((ch === '"' || ch === "'") && opensString(line, i)) {
+      const close = skipString(line, i)
+      if (close === -1) return true
+      i = close
+    }
+  }
+  return false
+}
+
+const joinWrappedQuotes = lines => {
+  const joined = []
+  let pending = null
+  for (const line of lines) {
+    const current = pending === null ? line : `${pending} ${line.trim()}`
+    if (quoteContinues(current)) pending = current
+    else {
+      joined.push(current)
+      pending = null
+    }
+  }
+  if (pending !== null) joined.push(pending)
+  return joined
+}
+
 const flowLines = text => {
   const end = flowEnd(text)
   const inner = text.slice(text.indexOf('{') + 1, end === -1 ? text.length : end)
@@ -138,7 +165,7 @@ const flowLines = text => {
 const parseMap = lines => {
   const entries = {}
   let block = null
-  for (const line of lines) {
+  for (const line of joinWrappedQuotes(lines)) {
     const indent = line.match(/^\s*/)[0].length
     if (block && indent > block.indent) {
       entries[block.key] = `${entries[block.key]} ${line.trim()}`.trim()
