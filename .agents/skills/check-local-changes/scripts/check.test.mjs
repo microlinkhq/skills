@@ -259,6 +259,10 @@ test('a summary inside a flow metadata map is held to the same limits', t => {
   assert.equal(withFlow(`{\n  summary: >-\n    ${'a'.repeat(80)}\n    ${'b'.repeat(79)}\n}`).status, 0)
   assert.equal(withFlow(`{\n  summary: >-\n    ${'a'.repeat(80)}\n\n\n    ${'b'.repeat(79)}\n}`).status, 1)
   assert.equal(withFlow(`{\n  summary: >-\n    ${'a'.repeat(79)},\n    ${'b'.repeat(80)}\n}`).status, 1)
+  assert.equal(withFlow(`{\n  internal: true, summary: "${'a'.repeat(10)}"\n}`).status, 1)
+  assert.equal(withFlow(`{\n  internal: true, summary: "${'a'.repeat(70)}"\n}`).status, 0)
+  assert.equal(withFlow(`{\n  internal: true, summary: "${'a'.repeat(161)}"\n}`).status, 1)
+  assert.equal(withFlow(`{\n  summary: "${'a'.repeat(60)}, ${'b'.repeat(8)}", internal: true\n}`).status, 0)
 })
 
 test('a metadata summary that is empty or not a string fails', t => {

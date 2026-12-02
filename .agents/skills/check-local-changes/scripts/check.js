@@ -179,7 +179,15 @@ const flowLines = text => {
   const indents = lines.filter(line => line.trim()).map(line => line.match(/^\s*/)[0].length)
   if (indents.length === 0) return []
   const base = Math.min(...indents)
-  return lines.map(line => (line.trim() && line.match(/^\s*/)[0].length === base ? stripTrailingComma(line) : line))
+  const pairs = []
+  for (const line of joinWrappedQuotes(lines)) {
+    if (!line.trim() || line.match(/^\s*/)[0].length !== base) {
+      pairs.push(line)
+      continue
+    }
+    for (const part of splitFlow(stripTrailingComma(line))) pairs.push(`  ${part.trim()}`)
+  }
+  return pairs
 }
 
 const parseMap = lines => {
