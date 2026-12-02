@@ -37,7 +37,13 @@ const BLOCK_SCALAR = /^[>|][+-]?$/
 const QUOTED = /^(["'])(.*)\1$/
 const FLOW_COLLECTION = /^[[{]/
 
-const unquote = value => value.replace(QUOTED, '$2')
+const unquote = value => {
+  const match = value.match(QUOTED)
+  if (!match) return value
+  const [, quote, text] = match
+  if (quote === "'") return text.replace(/''/g, "'")
+  return text.replace(/\\(["\\n])/g, (_, ch) => (ch === 'n' ? '\n' : ch))
+}
 
 const scalar = value => {
   if (QUOTED.test(value)) return unquote(value)
@@ -249,8 +255,9 @@ const parseFrontmatter = file => {
       inMetadata = false
       continue
     }
-    inMetadata = key === 'metadata' && !block
-    fields[key] = block ? '' : value
+    const metadataBlock = key === 'metadata' && !block && (value === '' || value.startsWith('#'))
+    inMetadata = metadataBlock
+    fields[key] = block || metadataBlock ? '' : value
   }
   if (flow) fields.metadata = { summary: null }
   else if (fields.metadata === '') fields.metadata = parseMap(metadataLines)
