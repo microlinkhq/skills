@@ -193,6 +193,11 @@ test('a metadata summary counts quoted and folded text, not the quotes or the in
   assert.equal(withSummary(`|\n    ${'a'.repeat(80)}\n\n    ${'b'.repeat(78)}`).status, 0)
   assert.equal(withSummary(`|\n\n    ${'a'.repeat(160)}`).status, 1)
   assert.equal(withSummary(`>\n\n    ${'a'.repeat(160)}`).status, 0)
+  for (const style of ['|+', '>+']) {
+    assert.equal(withSummary(`${style}\n    ${'a'.repeat(159)}\n\n  later: true`).status, 0, style)
+    assert.equal(withSummary(`${style}\n    ${'a'.repeat(160)}\n\n  later: true`).status, 1, style)
+  }
+  assert.equal(withSummary(`|-\n    ${'a'.repeat(160)}\n\n  later: true`).status, 0)
   assert.equal(withSummary(`>-\n    ${'a'.repeat(80)}\n\n\n    ${'b'.repeat(79)}`).status, 1)
   assert.equal(withSummary(`>-\n    ${'a'.repeat(150)}\n  later: true`).status, 0)
   for (const quote of ['"', "'"]) {

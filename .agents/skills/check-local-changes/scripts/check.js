@@ -179,6 +179,11 @@ const flowLines = text => {
 const parseMap = lines => {
   const entries = {}
   let block = null
+  const flushKeep = () => {
+    if (!block?.keep || !block.gaps || !entries[block.key]) return
+    entries[block.key] += '\n'.repeat(block.gaps)
+    block.gaps = 0
+  }
   for (const line of joinWrappedQuotes(lines)) {
     const indent = line.match(/^\s*/)[0].length
     if (block && (!line.trim() || indent > block.indent)) {
@@ -195,13 +200,15 @@ const parseMap = lines => {
       block.gaps = 0
       continue
     }
+    flushKeep()
     const sep = line.indexOf(':')
     if (sep <= 0) continue
     const key = line.slice(0, sep).trim()
     const value = line.slice(sep + 1).trim()
-    block = BLOCK_SCALAR.test(value) ? { key, indent, literal: value.startsWith('|') } : null
+    block = BLOCK_SCALAR.test(value) ? { key, indent, literal: value.startsWith('|'), keep: value.endsWith('+') } : null
     entries[key] = block ? '' : scalar(value)
   }
+  flushKeep()
   return entries
 }
 
