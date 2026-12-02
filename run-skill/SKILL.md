@@ -1,6 +1,8 @@
 ---
 name: run-skill
 description: Execute a remote agent skill from a skills.sh or GitHub URL without installing it on the system. Use when the user invokes /run-skill <url>, shares a skills.sh link, points to a SKILL.md on GitHub, or asks to run/try/test a skill one-off without adding it to their machine.
+metadata:
+  summary: Run an agent skill from a skills.sh or GitHub URL once, without installing it. The skill is fetched to a temporary folder and followed for the task.
 ---
 
 # Run Skill

@@ -23,6 +23,7 @@ The script checks every skill, changed or not, and the paths in `git status --po
 - `SKILL.md` missing frontmatter, `name`, or `description`
 - Frontmatter `name` not matching the directory name or not kebab-case
 - `description` over 1024 characters
+- `metadata.summary`, when present, not a plain string of 70 to 160 characters. It is the short search summary the website uses for meta descriptions, so `description` can stay as long as agents need
 - Skill missing its `### <name>` README section or install command (`npx -y skills add microlinkhq/skills/<name>`). Skipped when `description` starts with `Not an entry point.`
 - Relative link in `SKILL.md` to a file outside its folder. It breaks when the skill is installed on its own or under another name. Use the full GitHub URL
 - README section for a skill that has no `SKILL.md`, such as one that was deleted

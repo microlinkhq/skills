@@ -1,6 +1,8 @@
 ---
 name: microlink-mcp
 description: Not an entry point. Product tools, arguments, checkout, and the error envelope are in the microlink skill. Open this only when debugging the @microlink/mcp server itself.
+metadata:
+  summary: Reference for @microlink/mcp, the MCP server behind the microlink skill. Install it, configure Claude Desktop, Cursor or VS Code, and debug its tools.
 ---
 
 # @microlink/mcp

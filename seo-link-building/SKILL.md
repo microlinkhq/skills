@@ -1,6 +1,8 @@
 ---
 name: seo-link-building
 description: Improve a site's internal linking from Google Search Console data. Guards every internal link with a test (dead links, links to redirects, absolute self-links), finds striking-distance pages (positions 10.5 to 20.5) and low-CTR first-page pages, counts inbound links, and adds contextual links in existing sentences through exact-once scripted edits, shipped as reviewable PRs. Use when the user mentions internal linking, link building, internal link audit, orphan pages, striking distance, Search Console or GSC exports, pages stuck on page two, or wants to apply an "internal link maxxing" playbook to a repo.
+metadata:
+  summary: Find the pages stuck on page two in Google Search Console and add internal links to them, with a test that blocks dead and redirected links.
 ---
 
 # SEO Link Building

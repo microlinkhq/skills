@@ -16,6 +16,8 @@ const README = path.join(ROOT, 'README.md')
 const IGNORED_DIRS = new Set(['node_modules', '.git', '.agents', '.claude'])
 const KEBAB_CASE = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const MAX_DESCRIPTION = 1024
+const MIN_SUMMARY = 70
+const MAX_SUMMARY = 160
 
 const failures = []
 const warnings = []
@@ -32,16 +34,42 @@ const changedPaths = () =>
     })
 
 const BLOCK_SCALAR = /^[>|][+-]?$/
+const QUOTED = /^(["'])(.*)\1$/
+const FLOW_COLLECTION = /^[[{]/
+
+const unquote = value => value.replace(QUOTED, '$2')
+
+const parseMap = lines => {
+  const entries = {}
+  let block = null
+  for (const line of lines) {
+    const indent = line.match(/^\s*/)[0].length
+    if (block && indent > block.indent) {
+      entries[block.key] = `${entries[block.key]} ${line.trim()}`.trim()
+      continue
+    }
+    const sep = line.indexOf(':')
+    if (sep <= 0) continue
+    const key = line.slice(0, sep).trim()
+    const value = line.slice(sep + 1).trim()
+    block = BLOCK_SCALAR.test(value) ? { key, indent } : null
+    entries[key] = block ? '' : unquote(value)
+  }
+  return entries
+}
 
 const parseFrontmatter = file => {
   const content = fs.readFileSync(file, 'utf8')
   const match = content.match(/^---\n([\s\S]*?)\n---/)
   if (!match) return null
   const fields = {}
+  const metadataLines = []
   let block = null
+  let inMetadata = false
   for (const line of match[1].split('\n')) {
     if (/^\s/.test(line)) {
       if (block) fields[block] = `${fields[block]} ${line.trim()}`.trim()
+      if (inMetadata) metadataLines.push(line)
       continue
     }
     const sep = line.indexOf(':')
@@ -49,9 +77,19 @@ const parseFrontmatter = file => {
     const key = line.slice(0, sep).trim()
     const value = line.slice(sep + 1).trim()
     block = BLOCK_SCALAR.test(value) ? key : null
+    inMetadata = key === 'metadata' && !block
     fields[key] = block ? '' : value
   }
+  if (fields.metadata === '') fields.metadata = parseMap(metadataLines)
   return fields
+}
+
+const summaryProblem = summary => {
+  if (FLOW_COLLECTION.test(summary)) return 'is not a plain string'
+  if (summary.length < MIN_SUMMARY || summary.length > MAX_SUMMARY) {
+    return `is ${summary.length} chars (${MIN_SUMMARY} to ${MAX_SUMMARY})`
+  }
+  return null
 }
 
 const skillDirs = () =>
@@ -110,6 +148,10 @@ const checkSkill = (name, sections) => {
       `${name}/SKILL.md description is ${fields.description.length} chars (max ${MAX_DESCRIPTION})`
     )
   }
+
+  const summary = fields.metadata?.summary
+  const problem = summary === undefined ? null : summaryProblem(summary)
+  if (problem) failures.push(`${name}/SKILL.md metadata.summary ${problem}`)
 
   for (const link of linksOutside(fs.readFileSync(skillFile, 'utf8'))) {
     failures.push(`${name}/SKILL.md links outside its folder: ${link} (use the full GitHub URL)`)

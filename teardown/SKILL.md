@@ -1,6 +1,8 @@
 ---
 name: teardown
 description: Creates technical illustrations of physical objects and of how things work, such as display pixels or interface layers, with coherent views, fine linework and part fills. Use when the user invokes /teardown, or asks for a technical drawing, an exploded view, an assembly or section drawing, or line-art icons of an object or concept, as a preview page with SVG, PNG and PDF downloads.
+metadata:
+  summary: Create technical illustrations of objects and concepts, such as exploded views and section drawings, as a preview page with SVG, PNG and PDF downloads.
 ---
 
 # Teardown

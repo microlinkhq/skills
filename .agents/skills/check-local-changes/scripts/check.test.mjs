@@ -149,3 +149,38 @@ test('a changed folder without SKILL.md and a junk file fail', t => {
   assert.match(output, /draft\/SKILL\.md is missing/)
   assert.match(output, /junk file staged for commit: one\/\.DS_Store/)
 })
+
+test('a metadata summary must be 70 to 160 characters when present', t => {
+  const withSummary = summary => {
+    const description = `Does one thing.\nmetadata:\n  summary: ${summary}`
+    return setup(t, { ...VALID, 'one/SKILL.md': skill('one', description) }).check()
+  }
+  for (const length of [70, 160]) assert.equal(withSummary('a'.repeat(length)).status, 0, length)
+  for (const length of [69, 161]) {
+    const { status, output } = withSummary('a'.repeat(length))
+    assert.equal(status, 1, length)
+    assert.match(output, new RegExp(`one/SKILL\\.md metadata\\.summary is ${length} chars \\(70 to 160\\)`))
+  }
+  assert.equal(setup(t, VALID).check().status, 0)
+})
+
+test('a metadata summary counts quoted and folded text, not the quotes or the indicator', t => {
+  const withSummary = summary => {
+    const description = `Does one thing.\nmetadata:\n  internal: true\n  summary: ${summary}\ndisable-model-invocation: true`
+    return setup(t, { ...VALID, 'one/SKILL.md': skill('one', description) }).check()
+  }
+  assert.equal(withSummary(`"${'a'.repeat(160)}"`).status, 0)
+  assert.equal(withSummary(`'${'a'.repeat(160)}'`).status, 0)
+  assert.equal(withSummary(`"${'a'.repeat(161)}"`).status, 1)
+  assert.equal(withSummary(`>-\n    ${'a'.repeat(80)}\n    ${'b'.repeat(79)}`).status, 0)
+  assert.equal(withSummary(`>-\n    ${'a'.repeat(80)}\n    ${'b'.repeat(80)}`).status, 1)
+})
+
+test('a metadata summary that is empty or not a string fails', t => {
+  for (const summary of ['', '""', `[${'a'.repeat(80)}]`, `{ text: ${'a'.repeat(80)} }`]) {
+    const description = `Does one thing.\nmetadata:\n  summary: ${summary}`
+    const { status, output } = setup(t, { ...VALID, 'one/SKILL.md': skill('one', description) }).check()
+    assert.equal(status, 1, summary)
+    assert.match(output, /one\/SKILL\.md metadata\.summary /)
+  }
+})
