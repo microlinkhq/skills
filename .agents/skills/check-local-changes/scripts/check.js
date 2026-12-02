@@ -187,13 +187,11 @@ const parseMap = lines => {
         continue
       }
       const piece = line.trim()
-      if (entries[block.key]) {
-        const gaps = block.gaps || 0
-        let separator = ' '
-        if (block.literal) separator = '\n'.repeat(gaps + 1)
-        else if (gaps > 0) separator = '\n'.repeat(gaps)
-        entries[block.key] += separator + piece
-      } else entries[block.key] = piece
+      const gaps = block.gaps || 0
+      let separator = ' '
+      if (block.literal) separator = '\n'.repeat(gaps + 1)
+      else if (gaps > 0) separator = '\n'.repeat(gaps)
+      entries[block.key] = entries[block.key] ? entries[block.key] + separator + piece : (block.literal ? '\n'.repeat(gaps) : '') + piece
       block.gaps = 0
       continue
     }
