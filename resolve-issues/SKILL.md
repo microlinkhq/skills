@@ -36,12 +36,15 @@ Run it from a checkout of the repository. `--reviewer` picks the agent that revi
 4. The loop-review skill and the three skills it runs (code-review-and-quality, code-simplification, autopilot) are installed for the reviewer: `npx -y skills add microlinkhq/skills/loop-review`. `resolve.mjs review` finds loop-review under any name prefix in `~/.<reviewer>/skills`, `~/.agents/skills` or `~/.claude/skills`. Pass `--command` when it lives elsewhere.
 5. The reviewer can work without a person: its permission settings let it edit files, run tests, and commit and push. A reviewer stopped at a permission prompt is escalated (step 4), which costs that issue.
 6. Read the repo's `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` for how to test, lint, and name branches and commits there.
+7. `node <skill-dir>/scripts/resolve.mjs preflight` passes. Every run works in pstack's poteto-mode, so pstack must be installed: in Claude Code, `/plugin marketplace add michael-denyer/pstack-claude`, then `/plugin install pstack@pstack-claude`.
 
 If a check fails, stop and report which one.
 
 ## The loop
 
 ### 1. Pick the next issue
+
+Invoke `/pstack:poteto-mode` first, at every issue, not once per run: a compaction drops it, and an issue started after one would run without it. Follow it while you work the issue, and read the leaf skill of each principle you apply, as it requires: loading the mode alone does not bring in its playbooks.
 
 ```bash
 node <skill-dir>/scripts/resolve.mjs next
@@ -96,7 +99,7 @@ It refuses a dirty tree, a checkout not on the pull request's branch, unpushed c
 
 - **Another agent is busy here and this run did not start it:** someone else is using the checkout. Try again every 5 minutes for up to 30 minutes, then stop the run and report it.
 - **The launch reply was lost:** the error names an operation id. Run the same command with `--retry-launch <id>`, never a fresh launch.
-- **No pane came back:** a reviewer may still have started. Run `review-wait`: it adopts the one agent that turns up working in this checkout within 5 minutes, and says `launch-failed` (run `review-stop`, `review-done`, then `review` again: a launch that never started does not count as one of the three reviews, but a third one in a run stops the run) if none does, or `ambiguous` (stop the run and report it) if several do.
+- **No pane came back:** a reviewer may still have started. Run `review-wait`: it adopts the one agent that turns up working in this checkout within 5 minutes, and says `launch-failed` (run `review-stop`, `review-done`, then `review` again: a launch that never started does not count as one of the three reviews, but a third in a row stops the run) if none does, or `ambiguous` (stop the run and report it) if several do.
 
 While the reviewer runs it owns the checkout and the branch: do not edit, commit, or switch branches. Wait for it in this turn, never by ending the turn:
 
@@ -104,7 +107,7 @@ While the reviewer runs it owns the checkout and the branch: do not edit, commit
 node <skill-dir>/scripts/resolve.mjs review-wait
 ```
 
-It polls for up to 90 seconds, short enough to stay in the foreground, and returns `final: false` while the reviewer still works: run it again. It returns `final: true` when the reviewer is `done`, `waiting` or `blocked` (Orca's states), `gone` (its tab closed), `stuck` (never started), `stalled` (stopped without a report for 75 minutes, longer than loop-review waits for CI), `launching` with an operation id (a lost launch reply: do what its `next` says), `launch-failed` or `ambiguous` (see above), `timedOut` (3 hours since the launch, kept in `.git/resolve-issues/state.json` so retries do not reset it), or `unreachable` once Orca has failed for 5 minutes. An `unreachable` that is not final is a blip: keep waiting. A final one stops the run: no review can run without Orca, and the record stays for the next run.
+It polls for up to 60 seconds, short enough to stay in the foreground, and returns `final: false` while the reviewer still works: run it again. It returns `final: true` when the reviewer is `done`, `waiting` or `blocked` (Orca's states), `gone` (its tab closed), `stuck` (never started), `stalled` (stopped without a report for 75 minutes, longer than loop-review waits for CI), `launching` with an operation id (a lost launch reply: do what its `next` says), `launch-failed` or `ambiguous` (see above), `timedOut` (3 hours since the launch, kept in `.git/resolve-issues/state.json` so retries do not reset it), or `unreachable` once Orca has failed for 5 minutes. An `unreachable` that is not final is a blip: keep waiting. A final one stops the run: no review can run without Orca, and the record stays for the next run.
 
 Then stop the reviewer, whatever the state:
 
@@ -121,13 +124,19 @@ Clean the checkout:
 - **After a finished review**, uncommitted changes are fixes loop-review left for you. Read them: commit and push the ones that belong to this pull request, `save-leftovers` the rest, and file what they point at (step 6).
 - `git pull --ff-only` the branch: a reviewer that worked in its own review tree pushed there.
 
-Act on the verdict:
+Then, with the checkout clean, clear the stopped record. `review` and `settle` both refuse while it is there:
+
+```bash
+node <skill-dir>/scripts/resolve.mjs review-done
+```
+
+It marks the pull request reviewed only when the report is a clean DONE that is `merge-ready` or waits on a person. Then act on the verdict:
 
 | Verdict | Then |
 | --- | --- |
 | `done`, DONE, `merge-ready` | Ready. |
 | `done`, DONE, `waiting:` on a person (an approval, a thread to ask the author about) | Ready for the user. Note what it waits on. |
-| `done`, DONE, `waiting:` on CI | Wait for CI with short polls, a minute apart (`gh pr checks <n>`, or the merge request's `head_pipeline` status), never one long blocking command. Green: ready. Red: fix it, push, review again. |
+| `done`, DONE, `waiting:` on CI | Wait for CI with short polls, a minute apart (`gh pr checks <n>`, or the merge request's `head_pipeline` status), never one long blocking command. Green: ready, so `settle <url>` it (`review-done` could not know CI would pass). Red: fix it, push, review again. |
 | `done`, DONE, `skipped:` | The autopilot skill is missing for the reviewer: stop the run and report it (check 4). |
 | `done`, BLOCKED, by a problem outside this pull request (CI broken on the default branch, a flaky test) | File it (step 6), then escalate this pull request naming the new issue (step 5). |
 | `done`, BLOCKED, on a decision about this change | Escalate (step 5). |
@@ -135,19 +144,13 @@ Act on the verdict:
 | `waiting` or `blocked` (a permission prompt, or a turn that ended on a question) | Escalate with what it asked: it is in `tail`. Never type into another agent's terminal. |
 | `gone`, `stuck`, `stalled`, `launch-failed` or `timedOut` | Fix what `tail` and the pushed commits show, push, review again. |
 
-Then, with the checkout clean:
-
-```bash
-node <skill-dir>/scripts/resolve.mjs review-done
-```
-
-It marks the pull request reviewed when the verdict was a clean DONE. Otherwise review it again (back to the start of this step), or escalate it and `settle` it. When `review` refuses a fourth review, escalate the pull request instead. Then go to step 1.
+Reviewing again means going back to the start of this step. When `review` refuses a fourth review, escalate the pull request instead. Then go to step 1.
 
 ### 5. Escalate
 
 When an issue needs the user (a decision you cannot safely make, access you do not have, a product call), stop working on it and leave a record that tells the user everything and keeps `next` off the issue:
 
-- **There is code:** make its pull request a draft (`gh pr ready --undo <n>` or `glab mr update <n> --draft`), or open it as one (`--draft`), with `Closes #<number>` first and `check-pr` passing. Then `node <skill-dir>/scripts/resolve.mjs settle <url>`, so `next` stops waiting for its review.
+- **There is code:** make its pull request a draft (`gh pr ready --undo <n>` or `glab mr update <n> --draft`), or open it as one (`--draft`), with `Closes #<number>` first and `check-pr` passing. Write the record below into its description, then `node <skill-dir>/scripts/resolve.mjs settle <url>`, so `next` stops waiting for its review.
 - **There is no code yet:** do not open an empty pull request. Label the issue `needs input`, then comment on it.
 
 Either record has these sections:

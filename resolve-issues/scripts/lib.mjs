@@ -136,7 +136,7 @@ const labelRank = label => {
   const prefixed = words.some(word => PRIORITY_WORDS.has(word))
   const ranks = []
   for (const word of words) {
-    if (word in TIER_RANKS) ranks.push(TIER_RANKS[word])
+    if (Object.hasOwn(TIER_RANKS, word)) ranks.push(TIER_RANKS[word])
     else if (TIER_CODE.test(word)) ranks.push(codeRank(word.match(TIER_CODE)[1]))
     else if (prefixed && /^\d$/.test(word)) ranks.push(codeRank(word))
     else if (!PRIORITY_WORDS.has(word) && !PRIORITY_FILLER.has(word)) return undefined
@@ -208,6 +208,23 @@ const SKILL_SIGIL = { codex: '$' }
 
 export const skillInvocation = (agent, name) => `${SKILL_SIGIL[agent] ?? '/'}${name}`
 
+const PSTACK_PLUGIN = /^pstack@/
+const STYLE_SKILL = 'poteto-mode'
+
+const installedPlugins = home => {
+  const file = join(home, '.claude', 'plugins', 'installed_plugins.json')
+  if (!existsSync(file)) return []
+  try {
+    return Object.keys(JSON.parse(readFileSync(file, 'utf8')).plugins ?? {})
+  } catch {
+    return []
+  }
+}
+
+export const styleSkillInstalled = ({ home, agent }) =>
+  installedPlugins(home).some(name => PSTACK_PLUGIN.test(name)) ||
+  Boolean(installedSkillName(skillRoots({ home, agent }), STYLE_SKILL))
+
 export const skillRoots = ({ home, agent }) => [
   join(home, `.${agent}`, 'skills'),
   join(home, '.agents', 'skills'),
@@ -276,6 +293,14 @@ export const reviewerState = ({ agents, review, terminalAlive, now }) => {
   if (report === null && elapsed <= STUCK_STARTING_SECONDS) return { state: 'starting', report, ...parsed, ...timing }
   const idle = secondsBetween(agent.updatedAt ?? review.startedAt, now)
   return { state: idle > STALLED_IDLE_SECONDS ? 'stalled' : 'idle', report, ...parsed, ...timing }
+}
+
+const WAITS_ON_CI = /\b(ci|pipelines?|checks?)\b/i
+
+export const readyForHuman = ({ forced, status, autopilot }) => {
+  if (forced || status !== 'DONE' || !autopilot) return false
+  if (/^merge-ready\b/i.test(autopilot)) return true
+  return /^waiting\b/i.test(autopilot) && !WAITS_ON_CI.test(autopilot)
 }
 
 export const isFinal = ({ state, timedOut }) => timedOut || ['done', 'waiting', 'blocked', 'gone', 'stuck', 'stalled'].includes(state)

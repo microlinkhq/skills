@@ -20,6 +20,7 @@ import {
   priorityRank,
   pullRequestKey,
   pullRequestRepo,
+  readyForHuman,
   rankIssues,
   remoteRepo,
   REVIEW_CAP_SECONDS,
@@ -27,6 +28,7 @@ import {
   installedSkillName,
   setAsideIssue,
   skillInvocation,
+  styleSkillInstalled,
   skillRoots,
   STALLED_IDLE_SECONDS,
   recordedIssues,
@@ -385,4 +387,34 @@ test('pullRequestRepo reads the repository a pull request URL belongs to', () =>
   assert.equal(pullRequestRepo('https://gitlab.com/group/sub/api/-/merge_requests/5'), 'gitlab.com/group/sub/api')
   assert.equal(pullRequestRepo('https://github.com/acme/api/pull/7/files'), 'github.com/acme/api')
   assert.equal(pullRequestRepo('5'), null)
+})
+
+test('a label matching an inherited object property is not a priority', () => {
+  assert.equal(priorityRank({ labels: ['constructor'] }), 3)
+  assert.equal(priorityRank({ labels: ['constructor', 'priority::high'] }), 1)
+})
+
+test('readyForHuman needs a clean DONE that waits on nothing but a person', () => {
+  const done = autopilot => readyForHuman({ forced: false, status: 'DONE', autopilot })
+  assert.equal(done('merge-ready'), true)
+  assert.equal(done('waiting: approval from a maintainer'), true)
+  assert.equal(done('waiting: CI pipeline'), false)
+  assert.equal(done('waiting: required checks'), false)
+  assert.equal(done('skipped: autopilot missing'), false)
+  assert.equal(done(null), false)
+  assert.equal(readyForHuman({ forced: true, status: 'DONE', autopilot: 'merge-ready' }), false)
+})
+
+test('styleSkillInstalled finds pstack as a plugin or poteto-mode as a skill under any prefix', t => {
+  const home = mkdtempSync(join(tmpdir(), 'style-'))
+  t.after(() => rmSync(home, { recursive: true }))
+  assert.equal(styleSkillInstalled({ home, agent: 'claude' }), false)
+  mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
+  writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), '{ broken')
+  assert.equal(styleSkillInstalled({ home, agent: 'claude' }), false)
+  writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'other@x': [] } }))
+  assert.equal(styleSkillInstalled({ home, agent: 'claude' }), false)
+  mkdirSync(join(home, '.agents', 'skills', 'p'), { recursive: true })
+  writeFileSync(join(home, '.agents', 'skills', 'p', 'SKILL.md'), '---\nname: pstack-poteto-mode\ndescription: x\n---\n')
+  assert.equal(styleSkillInstalled({ home, agent: 'claude' }), true)
 })

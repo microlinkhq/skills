@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 
 const RESOLVE = join(import.meta.dirname, 'resolve.mjs')
@@ -85,7 +85,7 @@ const setup = (t, { remote = 'git@gitlab.com:acme/api.git' } = {}) => {
     mkdirSync(join(stateFile, '..'), { recursive: true })
     writeFileSync(stateFile, JSON.stringify({ review: null, stopped: null, reviews: {}, ...value }))
   }
-  return { tree, git, resolve, calls, state, setState }
+  return { tree, home, git, resolve, calls, state, setState }
 }
 
 const ok = result => ({ stdout: { ok: true, result } })
@@ -432,12 +432,15 @@ test('review-stop reads the pane before closing it and keeps the verdict until r
     'orca agent list': reviewer('waiting', 'Allow git push?'),
     'orca terminal show': ALIVE,
     'orca terminal read': ok({ terminal: { tail: ['Allow git push? (y/n)'] } }),
-    'orca terminal close': ok({})
+    'orca terminal close': ok({}),
+    'orca terminal list': ok({ terminals: [{ handle: 'term_after_restart', tabId: 'tab', leafId: 'leaf' }] })
   }
   const { json } = resolve(['review-stop'], replies)
   assert.deepEqual([json.forced, json.reviewer, json.tail], [true, 'waiting', ['Allow git push? (y/n)']])
   const orcaCalls = calls().filter(call => call[0] === 'orca').map(call => call[2])
   assert.ok(orcaCalls.indexOf('read') < orcaCalls.indexOf('close'), orcaCalls.join(' '))
+  const close = calls().find(call => call[0] === 'orca' && call[2] === 'close')
+  assert.equal(close[close.indexOf('--terminal') + 1], 'term_after_restart')
   assert.equal(state().review, null)
   assert.equal(state().stopped.url, MR)
   assert.equal(resolve(['review-state'], {}).json.state, 'stopped')
@@ -455,7 +458,8 @@ test('review-stop counts a finished review as not forced, and a vanished reviewe
     'orca agent list': reviewer('done', '**Status:** DONE\n**Autopilot:** merge-ready'),
     'orca terminal show': ALIVE,
     'orca terminal read': ok({ terminal: { tail: [] } }),
-    'orca terminal close': ok({})
+    'orca terminal close': ok({}),
+    'orca terminal list': ok({ terminals: [] })
   })
   assert.deepEqual([done.json.forced, done.json.status, done.json.autopilot], [false, 'DONE', 'merge-ready'])
   setState({ review: { ...RUNNING, startedAt: Date.now() } })
@@ -548,7 +552,9 @@ test('check-pr records the pull request, review-done marks a clean DONE reviewed
   assert.deepEqual(state().pullRequests, { [MR]: { issue: 3, head: 'fix', reviewed: false } })
   setState({ ...state(), stopped: { url: MR, forced: true, status: 'DONE' } })
   assert.equal(resolve(['review-done'], {}).json.reviewed, false)
-  setState({ ...state(), stopped: { url: MR, forced: false, status: 'DONE' } })
+  setState({ ...state(), stopped: { url: MR, forced: false, status: 'DONE', autopilot: 'waiting: CI pipeline running' } })
+  assert.equal(resolve(['review-done'], {}).json.reviewed, false)
+  setState({ ...state(), stopped: { url: MR, forced: false, status: 'DONE', autopilot: 'merge-ready' } })
   assert.deepEqual(resolve(['review-done'], {}).json, { url: MR, done: true, reviewed: true })
   assert.equal(state().pullRequests[MR].reviewed, true)
   resolve(['check-pr', MR, '3'], replies)
@@ -730,5 +736,114 @@ test('a launch that never started gives its review back, and three of them stop 
   failed()
   setState({ ...state(), reviews: { [MR]: 1 } })
   failed()
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /Orca failed to start a reviewer 3 times in this run: stop the run/)
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /Orca failed to start a reviewer 3 times in a row: stop the run/)
+})
+
+test('check-pr on GitHub ignores fork branches that share a name with an origin branch', t => {
+  const { resolve, git } = setup(t, { remote: 'https://github.com/acme/api.git' })
+  pushBranch(git, 'other', 'main', ['other work'])
+  const sha = pushBranch(git, 'fix', 'other', ['fix on top'])
+  const fork = { number: 6, headRefName: 'other', isCrossRepository: true }
+  const result = resolve(['check-pr', GITHUB_PR, '3'], githubCheckPr({ sha, others: [fork] }))
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('check-pr refuses a pull request that also closes an issue of another repository', t => {
+  const { resolve, git } = setup(t)
+  const sha = pushBranch(git, 'fix', 'main', ['fix'])
+  const replies = { ...checkPrReplies({ sha }), 'glab api projects/acme%2Fapi/merge_requests/5/closes_issues': { stdout: [{ iid: 3, project_id: 42 }, { iid: 9, project_id: 77 }] } }
+  assert.match(resolve(['check-pr', MR, '3'], replies).stderr, /not only #3: one pull request closes one issue/)
+})
+
+test('a retried launch keeps the operation id until Orca answers', t => {
+  const { resolve, setState, state } = setup(t)
+  setState({ review: { url: MR, agent: 'claude', prompt: 'p', startedAt: 1, pending: true, operationId: 'op-7' }, reviews: { [MR]: 1 } })
+  const failed = resolve(['review', MR, '--retry-launch', 'op-7'], { ...READY_TO_LAUNCH, 'orca agent launch': { stdout: 'Orca crashed', code: 1 } })
+  assert.equal(failed.status, 1)
+  assert.equal(state().review.operationId, 'op-7')
+  resolve(['review', MR, '--retry-launch', 'op-7'], READY_TO_LAUNCH)
+  assert.deepEqual([state().review.pending, state().review.operationId], [false, undefined])
+})
+
+test('a successful launch resets the count of failed launches', t => {
+  const { resolve, setState, state } = setup(t)
+  setState({ launchFailures: 2 })
+  assert.equal(resolve(['review', MR], READY_TO_LAUNCH).status, 0)
+  assert.equal(state().launchFailures, 0)
+})
+
+test('the refusal after three failed launches lets the next run start again', t => {
+  const { resolve, setState, state } = setup(t)
+  setState({ launchFailures: 3 })
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /3 times in a row/)
+  assert.equal(state().launchFailures, 0)
+})
+
+test('a prompt Orca did not deliver keeps the reviewer on record when its tab will not close', t => {
+  const { resolve, state } = setup(t)
+  const result = resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca agent launch': launched('not-delivered'), 'orca terminal close': { stdout: { ok: false, error: { message: 'busy' } }, code: 1 } })
+  assert.match(result.stderr, /terminal close failed: busy/)
+  assert.deepEqual([state().review.terminal, state().review.pending, state().reviews[MR]], ['term_1', false, 1])
+})
+
+test('review-stop records a reviewer stopped at the time limit as timedOut', t => {
+  const { resolve, setState } = setup(t)
+  setState({ review: { ...RUNNING, startedAt: Date.now() - 3 * 60 * 60 * 1000 - 5000 } })
+  const { json } = resolve(['review-stop'], {
+    'orca agent list': reviewer('working'),
+    'orca terminal show': ALIVE,
+    'orca terminal read': ok({ terminal: { tail: [] } }),
+    'orca terminal close': ok({}),
+    'orca terminal list': ok({ terminals: [] })
+  })
+  assert.deepEqual([json.forced, json.reviewer], [true, 'timedOut'])
+})
+
+test('a damaged state file stops every command instead of reading as idle', t => {
+  const { resolve, tree } = setup(t)
+  const file = execFileSync('git', ['rev-parse', '--git-path', 'resolve-issues/state.json'], { cwd: tree, encoding: 'utf8' }).trim()
+  mkdirSync(join(tree, dirname(file)), { recursive: true })
+  for (const damaged of ['null', '[]', '7']) {
+    writeFileSync(join(tree, file), damaged)
+    assert.match(resolve(['next'], GITLAB_NEXT).stderr, /is damaged \(not a JSON object\)/, damaged)
+  }
+})
+
+test('review refuses a checkout behind its pull request branch', t => {
+  const { resolve, git, setState } = setup(t)
+  pushBranch(git, 'fix', 'main', ['fix'])
+  git('commit', '-q', '--allow-empty', '-m', 'pushed by the reviewer')
+  git('push', '-q', 'origin', 'fix')
+  git('reset', '-q', '--hard', 'HEAD~1')
+  setState({ pullRequests: { [MR]: { issue: 3, head: 'fix', reviewed: false } } })
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /1 commit\(s\) behind the pull request: git pull --ff-only first/)
+})
+
+test('next keeps an unreviewed pull request of this run when GitHub cut the list short', t => {
+  const { resolve, setState, state } = setup(t, { remote: 'https://github.com/acme/api.git' })
+  setState({ pullRequests: { [GITHUB_PR]: { issue: 3, reviewed: false } } })
+  const items = Array.from({ length: 1000 }, (_, index) => ({ number: index + 10, url: `https://github.com/acme/api/pull/${index + 10}`, headRefName: `b${index}`, closingIssuesReferences: [] }))
+  const result = resolve(['next'], { 'gh api user': { stdout: 'kiko' }, 'gh issue list': { stdout: [] }, 'gh pr list': { stdout: items } })
+  assert.match(result.stderr, /pull\/5 \(closes #3\) was opened by this run and is not reviewed yet/)
+  assert.ok(state().pullRequests[GITHUB_PR])
+})
+
+test('a launch without a pane gives up once its window passes with no terminal for the busy agent', t => {
+  const { resolve, setState } = setup(t)
+  setState({ review: { ...ORPHAN, startedAt: Date.now() - 6 * 60 * 1000 } })
+  const result = resolve(['review-wait'], {
+    'orca agent list --worktree': ok({ agents: [{ paneKey: 'tab:leaf', state: 'working' }] }),
+    'orca terminal list': ok({ terminals: [] })
+  }).json
+  assert.deepEqual([result.state, result.final], ['ambiguous', true])
+})
+
+test('preflight refuses to start a run without pstack, and passes once it is installed', t => {
+  const { resolve, home } = setup(t)
+  const missing = resolve(['preflight'], {})
+  assert.equal(missing.status, 1)
+  assert.match(missing.stderr, /pstack \(poteto-mode\): \/plugin marketplace add michael-denyer\/pstack-claude, then \/plugin install pstack@pstack-claude/)
+  mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
+  writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'pstack@pstack-claude': [{ version: '0.9.161' }] } }))
+  assert.deepEqual(resolve(['preflight'], {}).json, { ready: true })
 })

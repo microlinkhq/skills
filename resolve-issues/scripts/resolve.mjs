@@ -14,9 +14,11 @@ import {
   isFinal,
   launchArgs,
   launchedReviewer,
+  ADOPT_WINDOW_SECONDS,
   MAX_REVIEWS_PER_PULL_REQUEST,
   normalizeIssue,
   orphanLaunch,
+  readyForHuman,
   paneKeyOf,
   parsePages,
   parseReport,
@@ -30,6 +32,7 @@ import {
   installedSkillName,
   skillInvocation,
   skillRoots,
+  styleSkillInstalled,
   recordedIssues,
   summarizeQueue,
   UNREACHABLE_SECONDS,
@@ -46,11 +49,14 @@ const STALE_TERMINAL = 'terminal_handle_stale'
 const STATE_FILE = 'resolve-issues/state.json'
 const MAX_ERROR_LINE = 200
 const PANE_TAIL_LINES = '80'
-const DEFAULT_WAIT_SECONDS = 90
+const DEFAULT_WAIT_SECONDS = 60
+const ORCA_QUERY_TIMEOUT_MS = 10_000
+const CLOSING_LOOKUP_CONCURRENCY = 8
 const MAX_LAUNCH_FAILURES = 3
 const POLL_MS = Number(process.env.RESOLVE_ISSUES_POLL_MS ?? 30_000)
 const GIT_IN_PROGRESS = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'index.lock']
 const USAGE = `usage:
+  resolve.mjs preflight
   resolve.mjs next
   resolve.mjs check-pr <pull request url> <issue number>
   resolve.mjs review <pull request url> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
@@ -101,9 +107,12 @@ const runAsync = async (cmd, args, cwd) => {
 
 const jsonAsync = async (cmd, args, cwd) => parseJson(await runAsync(cmd, args, cwd), describe(cmd, args))
 
+const orcaTimeout = args => (args[0] === 'agent' && args[1] === 'launch' ? COMMAND_TIMEOUT_MS : ORCA_QUERY_TIMEOUT_MS)
+
 const orcaReply = args => {
   try {
-    return parseJson(run('orca', args), describe('orca', args))
+    const stdout = execFileSync('orca', args, { ...COMMAND_OPTIONS, timeout: orcaTimeout(args), stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+    return parseJson(stdout, describe('orca', args))
   } catch (error) {
     if (error instanceof Failure) throw error
     if (error.stdout) return parseJson(error.stdout, describe('orca', args))
@@ -139,7 +148,14 @@ const checkout = () => {
 
 const EMPTY_STATE = { current: null, review: null, stopped: null, reviews: {}, pullRequests: {} }
 
-const readState = file => ({ ...EMPTY_STATE, ...(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}) })
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+const readState = file => {
+  if (!existsSync(file)) return { ...EMPTY_STATE }
+  const saved = JSON.parse(readFileSync(file, 'utf8'))
+  if (!isRecord(saved)) throw new Failure(`${file} is damaged (not a JSON object): inspect it before running again`)
+  return { ...EMPTY_STATE, ...saved }
+}
 
 const writeState = (file, state) => {
   mkdirSync(dirname(file), { recursive: true })
@@ -167,14 +183,17 @@ const pushedRef = (tree, head) => {
 }
 
 const requirePushed = (tree, head) => {
-  let ahead
+  let ahead, behind
   try {
-    ahead = Number(run('git', ['rev-list', '--count', `${pushedRef(tree, head)}..HEAD`], tree))
+    const pushed = pushedRef(tree, head)
+    ahead = Number(run('git', ['rev-list', '--count', `${pushed}..HEAD`], tree))
+    behind = Number(run('git', ['rev-list', '--count', `HEAD..${pushed}`], tree))
   } catch (error) {
     if (error instanceof Failure) throw error
     throw new Failure('the branch has no upstream: push it with git push -u origin HEAD first')
   }
   if (ahead) throw new Failure(`the branch has ${ahead} unpushed commit(s): push them first, so the reviewer reviews what the pull request holds`)
+  if (behind) throw new Failure(`the branch is ${behind} commit(s) behind the pull request: git pull --ff-only first, so the reviewer starts from its tip`)
 }
 
 const requireOnBranch = (tree, head) => {
@@ -187,13 +206,27 @@ const repoPath = repo => repo.split('/').slice(1).join('/')
 
 const gitlabProjectPath = repo => `projects/${encodeURIComponent(repoPath(repo))}`
 
+const mapWithLimit = async (items, limit, task) => {
+  const results = new Array(items.length)
+  let nextIndex = 0
+  const worker = async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex++
+      results[index] = await task(items[index])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return results
+}
+
 const gitlabOpen = async (tree, repo, resource) =>
   parsePages(await runAsync('glab', ['api', '--paginate', `${gitlabProjectPath(repo)}/${resource}?state=opened&per_page=${PAGE_SIZE}`], tree))
 
 const gitlabProject = (tree, repo) => jsonAsync('glab', ['api', gitlabProjectPath(repo)], tree)
 
-const gitlabClosedBy = async (tree, repo, projectId, iid) =>
-  gitlabClosedIssues(await jsonAsync('glab', ['api', `${gitlabProjectPath(repo)}/merge_requests/${iid}/closes_issues`], tree), projectId)
+const gitlabClosingReferences = (tree, repo, iid) => jsonAsync('glab', ['api', `${gitlabProjectPath(repo)}/merge_requests/${iid}/closes_issues`], tree)
+
+const gitlabClosedBy = async (tree, repo, projectId, iid) => gitlabClosedIssues(await gitlabClosingReferences(tree, repo, iid), projectId)
 
 const githubPullRequestNumber = url => url.match(/\/pull\/(\d+)/)?.[1] ?? url
 
@@ -218,16 +251,17 @@ const FORGE = {
       const [pr, repository, open] = await Promise.all([
         jsonAsync('gh', ['pr', 'view', number, '--repo', repoPath(repo), '--json', 'number,url,headRefName,headRefOid,baseRefName,closingIssuesReferences'], tree),
         jsonAsync('gh', ['repo', 'view', repoPath(repo), '--json', 'defaultBranchRef'], tree),
-        githubOpenPullRequests(tree, repo, 'number,headRefName')
+        githubOpenPullRequests(tree, repo, 'number,headRefName,isCrossRepository')
       ])
       return {
         url: pr.url,
         closes: githubClosedIssues(pr.closingIssuesReferences, repo),
+        closesElsewhere: (pr.closingIssuesReferences ?? []).length - githubClosedIssues(pr.closingIssuesReferences, repo).length,
         head: pr.headRefName,
         sha: pr.headRefOid,
         base: pr.baseRefName,
         defaultBranch: repository.defaultBranchRef.name,
-        otherHeads: open.filter(other => other.number !== pr.number).map(other => other.headRefName)
+        otherHeads: open.filter(other => other.number !== pr.number && !other.isCrossRepository).map(other => other.headRefName)
       }
     }
   },
@@ -236,7 +270,7 @@ const FORGE = {
     issues: (tree, repo) => gitlabOpen(tree, repo, 'issues'),
     closed: async (tree, repo) => {
       const [project, mergeRequests] = await Promise.all([gitlabProject(tree, repo), gitlabOpen(tree, repo, 'merge_requests')])
-      const closed = await Promise.all(mergeRequests.map(mr => gitlabClosedBy(tree, repo, project.id, mr.iid)))
+      const closed = await mapWithLimit(mergeRequests, CLOSING_LOOKUP_CONCURRENCY, mr => gitlabClosedBy(tree, repo, project.id, mr.iid))
       return mergeRequests.map((mr, index) => ({ url: mr.web_url, head: mr.source_branch, issues: closed[index] }))
     },
     pullRequest: async (tree, repo, url) => {
@@ -246,9 +280,12 @@ const FORGE = {
         jsonAsync('glab', ['api', `${gitlabProjectPath(repo)}/merge_requests/${iid}`], tree),
         gitlabOpen(tree, repo, 'merge_requests')
       ])
+      const references = await gitlabClosingReferences(tree, repo, iid)
+      const closes = gitlabClosedIssues(references, project.id)
       return {
         url: mr.web_url,
-        closes: await gitlabClosedBy(tree, repo, project.id, iid),
+        closes,
+        closesElsewhere: (references ?? []).length - closes.length,
         head: mr.source_branch,
         sha: mr.sha,
         base: mr.target_branch,
@@ -274,7 +311,9 @@ const next = async () => {
   requireNoGitOperation(context)
   const api = FORGE[forge]
   const [issues, closing, me] = await Promise.all([api.issues(tree, repo), api.closed(tree, repo), api.me(tree)])
-  const open = new Set(closing.map(({ url }) => url).filter(Boolean).map(pullRequestKey))
+  const truncated = forge === 'github' && Math.max(issues.length, closing.length) >= GITHUB_LIMIT
+  const listed = closing.map(({ url }) => url).filter(Boolean).map(pullRequestKey)
+  const open = new Set(truncated ? [...listed, ...Object.keys(state.pullRequests)] : listed)
   const branch = runOrFail('git', ['rev-parse', '--abbrev-ref', 'HEAD'], tree)
   const unrecorded = unrecordedPullRequest({ current: state.current, closing, pullRequests: state.pullRequests, branch })
   if (unrecorded) {
@@ -297,9 +336,10 @@ const next = async () => {
   }
   const setAside = setAsideIssue({ current: state.current, skipped })
   const chosen = resumed ?? ranked[0] ?? null
-  const pullRequests = Object.fromEntries(Object.entries(state.pullRequests).filter(([url]) => open.has(url)))
-  writeState(stateFile, { ...state, current: chosen && { issue: chosen.number, pickedAt: resumed ? state.current.pickedAt : Date.now() }, pullRequests })
-  const truncated = forge === 'github' && Math.max(issues.length, closing.length) >= GITHUB_LIMIT
+  const latest = readState(stateFile)
+  refuseUnfinishedReview(latest)
+  const pullRequests = Object.fromEntries(Object.entries(latest.pullRequests).filter(([url]) => open.has(url)))
+  writeState(stateFile, { ...latest, current: chosen && { issue: chosen.number, pickedAt: resumed ? state.current.pickedAt : Date.now() }, pullRequests })
   return {
     repo,
     next: chosen,
@@ -340,7 +380,7 @@ const checkPullRequest = async (url, issue) => {
   if (!pr.closes.includes(Number(issue))) {
     throw new Failure(`${url} does not close #${issue} (it closes: ${closes}); start its description with "Closes #${issue}"`)
   }
-  if (pr.closes.length > 1) {
+  if (pr.closes.length > 1 || pr.closesElsewhere > 0) {
     throw new Failure(`${url} closes ${closes}, not only #${issue}: one pull request closes one issue, so file the others separately and drop them from its description`)
   }
   runOrFail('git', ['fetch', '--quiet', 'origin', '+refs/heads/*:refs/remotes/origin/*'], tree)
@@ -367,7 +407,8 @@ const startReview = ({ url, agent, command, retry }) => {
   const resuming = Boolean(retry && state.review?.pending && state.review.url === key)
   if (!resuming) refuseUnfinishedReview(state)
   if ((state.launchFailures ?? 0) >= MAX_LAUNCH_FAILURES) {
-    throw new Failure(`Orca failed to start a reviewer ${MAX_LAUNCH_FAILURES} times in this run: stop the run and report it`)
+    writeState(stateFile, { ...state, launchFailures: 0 })
+    throw new Failure(`Orca failed to start a reviewer ${MAX_LAUNCH_FAILURES} times in a row: stop the run and report it (the count starts again for the next run)`)
   }
   const reviews = (state.reviews[key] ?? 0) + (resuming ? 0 : 1)
   if (reviews > MAX_REVIEWS_PER_PULL_REQUEST) {
@@ -388,7 +429,8 @@ const startReview = ({ url, agent, command, retry }) => {
   const loopReview = command ?? (skill && skillInvocation(agent, skill))
   if (!loopReview) throw new Failure('the loop-review skill is not installed: npx -y skills add microlinkhq/skills/loop-review')
   const startedAt = resuming ? state.review.startedAt : Date.now()
-  const pending = { url: key, agent, prompt: `${loopReview} ${url}`, startedAt, pending: true }
+  const operationId = resuming ? state.review.operationId ?? null : null
+  const pending = { url: key, agent, prompt: `${loopReview} ${url}`, startedAt, pending: true, ...(operationId && { operationId }) }
   writeState(stateFile, { ...state, review: pending, reviews: { ...state.reviews, [key]: reviews } })
   return { context, pending, reviews }
 }
@@ -402,7 +444,7 @@ const review = (url, { agent, command, 'retry-launch': retry }) => {
     result = orca(launchArgs({ agent, tree, prompt: pending.prompt, retry }))
   } catch (error) {
     const state = readState(stateFile)
-    writeState(stateFile, { ...state, review: { ...state.review, operationId: error.operationId ?? null } })
+    writeState(stateFile, { ...state, review: { ...state.review, operationId: error.operationId ?? state.review.operationId ?? null } })
     throw error
   }
   let reviewer
@@ -411,14 +453,15 @@ const review = (url, { agent, command, 'retry-launch': retry }) => {
   } catch (error) {
     throw new Failure(error.message)
   }
-  const state = readState(stateFile)
+  const record = { ...pending, paneKey: reviewer.paneKey, terminal: reviewer.terminal, delivery: reviewer.delivery, pending: false, operationId: undefined }
+  writeState(stateFile, { ...readState(stateFile), review: record })
   if (!reviewer.delivered) {
-    if (reviewer.terminal) orcaReply(['terminal', 'close', '--terminal', reviewer.terminal, '--tab', '--json'])
+    orca(['terminal', 'close', '--terminal', reviewer.terminal, '--tab', '--json'])
+    const state = readState(stateFile)
     writeState(stateFile, { ...state, review: null, reviews: { ...state.reviews, [pending.url]: reviews - 1 } })
     throw new Failure(`the reviewer's prompt was not delivered (${reviewer.delivery}); its tab was closed, run review again`)
   }
-  const record = { ...pending, paneKey: reviewer.paneKey, terminal: reviewer.terminal, delivery: reviewer.delivery, pending: false }
-  writeState(stateFile, { ...state, review: record })
+  writeState(stateFile, { ...readState(stateFile), launchFailures: 0 })
   return { ...record, review: reviews, of: MAX_REVIEWS_PER_PULL_REQUEST }
 }
 
@@ -439,6 +482,9 @@ const adoptOrphan = ({ tree, stateFile }, review) => {
   const outcome = orphanLaunch({ busy, elapsedSeconds })
   if (outcome.state !== 'adopt') return { ...outcome, ...NO_REPORT }
   const terminal = terminalOfPane(outcome.agent.paneKey)
+  if (!terminal && elapsedSeconds >= ADOPT_WINDOW_SECONDS) {
+    return { state: 'ambiguous', final: true, next: 'an agent works in this checkout but Orca names no terminal for it: stop the run and report it', ...NO_REPORT }
+  }
   if (!terminal) return { state: 'launching', final: false, next: 'run review-wait again', ...NO_REPORT }
   const adopted = { ...review, paneKey: outcome.agent.paneKey, terminal: terminal.handle, pending: false, adopted: true }
   const state = readState(stateFile)
@@ -501,7 +547,7 @@ const reviewWait = async ({ 'max-seconds': maxSeconds }) => {
       status = recordFailure(stateFile, error)
     }
     if (status.final || Date.now() >= deadline) return status
-    await sleep(POLL_MS)
+    await sleep(Math.min(POLL_MS, deadline - Date.now()))
   }
 }
 
@@ -533,12 +579,13 @@ const reviewStop = ({ 'abandon-launch': abandon }) => {
   }
   const current = readState(stateFile).review
   const alive = !current.pending && status.state !== 'gone'
-  const tail = alive ? paneTail(current.terminal) : []
-  if (alive) orca(['terminal', 'close', '--terminal', current.terminal, '--tab', '--json'])
+  const terminal = alive ? terminalOfPane(current.paneKey)?.handle ?? current.terminal : null
+  const tail = alive ? paneTail(terminal) : []
+  if (alive) orca(['terminal', 'close', '--terminal', terminal, '--tab', '--json'])
   const stopped = {
     url: review.url,
     forced: status.state !== 'done',
-    reviewer: status.state,
+    reviewer: status.state !== 'done' && status.timedOut ? 'timedOut' : status.state,
     status: status.status,
     autopilot: status.autopilot,
     report: status.report,
@@ -578,7 +625,7 @@ const saveLeftovers = () => {
   return { saved: true, ref, staged: `${ref}^`, restore: `git restore --source=${ref} --worktree -- .`, diff: `git diff HEAD ${ref}` }
 }
 
-const isReady = stopped => !stopped.forced && stopped.status === 'DONE'
+const isReady = readyForHuman
 
 const markReviewed = (pullRequests, url) =>
   pullRequests[url] ? { ...pullRequests, [url]: { ...pullRequests[url], reviewed: true } } : pullRequests
@@ -605,7 +652,17 @@ const settle = url => {
   return { url: key, settled: true }
 }
 
+const PSTACK_INSTALL = '/plugin marketplace add michael-denyer/pstack-claude, then /plugin install pstack@pstack-claude'
+
+const preflight = () => {
+  const missing = []
+  if (!styleSkillInstalled({ home: homedir(), agent: 'claude' })) missing.push(`pstack (poteto-mode): ${PSTACK_INSTALL}`)
+  if (missing.length) throw new Failure(`missing what every run needs: ${missing.join('; ')}`)
+  return { ready: true }
+}
+
 const COMMANDS = {
+  preflight: () => preflight(),
   next: () => next(),
   'check-pr': ([url, issue]) => checkPullRequest(url, issue),
   review: ([url], values) => review(url, values),
