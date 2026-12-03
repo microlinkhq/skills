@@ -94,7 +94,9 @@ Local checkout:
 
 Call `microlink_docs({ product })` before guessing nested options.
 
-Shared request knobs (most URL tools): `device`, `viewport`, `colorScheme`, `click`, `scroll`, `scripts`, `modules`, `styles`, `waitUntil`, `waitForSelector`, `waitForTimeout`, `prerender`, `adblock`, `animations`, `javascript`, `mediaType`, `ttl`, `staleTtl` (PRO), `cacheKey` (PRO), `force`, `retry`, `timeout`, `headers` (PRO), `proxy` (PRO), `filename` (PRO), `filter`.
+Shared request knobs (most URL tools): `device`, `viewport`, `colorScheme`, `click`, `scroll`, `scripts`, `modules`, `styles`, `waitUntil`, `waitForSelector`, `waitForTimeout`, `prerender`, `adblock`, `animations`, `javascript`, `mediaType`, `ttl`, `staleTtl` (PRO), `cacheKey` (PRO), `force`, `retry`, `timeout`, `detach`, `headers` (PRO), `proxy` (PRO), `filename` (PRO), `filter`.
+
+`detach: true` runs the request in the background, where it gets 5 minutes once it starts. The tool waits and sends it again until it is done, for up to an hour, then fails with `EDETACHPENDING`; each try counts as a request. `microlink_search` has no `detach`. Cancelling the MCP call stops the wait.
 
 `screenshot` / `pdf` / `insights` accept `true` for defaults or an object; `{}` is treated as `true`.
 
