@@ -135,8 +135,8 @@ It marks the pull request reviewed only when the report is a clean DONE that is 
 | Verdict | Then |
 | --- | --- |
 | `done`, DONE, `merge-ready` | Ready. |
-| `done`, DONE, `waiting:` on a person (an approval, a thread to ask the author about) | Ready for the user. Note what it waits on. |
-| `done`, DONE, `waiting:` on CI | Wait for CI with short polls, a minute apart (`gh pr checks <n>`, or the merge request's `head_pipeline` status), never one long blocking command. Green: ready, so `settle <url>` it (`review-done` could not know CI would pass). Red: fix it, push, review again. |
+| `done`, DONE, `waiting:` on a person only (an approval, a thread to ask the author about) | Ready for the user. Note what it waits on. |
+| `done`, DONE, `waiting:` that mentions CI, checks or a pipeline at all (even "CI is green") | Wait for CI with short polls, a minute apart (`gh pr checks <n>`, or the merge request's `head_pipeline` status), never one long blocking command. Green: ready, so `settle <url>` it (`review-done` could not know CI would pass). Red: fix it, push, review again. |
 | `done`, DONE, `skipped:` | The autopilot skill is missing for the reviewer: stop the run and report it (check 4). |
 | `done`, BLOCKED, by a problem outside this pull request (CI broken on the default branch, a flaky test) | File it (step 6), then escalate this pull request naming the new issue (step 5). |
 | `done`, BLOCKED, on a decision about this change | Escalate (step 5). |

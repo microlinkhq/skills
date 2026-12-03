@@ -401,10 +401,9 @@ test('readyForHuman needs a clean DONE that waits on nothing but a person', () =
   assert.equal(done('waiting: approval from a maintainer'), true)
   assert.equal(done('waiting: CI pipeline'), false)
   assert.equal(done('waiting: required checks'), false)
-  assert.equal(done('waiting: approval from a maintainer; CI is green'), true)
-  assert.equal(done('waiting: review from @kiko, checks pass'), true)
-  assert.equal(done('waiting: approval from a maintainer; CI still running'), false)
-  assert.equal(done('waiting: approval, then the pipeline'), false)
+  for (const unsure of ['approval from a maintainer; CI is green', 'review from @kiko, checks pass', 'approval; CI still running', 'approval, then the pipeline', 'checks have not passed', 'CI not green yet', 'CI to pass']) {
+    assert.equal(done(`waiting: ${unsure}`), false, unsure)
+  }
   assert.equal(done('skipped: autopilot missing'), false)
   assert.equal(done(null), false)
   assert.equal(readyForHuman({ forced: true, status: 'DONE', autopilot: 'merge-ready' }), false)
@@ -430,7 +429,7 @@ test('ciWaitOf keeps only a clean DONE that still waits on CI', () => {
   const stopped = autopilot => ({ forced: false, status: 'DONE', autopilot })
   assert.equal(ciWaitOf(stopped('waiting: CI pipeline')), 'waiting: CI pipeline')
   assert.equal(ciWaitOf(stopped('skipped: autopilot missing')), undefined)
-  assert.equal(ciWaitOf(stopped('waiting: approval; CI is green')), undefined)
+  assert.equal(ciWaitOf(stopped('waiting: approval from a maintainer')), undefined)
   assert.equal(ciWaitOf({ forced: true, status: 'DONE', autopilot: 'waiting: CI' }), undefined)
   assert.equal(ciWaitOf({ forced: false, status: 'BLOCKED', autopilot: 'waiting: CI' }), undefined)
 })

@@ -299,14 +299,12 @@ export const reviewerState = ({ agents, review, terminalAlive, now }) => {
 
 const WAITS_ON_CI = /\b(ci|pipelines?|checks?)\b/i
 
-const CI_PASSED = /\b(green|pass(es|ed|ing)?|succeeded|successful)\b/i
-
 const waitingReason = autopilot => autopilot?.match(/^waiting\b:?\s*(.*)$/is)?.[1] ?? null
 
 export const waitsOnCi = autopilot => {
   const reason = waitingReason(autopilot)
   if (reason === null) return false
-  return reason.split(/[;,.]/).some(clause => WAITS_ON_CI.test(clause) && !CI_PASSED.test(clause))
+  return WAITS_ON_CI.test(reason)
 }
 
 const isCleanDone = ({ forced, status, autopilot }) => !forced && status === 'DONE' && Boolean(autopilot)
