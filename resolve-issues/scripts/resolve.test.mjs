@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -257,8 +257,11 @@ test('a grok reviewer that cannot trust the checkout is never launched, and noth
 test('a grok reviewer missing from the PATH is named as missing, not as untrusted', t => {
   const { resolve, bin } = setup(t)
   rmSync(join(bin, 'grok'))
-  const PATH = process.env.PATH.split(':').filter(dir => dir === bin || !existsSync(join(dir, 'grok'))).join(':')
-  const result = resolve(['review', MR, '--agent', 'grok'], READY_TO_LAUNCH, { PATH: `${bin}:${PATH}` })
+  const nodeOnly = join(dirname(bin), 'node-only')
+  mkdirSync(nodeOnly)
+  symlinkSync(process.execPath, join(nodeOnly, 'node'))
+  const PATH = process.env.PATH.split(':').filter(dir => !existsSync(join(dir, 'grok'))).join(':')
+  const result = resolve(['review', MR, '--agent', 'grok'], READY_TO_LAUNCH, { PATH: `${bin}:${nodeOnly}:${PATH}` })
   assert.equal(result.status, 1)
   assert.match(result.stderr, /grok is not on this script's PATH, though Orca lists it/)
 })
