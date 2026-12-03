@@ -17,6 +17,7 @@ import {
   ADOPT_WINDOW_SECONDS,
   MAX_REVIEWS_PER_PULL_REQUEST,
   normalizeIssue,
+  ciWaitOf,
   orphanLaunch,
   readyForHuman,
   paneKeyOf,
@@ -644,12 +645,10 @@ const isReady = readyForHuman
 const markReviewed = (pullRequests, url) =>
   pullRequests[url] ? { ...pullRequests, [url]: { ...pullRequests[url], reviewed: true, waitingOn: undefined } } : pullRequests
 
-const isCleanDone = stopped => !stopped.forced && stopped.status === 'DONE' && Boolean(stopped.autopilot)
-
 const recordOutcome = (pullRequests, stopped) => {
   if (isReady(stopped)) return markReviewed(pullRequests, stopped.url)
-  if (!isCleanDone(stopped) || !pullRequests[stopped.url]) return pullRequests
-  return { ...pullRequests, [stopped.url]: { ...pullRequests[stopped.url], waitingOn: stopped.autopilot } }
+  if (!pullRequests[stopped.url]) return pullRequests
+  return { ...pullRequests, [stopped.url]: { ...pullRequests[stopped.url], waitingOn: ciWaitOf(stopped) } }
 }
 
 const reviewDone = () => {

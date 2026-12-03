@@ -299,12 +299,25 @@ export const reviewerState = ({ agents, review, terminalAlive, now }) => {
 
 const WAITS_ON_CI = /\b(ci|pipelines?|checks?)\b/i
 
-export const readyForHuman = ({ forced, status, autopilot }) => {
-  if (forced || status !== 'DONE' || !autopilot) return false
-  if (/^merge-ready\b/i.test(autopilot)) return true
-  const reason = autopilot.match(/^waiting\b:?\s*([^;,.]*)/i)?.[1]
-  return reason !== undefined && !WAITS_ON_CI.test(reason)
+const CI_PASSED = /\b(green|pass(es|ed|ing)?|succeeded|successful)\b/i
+
+const waitingReason = autopilot => autopilot?.match(/^waiting\b:?\s*(.*)$/is)?.[1] ?? null
+
+export const waitsOnCi = autopilot => {
+  const reason = waitingReason(autopilot)
+  if (reason === null) return false
+  return reason.split(/[;,.]/).some(clause => WAITS_ON_CI.test(clause) && !CI_PASSED.test(clause))
 }
+
+const isCleanDone = ({ forced, status, autopilot }) => !forced && status === 'DONE' && Boolean(autopilot)
+
+export const readyForHuman = stopped => {
+  if (!isCleanDone(stopped)) return false
+  if (/^merge-ready\b/i.test(stopped.autopilot)) return true
+  return waitingReason(stopped.autopilot) !== null && !waitsOnCi(stopped.autopilot)
+}
+
+export const ciWaitOf = stopped => (isCleanDone(stopped) && waitsOnCi(stopped.autopilot) ? stopped.autopilot : undefined)
 
 export const isFinal = ({ state, timedOut }) => timedOut || ['done', 'waiting', 'blocked', 'gone', 'stuck', 'stalled'].includes(state)
 

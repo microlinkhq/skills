@@ -897,3 +897,11 @@ test('a review that passed but waits on CI is remembered, so next says to poll C
   resolve(['settle', MR], {})
   assert.deepEqual([state().pullRequests[MR].reviewed, state().pullRequests[MR].waitingOn], [true, undefined])
 })
+
+test('a later review clears an old CI wait, so a BLOCKED review is never treated as one', t => {
+  const { resolve, setState, state } = setup(t)
+  setState({ pullRequests: { [MR]: { issue: 2, reviewed: false, waitingOn: 'waiting: CI pipeline' } }, stopped: { url: MR, forced: false, status: 'BLOCKED', autopilot: null } })
+  resolve(['review-done'], {})
+  assert.equal(state().pullRequests[MR].waitingOn, undefined)
+  assert.match(resolve(['next'], GITLAB_WITH_OPEN([5], { 5: [2] })).stderr, /is not reviewed yet: run review on it/)
+})

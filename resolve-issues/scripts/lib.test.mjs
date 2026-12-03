@@ -20,6 +20,7 @@ import {
   priorityRank,
   pullRequestKey,
   pullRequestRepo,
+  ciWaitOf,
   readyForHuman,
   rankIssues,
   remoteRepo,
@@ -402,6 +403,8 @@ test('readyForHuman needs a clean DONE that waits on nothing but a person', () =
   assert.equal(done('waiting: required checks'), false)
   assert.equal(done('waiting: approval from a maintainer; CI is green'), true)
   assert.equal(done('waiting: review from @kiko, checks pass'), true)
+  assert.equal(done('waiting: approval from a maintainer; CI still running'), false)
+  assert.equal(done('waiting: approval, then the pipeline'), false)
   assert.equal(done('skipped: autopilot missing'), false)
   assert.equal(done(null), false)
   assert.equal(readyForHuman({ forced: true, status: 'DONE', autopilot: 'merge-ready' }), false)
@@ -421,4 +424,13 @@ test('styleInvocation names how to invoke poteto-mode, from the pstack plugin or
   assert.equal(styleInvocation({ home, agent: 'claude' }), '/pstack-poteto-mode')
   writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'pstack@pstack-claude': [] } }))
   assert.equal(styleInvocation({ home, agent: 'claude' }), '/pstack:poteto-mode')
+})
+
+test('ciWaitOf keeps only a clean DONE that still waits on CI', () => {
+  const stopped = autopilot => ({ forced: false, status: 'DONE', autopilot })
+  assert.equal(ciWaitOf(stopped('waiting: CI pipeline')), 'waiting: CI pipeline')
+  assert.equal(ciWaitOf(stopped('skipped: autopilot missing')), undefined)
+  assert.equal(ciWaitOf(stopped('waiting: approval; CI is green')), undefined)
+  assert.equal(ciWaitOf({ forced: true, status: 'DONE', autopilot: 'waiting: CI' }), undefined)
+  assert.equal(ciWaitOf({ forced: false, status: 'BLOCKED', autopilot: 'waiting: CI' }), undefined)
 })
