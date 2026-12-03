@@ -89,6 +89,7 @@ const setup = (t, { remote = 'git@gitlab.com:acme/api.git' } = {}) => {
 }
 
 const ok = result => ({ stdout: { ok: true, result } })
+const doneSummary = ({ url, done, reviewed }) => ({ url, done, reviewed })
 const STALE = { stdout: { ok: false, error: { code: 'terminal_handle_stale', message: 'terminal_handle_stale' } }, code: 1 }
 const ALIVE = ok({ terminal: { connected: true } })
 const launched = (delivery = 'handed-to-terminal') => ok({ outcome: { kind: 'terminal', handle: 'term_1', paneKey: 'tab:leaf' }, prompt: { outcome: delivery } })
@@ -447,7 +448,7 @@ test('review-stop reads the pane before closing it and keeps the verdict until r
   writeFileSync(join(tree, 'leftover.js'), 'x')
   assert.match(resolve(['review-done'], {}).stderr, /has uncommitted changes/)
   rmSync(join(tree, 'leftover.js'))
-  assert.deepEqual(resolve(['review-done'], {}).json, { url: MR, done: true, reviewed: false })
+  assert.deepEqual(doneSummary(resolve(['review-done'], {}).json), { url: MR, done: true, reviewed: false })
   assert.deepEqual([state().review, state().stopped, state().reviews], [null, null, { [MR]: 1 }])
 })
 
@@ -503,7 +504,7 @@ test('save-leftovers keeps the reviewer\'s changes on a private ref and leaves t
   assert.equal(git('show', `${json.ref}:tracked.js`), 'mutated')
   assert.equal(git('show', `${json.ref}:untracked.js`), 'new')
   assert.deepEqual(resolve(['save-leftovers'], {}).json, { saved: false, reason: 'nothing to save' })
-  assert.deepEqual(resolve(['review-done'], {}).json, { url: MR, done: true, reviewed: false })
+  assert.deepEqual(doneSummary(resolve(['review-done'], {}).json), { url: MR, done: true, reviewed: false })
 })
 
 test('save-leftovers refuses while the reviewer may still be writing', t => {
@@ -555,7 +556,7 @@ test('check-pr records the pull request, review-done marks a clean DONE reviewed
   setState({ ...state(), stopped: { url: MR, forced: false, status: 'DONE', autopilot: 'waiting: CI pipeline running' } })
   assert.equal(resolve(['review-done'], {}).json.reviewed, false)
   setState({ ...state(), stopped: { url: MR, forced: false, status: 'DONE', autopilot: 'merge-ready' } })
-  assert.deepEqual(resolve(['review-done'], {}).json, { url: MR, done: true, reviewed: true })
+  assert.deepEqual(doneSummary(resolve(['review-done'], {}).json), { url: MR, done: true, reviewed: true })
   assert.equal(state().pullRequests[MR].reviewed, true)
   resolve(['check-pr', MR, '3'], replies)
   assert.equal(state().pullRequests[MR].reviewed, true)
@@ -845,5 +846,54 @@ test('preflight refuses to start a run without pstack, and passes once it is ins
   assert.match(missing.stderr, /pstack \(poteto-mode\): \/plugin marketplace add michael-denyer\/pstack-claude, then \/plugin install pstack@pstack-claude/)
   mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
   writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'pstack@pstack-claude': [{ version: '0.9.161' }] } }))
-  assert.deepEqual(resolve(['preflight'], {}).json, { ready: true })
+  assert.deepEqual(resolve(['preflight'], {}).json, { ready: true, style: '/pstack:poteto-mode' })
+})
+
+test('next drops a recorded pull request that closed when only the issue list was cut short', t => {
+  const { resolve, setState, state } = setup(t, { remote: 'https://github.com/acme/api.git' })
+  setState({ pullRequests: { [GITHUB_PR]: { issue: 3, reviewed: false } } })
+  const issues = Array.from({ length: 1000 }, (_, index) => ({ number: index + 10, title: 't', url: 'u', createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [] }))
+  const result = resolve(['next'], { 'gh api user': { stdout: 'kiko' }, 'gh issue list': { stdout: issues }, 'gh pr list': { stdout: [] } })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.json.truncated, true)
+  assert.deepEqual(state().pullRequests, {})
+})
+
+test('review-stop falls back to the stored handle when Orca cannot list terminals', t => {
+  const { resolve, setState, calls } = setup(t)
+  setState({ review: { ...RUNNING, startedAt: Date.now() } })
+  const { json, stderr } = resolve(['review-stop'], {
+    'orca agent list': reviewer('working'),
+    'orca terminal show': ALIVE,
+    'orca terminal list': { stdout: 'timed out', code: 1 },
+    'orca terminal read': ok({ terminal: { tail: [] } }),
+    'orca terminal close': ok({})
+  })
+  assert.equal(json?.reviewer, 'working', stderr)
+  const close = calls().find(call => call[0] === 'orca' && call[2] === 'close')
+  assert.equal(close[close.indexOf('--terminal') + 1], 'term_1')
+})
+
+test('review-stop keeps a waiting reviewer as waiting past the time limit, so its question is escalated', t => {
+  const { resolve, setState } = setup(t)
+  setState({ review: { ...RUNNING, startedAt: Date.now() - 3 * 60 * 60 * 1000 - 5000 } })
+  const { json } = resolve(['review-stop'], {
+    'orca agent list': reviewer('waiting', 'Allow git push?'),
+    'orca terminal show': ALIVE,
+    'orca terminal read': ok({ terminal: { tail: [] } }),
+    'orca terminal close': ok({}),
+    'orca terminal list': ok({ terminals: [] })
+  })
+  assert.equal(json.reviewer, 'waiting')
+})
+
+test('a review that passed but waits on CI is remembered, so next says to poll CI after a compaction', t => {
+  const { resolve, setState, state } = setup(t)
+  setState({ pullRequests: { [MR]: { issue: 2, reviewed: false } }, stopped: { url: MR, forced: false, status: 'DONE', autopilot: 'waiting: CI pipeline' } })
+  const done = resolve(['review-done'], {}).json
+  assert.deepEqual([done.reviewed, done.autopilot], [false, 'waiting: CI pipeline'])
+  assert.equal(state().pullRequests[MR].waitingOn, 'waiting: CI pipeline')
+  assert.match(resolve(['next'], GITLAB_WITH_OPEN([5], { 5: [2] })).stderr, /passed its review and is waiting: CI pipeline: poll it, then settle it when green/)
+  resolve(['settle', MR], {})
+  assert.deepEqual([state().pullRequests[MR].reviewed, state().pullRequests[MR].waitingOn], [true, undefined])
 })

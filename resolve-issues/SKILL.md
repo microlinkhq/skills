@@ -36,7 +36,7 @@ Run it from a checkout of the repository. `--reviewer` picks the agent that revi
 4. The loop-review skill and the three skills it runs (code-review-and-quality, code-simplification, autopilot) are installed for the reviewer: `npx -y skills add microlinkhq/skills/loop-review`. `resolve.mjs review` finds loop-review under any name prefix in `~/.<reviewer>/skills`, `~/.agents/skills` or `~/.claude/skills`. Pass `--command` when it lives elsewhere.
 5. The reviewer can work without a person: its permission settings let it edit files, run tests, and commit and push. A reviewer stopped at a permission prompt is escalated (step 4), which costs that issue.
 6. Read the repo's `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` for how to test, lint, and name branches and commits there.
-7. `node <skill-dir>/scripts/resolve.mjs preflight` passes. Every run works in pstack's poteto-mode, so pstack must be installed: in Claude Code, `/plugin marketplace add michael-denyer/pstack-claude`, then `/plugin install pstack@pstack-claude`.
+7. `node <skill-dir>/scripts/resolve.mjs preflight` passes, and prints the `style` command that invokes poteto-mode here. Every run works in pstack's poteto-mode, so pstack must be installed: in Claude Code, `/plugin marketplace add michael-denyer/pstack-claude`, then `/plugin install pstack@pstack-claude`.
 
 If a check fails, stop and report which one.
 
@@ -44,7 +44,7 @@ If a check fails, stop and report which one.
 
 ### 1. Pick the next issue
 
-Invoke `/pstack:poteto-mode` first, at every issue, not once per run: a compaction drops it, and an issue started after one would run without it. Follow it while you work the issue, and read the leaf skill of each principle you apply, as it requires: loading the mode alone does not bring in its playbooks.
+Invoke poteto-mode first, with the `style` command `preflight` printed (`/pstack:poteto-mode` for the plugin; run `preflight` again if a compaction lost it), at every issue, not once per run: a compaction drops it, and an issue started after one would run without it. Follow it while you work the issue, and read the leaf skill of each principle you apply, as it requires: loading the mode alone does not bring in its playbooks.
 
 ```bash
 node <skill-dir>/scripts/resolve.mjs next

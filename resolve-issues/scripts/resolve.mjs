@@ -32,7 +32,7 @@ import {
   installedSkillName,
   skillInvocation,
   skillRoots,
-  styleSkillInstalled,
+  styleInvocation,
   recordedIssues,
   summarizeQueue,
   UNREACHABLE_SECONDS,
@@ -311,9 +311,10 @@ const next = async () => {
   requireNoGitOperation(context)
   const api = FORGE[forge]
   const [issues, closing, me] = await Promise.all([api.issues(tree, repo), api.closed(tree, repo), api.me(tree)])
-  const truncated = forge === 'github' && Math.max(issues.length, closing.length) >= GITHUB_LIMIT
+  const pullRequestsCut = forge === 'github' && closing.length >= GITHUB_LIMIT
+  const truncated = pullRequestsCut || (forge === 'github' && issues.length >= GITHUB_LIMIT)
   const listed = closing.map(({ url }) => url).filter(Boolean).map(pullRequestKey)
-  const open = new Set(truncated ? [...listed, ...Object.keys(state.pullRequests)] : listed)
+  const open = new Set(pullRequestsCut ? [...listed, ...Object.keys(state.pullRequests)] : listed)
   const branch = runOrFail('git', ['rev-parse', '--abbrev-ref', 'HEAD'], tree)
   const unrecorded = unrecordedPullRequest({ current: state.current, closing, pullRequests: state.pullRequests, branch })
   if (unrecorded) {
@@ -323,6 +324,8 @@ const next = async () => {
   const unreviewed = unreviewedPullRequests({ pullRequests: state.pullRequests, openUrls: open })
   if (unreviewed.length) {
     const [{ url, issue }] = unreviewed
+    const waitingOn = state.pullRequests[url]?.waitingOn
+    if (waitingOn) throw new Failure(`${url} (closes #${issue}) passed its review and is ${waitingOn}: poll it, then settle it when green, or fix, push and review again when red`)
     throw new Failure(`${url} (closes #${issue}) was opened by this run and is not reviewed yet: run review on it, or settle it if it was escalated`)
   }
   const closed = [...closing.flatMap(({ issues }) => issues), ...recordedIssues({ pullRequests: state.pullRequests, openUrls: open })]
@@ -561,6 +564,17 @@ const refuseBusyCheckout = tree => {
   if (busy.length) throw new Failure(`an agent is working in ${tree} (${busy[0].title ?? busy[0].paneKey}) and may be the reviewer this launch started: wait for it to finish before abandoning the launch`)
 }
 
+const SETTLED_STATES = new Set(['done', 'waiting', 'blocked'])
+
+const liveTerminal = review => {
+  try {
+    return terminalOfPane(review.paneKey)?.handle ?? review.terminal
+  } catch (error) {
+    if (error instanceof Failure) return review.terminal
+    throw error
+  }
+}
+
 const NEVER_STARTED = new Set(['launch-failed'])
 
 const reviewStop = ({ 'abandon-launch': abandon }) => {
@@ -579,13 +593,13 @@ const reviewStop = ({ 'abandon-launch': abandon }) => {
   }
   const current = readState(stateFile).review
   const alive = !current.pending && status.state !== 'gone'
-  const terminal = alive ? terminalOfPane(current.paneKey)?.handle ?? current.terminal : null
+  const terminal = alive ? liveTerminal(current) : null
   const tail = alive ? paneTail(terminal) : []
   if (alive) orca(['terminal', 'close', '--terminal', terminal, '--tab', '--json'])
   const stopped = {
     url: review.url,
     forced: status.state !== 'done',
-    reviewer: status.state !== 'done' && status.timedOut ? 'timedOut' : status.state,
+    reviewer: status.timedOut && !SETTLED_STATES.has(status.state) ? 'timedOut' : status.state,
     status: status.status,
     autopilot: status.autopilot,
     report: status.report,
@@ -628,7 +642,15 @@ const saveLeftovers = () => {
 const isReady = readyForHuman
 
 const markReviewed = (pullRequests, url) =>
-  pullRequests[url] ? { ...pullRequests, [url]: { ...pullRequests[url], reviewed: true } } : pullRequests
+  pullRequests[url] ? { ...pullRequests, [url]: { ...pullRequests[url], reviewed: true, waitingOn: undefined } } : pullRequests
+
+const isCleanDone = stopped => !stopped.forced && stopped.status === 'DONE' && Boolean(stopped.autopilot)
+
+const recordOutcome = (pullRequests, stopped) => {
+  if (isReady(stopped)) return markReviewed(pullRequests, stopped.url)
+  if (!isCleanDone(stopped) || !pullRequests[stopped.url]) return pullRequests
+  return { ...pullRequests, [stopped.url]: { ...pullRequests[stopped.url], waitingOn: stopped.autopilot } }
+}
 
 const reviewDone = () => {
   const context = checkout()
@@ -636,9 +658,9 @@ const reviewDone = () => {
   const { stopped } = state
   if (!stopped) throw new Failure('no stopped review is waiting to be acted on')
   requireCleanTree(context)
-  const pullRequests = isReady(stopped) ? markReviewed(state.pullRequests, stopped.url) : state.pullRequests
+  const pullRequests = recordOutcome(state.pullRequests, stopped)
   writeState(context.stateFile, { ...state, stopped: null, pullRequests })
-  return { url: stopped.url, done: true, reviewed: isReady(stopped) }
+  return { url: stopped.url, done: true, reviewed: isReady(stopped), status: stopped.status ?? null, autopilot: stopped.autopilot ?? null }
 }
 
 const settle = url => {
@@ -655,10 +677,9 @@ const settle = url => {
 const PSTACK_INSTALL = '/plugin marketplace add michael-denyer/pstack-claude, then /plugin install pstack@pstack-claude'
 
 const preflight = () => {
-  const missing = []
-  if (!styleSkillInstalled({ home: homedir(), agent: 'claude' })) missing.push(`pstack (poteto-mode): ${PSTACK_INSTALL}`)
-  if (missing.length) throw new Failure(`missing what every run needs: ${missing.join('; ')}`)
-  return { ready: true }
+  const style = styleInvocation({ home: homedir(), agent: 'claude' })
+  if (!style) throw new Failure(`missing what every run needs: pstack (poteto-mode): ${PSTACK_INSTALL}`)
+  return { ready: true, style }
 }
 
 const COMMANDS = {

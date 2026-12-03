@@ -28,7 +28,7 @@ import {
   installedSkillName,
   setAsideIssue,
   skillInvocation,
-  styleSkillInstalled,
+  styleInvocation,
   skillRoots,
   STALLED_IDLE_SECONDS,
   recordedIssues,
@@ -400,21 +400,25 @@ test('readyForHuman needs a clean DONE that waits on nothing but a person', () =
   assert.equal(done('waiting: approval from a maintainer'), true)
   assert.equal(done('waiting: CI pipeline'), false)
   assert.equal(done('waiting: required checks'), false)
+  assert.equal(done('waiting: approval from a maintainer; CI is green'), true)
+  assert.equal(done('waiting: review from @kiko, checks pass'), true)
   assert.equal(done('skipped: autopilot missing'), false)
   assert.equal(done(null), false)
   assert.equal(readyForHuman({ forced: true, status: 'DONE', autopilot: 'merge-ready' }), false)
 })
 
-test('styleSkillInstalled finds pstack as a plugin or poteto-mode as a skill under any prefix', t => {
+test('styleInvocation names how to invoke poteto-mode, from the pstack plugin or a skill under any prefix', t => {
   const home = mkdtempSync(join(tmpdir(), 'style-'))
   t.after(() => rmSync(home, { recursive: true }))
-  assert.equal(styleSkillInstalled({ home, agent: 'claude' }), false)
+  assert.equal(styleInvocation({ home, agent: 'claude' }), null)
   mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
   writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), '{ broken')
-  assert.equal(styleSkillInstalled({ home, agent: 'claude' }), false)
+  assert.equal(styleInvocation({ home, agent: 'claude' }), null)
   writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'other@x': [] } }))
-  assert.equal(styleSkillInstalled({ home, agent: 'claude' }), false)
+  assert.equal(styleInvocation({ home, agent: 'claude' }), null)
   mkdirSync(join(home, '.agents', 'skills', 'p'), { recursive: true })
   writeFileSync(join(home, '.agents', 'skills', 'p', 'SKILL.md'), '---\nname: pstack-poteto-mode\ndescription: x\n---\n')
-  assert.equal(styleSkillInstalled({ home, agent: 'claude' }), true)
+  assert.equal(styleInvocation({ home, agent: 'claude' }), '/pstack-poteto-mode')
+  writeFileSync(join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'pstack@pstack-claude': [] } }))
+  assert.equal(styleInvocation({ home, agent: 'claude' }), '/pstack:poteto-mode')
 })

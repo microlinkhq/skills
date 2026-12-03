@@ -221,9 +221,11 @@ const installedPlugins = home => {
   }
 }
 
-export const styleSkillInstalled = ({ home, agent }) =>
-  installedPlugins(home).some(name => PSTACK_PLUGIN.test(name)) ||
-  Boolean(installedSkillName(skillRoots({ home, agent }), STYLE_SKILL))
+export const styleInvocation = ({ home, agent }) => {
+  if (installedPlugins(home).some(name => PSTACK_PLUGIN.test(name))) return `/pstack:${STYLE_SKILL}`
+  const skill = installedSkillName(skillRoots({ home, agent }), STYLE_SKILL)
+  return skill ? skillInvocation(agent, skill) : null
+}
 
 export const skillRoots = ({ home, agent }) => [
   join(home, `.${agent}`, 'skills'),
@@ -300,7 +302,8 @@ const WAITS_ON_CI = /\b(ci|pipelines?|checks?)\b/i
 export const readyForHuman = ({ forced, status, autopilot }) => {
   if (forced || status !== 'DONE' || !autopilot) return false
   if (/^merge-ready\b/i.test(autopilot)) return true
-  return /^waiting\b/i.test(autopilot) && !WAITS_ON_CI.test(autopilot)
+  const reason = autopilot.match(/^waiting\b:?\s*([^;,.]*)/i)?.[1]
+  return reason !== undefined && !WAITS_ON_CI.test(reason)
 }
 
 export const isFinal = ({ state, timedOut }) => timedOut || ['done', 'waiting', 'blocked', 'gone', 'stuck', 'stalled'].includes(state)
