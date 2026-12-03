@@ -115,6 +115,7 @@ PDF keys (`pdf.<key>`): `format`, `margin`, `scale`, `landscape`, `pageRanges`, 
 
 - `force`: bypass cache
 - `retry`: exponential backoff retries (default `2`)
+- `detach`: queue the request. While it is pending the API answers `202` with `status: "pending"` and `Retry-After` (seconds or an HTTP date). The same URL collects the result. The request gets 5 minutes. HTTP `503` with `EDETACHQUEUE` means the queue is full.
 - `ttl`, `staleTtl`, `cacheKey`: Pro cache control
 
 ### Pro-only

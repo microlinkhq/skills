@@ -34,6 +34,7 @@ Factory options merge into every call. Per-call options override them.
 Every product is `product(url, options)`. Keys are routed automatically:
 
 - `headers` — real HTTP request headers (never in the URL). The API forwards `x-api-header-<name>` to the target as `<name>` (cookies, auth).
+- `signal` — an `AbortSignal` for that HTTP call (never in the URL). It also stops a detached wait.
 - Well-known capability keys nest under the product (`fullPage` → screenshot, `format` → pdf, `selector` → markdown).
 - Everything else is a top-level API query param (`device`, `waitUntil`, `prerender`, `ttl`, `proxy`, …).
 
@@ -279,7 +280,7 @@ const report = await microlink.lighthouse('https://example.com', {
 
 ### search(query, options)
 
-Google as structured data. Requires `apiKey`. The argument is a query, not a URL. Operators (`site:`, `filetype:`, quotes) pass through. Browser and page options do not apply. `timeout` does.
+Google as structured data. Requires `apiKey`. The argument is a query, not a URL. Operators (`site:`, `filetype:`, quotes) pass through. Browser and page options do not apply. `timeout` does. `detach` is ignored.
 
 ```js
 const page = await microlink.search('Lotus Elise S2')
@@ -358,7 +359,7 @@ const { value: title } = await microlink.function(
 )
 ```
 
-Result: `{ isFulfilled, value, logging, profiling }`. A throw still resolves: `isFulfilled` is `false` and `value` is `{ name, message }`. `profiling` has `phases` (`install`, `build`, `spawn`, `run`, `total`), `cpu`, `memory`, and `size`. `logging` is captured console output. The method sends `meta: false`. Pass `meta: true` to also get metadata on the API response.
+Result: `{ isFulfilled, value, logging, profiling }`. A throw still resolves: `isFulfilled` is `false` and `value` is `{ name, message }`. `profiling` has `phases` (`install`, `build`, `spawn`, `run`, `total`), `cpu`, `memory`, and `size`. `logging` is captured console output. The method sends `meta: false`. Pass `meta: true` to also get metadata on the API response. `detach: true` gives the request 5 minutes; the function's own timeout does not change.
 
 | | Free | Pro |
 | --- | --- | --- |
@@ -402,6 +403,8 @@ Any URL product takes these alongside its own keys. `search` does not, except `t
 - `cacheKey` `<string>` — extra cache-key segment. **Pro.**
 - `force` `<boolean>` — skip the cache. Default `false`.
 - `retry` `<number>` — retries after an internal browser error. Default `2`.
+- `detach` `<boolean>` — run in the background. The request gets 5 minutes, and the API answers `202` with `Retry-After` (seconds or an HTTP date) while it is queued or running. The call sends that same request again, waiting the `Retry-After` and backing off up to 30 seconds. Each try counts as a request. `EDETACHQUEUE` is sent again; any other error rejects. After an hour the call rejects with `EDETACHPENDING`. The request keeps running, and the same call later collects it. `search` ignores it. Set it on the factory to use it on every other call.
+- `signal` `<AbortSignal>` — abort the HTTP call, including a detached wait.
 - `ping` `<boolean | object>` — check that URLs in the payload are reachable. Default `true`. Disable per type: `{ audio: false }`.
 - `palette` `<boolean>` — color fields on image assets. Default `false`.
 - `filter` `<string>` — comma-separated fields to keep, with dot paths: `'url,title,image.url'`.
@@ -415,7 +418,7 @@ Any URL product takes these alongside its own keys. `search` does not, except `t
 
 Without the SDK, each product is a `GET` to `api.microlink.io` or `pro.microlink.io`. Names accept `camelCase` and `snake_case`. Nested keys use dots (`screenshot.fullPage`). Encode every value.
 
-The body is JSend. Read the product from `data`. `status` is `success`, `fail`, or `error`. A fetched page also includes `statusCode`, `headers`, and `redirects` on `data`. `embed` replaces the JSON with that field's body. A `fail` body has `code`, `message`, `more`, and field errors on `data`. The id is `x-request-id`.
+The body is JSend. Read the product from `data`. `status` is `success`, `fail`, `error`, or `pending`. `pending` is HTTP `202` while `detach=true` is queued or running; `Retry-After` says when to send the same request again. A fetched page also includes `statusCode`, `headers`, and `redirects` on `data`. `embed` replaces the JSON with that field's body. A `fail` body has `code`, `message`, `more`, and field errors on `data`. The id is `x-request-id`.
 
 | Product | Query |
 | --- | --- |
@@ -491,6 +494,8 @@ try {
 | `EPROXYNEEDED` | The target blocked the datacenter IP. Use Pro `proxy` |
 | `EMAXREDIRECTS` | More than 10 redirects |
 | `EINVALTTL` / `EINVALSTTL` | `ttl` is `1m`–`31d`. `staleTtl` must be below `ttl` |
+| `EDETACHQUEUE` | The queue could not take the request. Send it again |
+| `EDETACHPENDING` | Still pending after an hour. Send the same request later to collect it |
 
 ## Reporting problems
 
@@ -541,7 +546,7 @@ npx microlink.io extract https://microlink.io --data '{"image":{"selector":"meta
 npx microlink.io function https://example.com --file ./fn.js --selector h1
 ```
 
-Shared flags: `--api-key`, `--endpoint`, `--header` / `-H`, `--http.header.<name>`, `--trace`, `--trace-full`. `--trace` is not supported for `search` / `function`.
+Shared flags: `--api-key`, `--endpoint`, `--header` / `-H`, `--http.header.<name>`, `--trace`, `--trace-full`, `--detach`. `--detach` is a boolean (`--detach=false` turns it off) and is ignored for `search`. `--trace` is not supported for `search` / `function`.
 
 On `429`, the CLI hints to run `microlink buy` or `microlink login`.
 
