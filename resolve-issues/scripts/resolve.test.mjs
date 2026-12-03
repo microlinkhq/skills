@@ -484,7 +484,7 @@ test('review-stop reads the pane before closing it and keeps the verdict until r
 })
 
 test('review-stop counts a finished review as not forced, and a vanished reviewer as forced', t => {
-  const { resolve, setState } = setup(t)
+  const { resolve, setState, calls } = setup(t)
   setState({ review: { ...RUNNING, startedAt: Date.now() } })
   const done = resolve(['review-stop'], {
     'orca agent list': reviewer('done', '**Status:** DONE\n**Autopilot:** merge-ready'),
@@ -494,6 +494,7 @@ test('review-stop counts a finished review as not forced, and a vanished reviewe
     'orca terminal list': ok({ terminals: [] })
   })
   assert.deepEqual([done.json.forced, done.json.status, done.json.autopilot], [false, 'DONE', 'merge-ready'])
+  assert.equal(calls().some(call => call[0] === 'orca' && call[2] === 'close'), false, 'a finished reviewer keeps its tab')
   setState({ review: { ...RUNNING, startedAt: Date.now() } })
   const gone = resolve(['review-stop'], { 'orca agent list': ok({ agents: [] }), 'orca terminal show': STALE })
   assert.deepEqual([gone.json.forced, gone.json.reviewer], [true, 'gone'])

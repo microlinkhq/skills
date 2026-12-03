@@ -115,7 +115,7 @@ Then stop the reviewer, whatever the state:
 node <skill-dir>/scripts/resolve.mjs review-stop
 ```
 
-It reads the reviewer's pane, closes its tab, and keeps the verdict on record: `forced` (true unless the reviewer finished with a report), `reviewer` (its last state), `status` and `autopilot` (the report's lines), `report`, and `tail` (the pane's last lines). `review-state` shows it again after a compaction, and `next` and `review` refuse until `review-done`.
+It reads the reviewer's pane and keeps the verdict on record. It closes the reviewer's tab only after a forced stop; a reviewer that finished keeps its tab open, so its conversation stays readable in Orca. The record holds: `forced` (true unless the reviewer finished with a report), `reviewer` (its last state), `status` and `autopilot` (the report's lines), `report`, and `tail` (the pane's last lines). `review-state` shows it again after a compaction, and `next` and `review` refuse until `review-done`.
 
 Clean the checkout:
 

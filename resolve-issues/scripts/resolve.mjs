@@ -609,10 +609,11 @@ const reviewStop = ({ 'abandon-launch': abandon }) => {
   const alive = !current.pending && status.state !== 'gone'
   const terminal = alive ? liveTerminal(current) : null
   const tail = alive ? paneTail(terminal) : []
-  if (alive) orca(['terminal', 'close', '--terminal', terminal, '--tab', '--json'])
+  const forced = status.state !== 'done'
+  if (alive && forced) orca(['terminal', 'close', '--terminal', terminal, '--tab', '--json'])
   const stopped = {
     url: review.url,
-    forced: status.state !== 'done',
+    forced,
     reviewer: status.timedOut && !SETTLED_STATES.has(status.state) ? 'timedOut' : status.state,
     status: status.status,
     autopilot: status.autopilot,
