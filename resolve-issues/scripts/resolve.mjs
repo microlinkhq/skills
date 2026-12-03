@@ -12,6 +12,7 @@ import {
   githubClosedIssues,
   gitlabClosedIssues,
   isFinal,
+  folderTrustArgs,
   launchArgs,
   launchedReviewer,
   ADOPT_WINDOW_SECONDS,
@@ -402,6 +403,17 @@ const checkPullRequest = async (url, issue) => {
 
 const ownPaneKey = () => process.env.ORCA_PANE_KEY ?? null
 
+const trustFolder = ({ agent, tree }) => {
+  const args = folderTrustArgs({ agent, tree })
+  if (!args) return
+  try {
+    run(agent, args, tree)
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Failure(`${agent} is not on this script's PATH, though Orca lists it: add its folder to PATH`)
+    throw new Failure(`${agent} cannot trust ${tree}, so it would stop at its folder-trust question: ${firstLine(error.stderr) ?? firstLine(error.message)}`)
+  }
+}
+
 const startReview = ({ url, agent, command, retry }) => {
   const context = checkout()
   const { tree, repo, stateFile } = context
@@ -432,6 +444,7 @@ const startReview = ({ url, agent, command, retry }) => {
   const skill = installedSkillName(skillRoots({ home: homedir(), agent }))
   const loopReview = command ?? (skill && skillInvocation(agent, skill))
   if (!loopReview) throw new Failure('the loop-review skill is not installed: npx -y skills add microlinkhq/skills/loop-review')
+  trustFolder({ agent, tree })
   const startedAt = resuming ? state.review.startedAt : Date.now()
   const operationId = resuming ? state.review.operationId ?? null : null
   const pending = { url: key, agent, prompt: `${loopReview} ${url}`, startedAt, pending: true, ...(operationId && { operationId }) }

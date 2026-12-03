@@ -36,7 +36,8 @@ import {
   STUCK_STARTING_SECONDS,
   summarizeQueue,
   unrecordedPullRequest,
-  unreviewedPullRequests
+  unreviewedPullRequests,
+  folderTrustArgs
 } from './lib.mjs'
 
 const issue = (number, labels = [], { createdAt = '2026-11-01T00:00:00Z', assignees = [] } = {}) => ({
@@ -432,4 +433,9 @@ test('ciWaitOf keeps only a clean DONE that still waits on CI', () => {
   assert.equal(ciWaitOf(stopped('waiting: approval from a maintainer')), undefined)
   assert.equal(ciWaitOf({ forced: true, status: 'DONE', autopilot: 'waiting: CI' }), undefined)
   assert.equal(ciWaitOf({ forced: false, status: 'BLOCKED', autopilot: 'waiting: CI' }), undefined)
+})
+
+test('only grok trusts the checkout before launch, without starting a session', () => {
+  assert.deepEqual(folderTrustArgs({ agent: 'grok', tree: '/t' }), ['--trust', '--cwd', '/t', 'models'])
+  assert.equal(folderTrustArgs({ agent: 'claude', tree: '/t' }), null)
 })

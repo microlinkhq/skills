@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -43,7 +43,7 @@ const setup = (t, { remote = 'git@gitlab.com:acme/api.git' } = {}) => {
   mkdirSync(bin)
   mkdirSync(join(home, '.claude', 'skills', 'acme-loop-review'), { recursive: true })
   writeFileSync(join(home, '.claude', 'skills', 'acme-loop-review', 'SKILL.md'), '---\nname: acme-loop-review\ndescription: x\n---\n')
-  for (const name of ['orca', 'glab', 'gh']) {
+  for (const name of ['orca', 'glab', 'gh', 'grok']) {
     writeFileSync(join(bin, name), FAKE_BIN)
     chmodSync(join(bin, name), 0o755)
   }
@@ -85,7 +85,7 @@ const setup = (t, { remote = 'git@gitlab.com:acme/api.git' } = {}) => {
     mkdirSync(join(stateFile, '..'), { recursive: true })
     writeFileSync(stateFile, JSON.stringify({ review: null, stopped: null, reviews: {}, ...value }))
   }
-  return { tree, home, git, resolve, calls, state, setState }
+  return { tree, home, bin, git, resolve, calls, state, setState }
 }
 
 const ok = result => ({ stdout: { ok: true, result } })
@@ -96,7 +96,8 @@ const launched = (delivery = 'handed-to-terminal') => ok({ outcome: { kind: 'ter
 const READY_TO_LAUNCH = {
   'orca agent installed': ok({ agents: [{ id: 'claude' }, { id: 'grok' }] }),
   'orca agent list': ok({ agents: [] }),
-  'orca agent launch': launched()
+  'orca agent launch': launched(),
+  'grok --trust': { stdout: '' }
 }
 const RUNNING = { url: MR, agent: 'claude', prompt: `/acme-loop-review ${MR}`, paneKey: 'tab:leaf', terminal: 'term_1', pending: false }
 const reviewer = (state, lastAssistantMessage = null) => ok({ agents: [{ paneKey: 'tab:leaf', state, lastAssistantMessage, updatedAt: Date.now() }] })
@@ -236,9 +237,39 @@ test('review records the reviewer before launching it, then completes the record
   assert.deepEqual(busyCheck.slice(3), ['--worktree', `path:${tree}`, '--json'])
   const launch = calls().find(call => call[2] === 'launch')
   assert.deepEqual(launch.slice(3, 7), ['--agent', 'grok', '--worktree', `path:${tree}`])
+  const trust = calls().findIndex(call => call[0] === 'grok')
+  assert.deepEqual(calls()[trust], ['grok', '--trust', '--cwd', tree, 'models'])
+  assert.ok(trust < calls().findIndex(call => call[2] === 'launch'))
   const { review } = state()
   assert.deepEqual([review.url, review.paneKey, review.terminal, review.pending, review.delivery], [MR, 'tab:leaf', 'term_1', false, 'handed-to-terminal'])
   assert.deepEqual(state().reviews, { [MR]: 1 })
+})
+
+test('a grok reviewer that cannot trust the checkout is never launched, and nothing is recorded', t => {
+  const { resolve, calls, state } = setup(t)
+  const result = resolve(['review', MR, '--agent', 'grok'], { ...READY_TO_LAUNCH, 'grok --trust': { stdout: '', code: 1 } })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /grok cannot trust .+ folder-trust question/)
+  assert.ok(!calls().some(call => call[2] === 'launch'))
+  assert.equal(state()?.review ?? null, null)
+})
+
+test('a grok reviewer missing from the PATH is named as missing, not as untrusted', t => {
+  const { resolve, bin } = setup(t)
+  rmSync(join(bin, 'grok'))
+  const nodeOnly = join(dirname(bin), 'node-only')
+  mkdirSync(nodeOnly)
+  symlinkSync(process.execPath, join(nodeOnly, 'node'))
+  const PATH = process.env.PATH.split(':').filter(dir => !existsSync(join(dir, 'grok'))).join(':')
+  const result = resolve(['review', MR, '--agent', 'grok'], READY_TO_LAUNCH, { PATH: `${bin}:${nodeOnly}:${PATH}` })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /grok is not on this script's PATH, though Orca lists it/)
+})
+
+test('a claude reviewer is launched without a folder-trust step', t => {
+  const { resolve, calls } = setup(t)
+  assert.equal(resolve(['review', MR, '--agent', 'claude'], READY_TO_LAUNCH).status, 0)
+  assert.ok(!calls().some(call => call[0] === 'grok'))
 })
 
 test('a launch whose reply is lost stays on record, and only a retry by operation id resumes it', t => {

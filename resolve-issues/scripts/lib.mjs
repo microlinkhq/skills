@@ -233,6 +233,12 @@ export const skillRoots = ({ home, agent }) => [
   join(home, '.claude', 'skills')
 ]
 
+const FOLDER_TRUST = {
+  grok: tree => ['--trust', '--cwd', tree, 'models']
+}
+
+export const folderTrustArgs = ({ agent, tree }) => FOLDER_TRUST[agent]?.(tree) ?? null
+
 export const launchArgs = ({ agent, tree, prompt, retry }) => [
   'agent', 'launch',
   '--agent', agent,
