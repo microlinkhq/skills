@@ -218,10 +218,12 @@ Custom browser viewport: `width`, `height`, `deviceScaleFactor`, `isMobile`, `ha
 
 ## detach
 
-- Type: `<boolean>`
+- Type: `<boolean>`, or `detach.webhook=<url>`
 - Default: `false`
 
 Queues the request instead of holding the connection open. The request gets 5 minutes on every plan. While it is queued or running the response is HTTP `202` with `status: "pending"` and `Retry-After` (delta-seconds or an HTTP date). Send the same request again to collect the result. Only the first request and the one that gets the result count against the quota: the repeats in between are answered at the edge. HTTP `503` with code `EDETACHQUEUE` means the queue could not take it. It cannot be combined with `force`: that answers HTTP `400` with `EINVALQUERY`.
+
+`detach.webhook` takes an `https` URL whose host resolves to public addresses, and needs an API key. Once the request finishes, the API sends a JSON `POST` there with the body the same request would get, and the answer status in `x-microlink-status-code`. It is signed the Standard Webhooks way with the API key (`webhook-id`, `webhook-timestamp`, `webhook-signature`); verify it before trusting the body. Answer with any `2xx`; anything else is retried for up to 24 hours, and `webhook-id` repeats on every try of one result. A request that answers `200` at once calls no webhook. It cannot be combined with `embed`. The same request with another webhook is another request. See https://microlink.io/docs/api/parameters/detach#webhook.
 
 ## Cache & Performance
 
