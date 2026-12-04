@@ -45,7 +45,9 @@ import {
   listsWorktree,
   unfinishedWorkspaces,
   isOrcaBranchFor,
-  worktreePaths
+  worktreePaths,
+  mainWorktree,
+  workspacesNamed
 } from './lib.mjs'
 
 const issue = (number, labels = [], { createdAt = '2026-11-01T00:00:00Z', assignees = [] } = {}) => ({
@@ -474,36 +476,54 @@ test('an unfinished workspace is one Orca named for the review that carries no m
   const isUnmarkedWorktree = path => path === '/w/review-5-2' || path === '/w/review-50'
   assert.deepEqual(unfinishedWorkspaces({ orcaWorktrees, name: 'review-5', isUnmarkedWorktree }), ['/w/review-5-2'])
   assert.deepEqual(unfinishedWorkspaces({ orcaWorktrees: [], name: 'review-5', isUnmarkedWorktree }), [])
+  assert.deepEqual(unfinishedWorkspaces({ orcaWorktrees, name: 'review-5', preexisting: ['/w/review-5-2'], isUnmarkedWorktree }), [])
+  assert.deepEqual(workspacesNamed(orcaWorktrees, 'review-5'), ['/w/review-5', '/w/review-5-2'])
 })
 
+const porcelainOf = (...records) => records.map(fields => `${fields.join('\0')}\0`).join('\0')
+
 test('the worktree holding a branch is found by its full ref, never by a prefix', () => {
-  const porcelain = [
-    'worktree /a\nHEAD 1\nbranch refs/heads/main',
-    'worktree /b with space\nHEAD 2\nbranch refs/heads/fix/x',
-    'worktree /c\nHEAD 3\ndetached',
-    ''
-  ].join('\n\n')
+  const porcelain = porcelainOf(
+    ['worktree /a', 'HEAD 1', 'branch refs/heads/main'],
+    ['worktree /b with space', 'HEAD 2', 'branch refs/heads/fix/x'],
+    ['worktree /c', 'HEAD 3', 'detached']
+  )
   assert.equal(worktreeOfBranch(porcelain, 'fix/x'), '/b with space')
   assert.equal(worktreeOfBranch(porcelain, 'fix'), null)
   assert.equal(worktreeOfBranch(porcelain, 'main'), '/a')
 })
 
+test('a worktree path holding a newline is read whole, never cut at the newline', () => {
+  const porcelain = porcelainOf(['worktree /tmp/my\nrepo', 'HEAD 1', 'branch refs/heads/feature'], ['worktree /x', 'HEAD 2', 'locked', 'detached'])
+  assert.equal(worktreeOfBranch(porcelain, 'feature'), '/tmp/my\nrepo')
+  assert.deepEqual(worktreePaths(porcelain), ['/tmp/my\nrepo', '/x'])
+})
+
 test('a worktree is listed only under its exact path', () => {
-  const porcelain = 'worktree /a\nHEAD 1\nbranch refs/heads/main\n\nworktree /a/review-5\nHEAD 2\ndetached\n'
+  const porcelain = porcelainOf(['worktree /a', 'HEAD 1', 'branch refs/heads/main'], ['worktree /a/review-5', 'HEAD 2', 'detached'])
   assert.equal(listsWorktree(porcelain, '/a/review-5'), true)
   assert.equal(listsWorktree(porcelain, '/a/review'), false)
   assert.equal(listsWorktree('', '/a'), false)
 })
 
-test('a branch counts as made by Orca for a workspace only under its name or a numbered copy of it', () => {
+test('the main worktree is the first git lists, wherever its git directory lives', () => {
+  assert.equal(mainWorktree(porcelainOf(['worktree /src/app', 'HEAD 1', 'branch refs/heads/main'], ['worktree /w/review-5', 'HEAD 2', 'detached'])), '/src/app')
+  assert.equal(mainWorktree(''), null)
+})
+
+test('a branch counts as made by Orca for a workspace only under its name or a numbered copy of it, with or without a prefix', () => {
   assert.equal(isOrcaBranchFor('review-5', 'review-5'), true)
   assert.equal(isOrcaBranchFor('review-5-2', 'review-5'), true)
+  assert.equal(isOrcaBranchFor('dev/review-5', 'review-5'), true)
+  assert.equal(isOrcaBranchFor('kiko/dev/review-5-3', 'review-5'), true)
   assert.equal(isOrcaBranchFor('review-50', 'review-5'), false)
+  assert.equal(isOrcaBranchFor('dev/review-50', 'review-5'), false)
+  assert.equal(isOrcaBranchFor('myreview-5', 'review-5'), false)
   assert.equal(isOrcaBranchFor('review-5-x', 'review-5'), false)
   assert.equal(isOrcaBranchFor('mine', 'review-5'), false)
   assert.equal(isOrcaBranchFor('HEAD', 'review-5'), false)
 })
 
 test('worktree paths are read from git in order', () => {
-  assert.deepEqual(worktreePaths('worktree /a\nHEAD 1\nbranch refs/heads/main\n\nworktree /b\nHEAD 2\ndetached\n'), ['/a', '/b'])
+  assert.deepEqual(worktreePaths(porcelainOf(['worktree /a', 'HEAD 1', 'branch refs/heads/main'], ['worktree /b', 'HEAD 2', 'detached'])), ['/a', '/b'])
 })

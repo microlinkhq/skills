@@ -142,6 +142,8 @@ const setup = (t, { remote = 'git@gitlab.com:acme/api.git' } = {}) => {
   return { tree, home, bin, git, resolve, calls, state, setState, onPullRequest, reviewTree }
 }
 
+const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
 const ok = result => ({ stdout: { ok: true, result } })
 const doneSummary = ({ url, done, reviewed }) => ({ url, done, reviewed })
 const STALE = { stdout: { ok: false, error: { code: 'terminal_handle_stale', message: 'terminal_handle_stale' } }, code: 1 }
@@ -326,7 +328,7 @@ test('a new workspace that cannot take the pull request branch is removed, and t
   const reviewTree = onPullRequest()
   const result = resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca worktree create': { orca: 'held' } })
   assert.equal(result.status, 1)
-  assert.match(result.stderr, new RegExp(`the new review workspace ${reviewTree} could not switch to feature, so it was removed`))
+  assert.match(result.stderr, new RegExp(`the new review workspace ${literal(reviewTree)} could not switch to feature, so it was removed`))
   const removal = calls().find(call => call[2] === 'rm')
   assert.deepEqual(removal.slice(3), ['--worktree', `path:${reviewTree}`, '--force', '--json'], 'removing never deletes a branch through Orca')
   assert.equal(existsSync(reviewTree), false)
@@ -372,7 +374,7 @@ test('a person working in the pull request workspace makes review wait', t => {
   const talking = { ...READY_TO_LAUNCH, 'orca agent list': ok({ agents: [{ paneKey: 'earlier:reviewer', state: 'working', title: 'Grok' }] }) }
   const result = resolve(['review', MR], talking)
   assert.equal(result.status, 1)
-  assert.match(result.stderr, new RegExp(`an agent is working in ${reviewTree} \\(Grok\\): it may be a person working on this pull request`))
+  assert.match(result.stderr, new RegExp(`an agent is working in ${literal(reviewTree)} \\(Grok\\): it may be a person working on this pull request`))
   assert.equal(calls().filter(call => call[2] === 'launch').length, 1)
 })
 
@@ -520,7 +522,7 @@ test('review refuses while another agent is busy where the branch is checked out
   const self = { ...READY_TO_LAUNCH, 'orca agent list': ok({ agents: [{ paneKey: 'me', state: 'working' }] }) }
   assert.equal(resolve(['review', MR], self, { ORCA_PANE_KEY: 'me' }).status, 0)
   setState({ ...state(), review: null })
-  assert.match(resolve(['review', MR], busy, { ORCA_PANE_KEY: 'me' }).stderr, new RegExp(`an agent is working in ${reviewTree} \\(Fixing #9\\)`))
+  assert.match(resolve(['review', MR], busy, { ORCA_PANE_KEY: 'me' }).stderr, new RegExp(`an agent is working in ${literal(reviewTree)} \\(Fixing #9\\)`))
 })
 
 test('review allows a third review of a pull request and refuses a fourth, however its URL is written', t => {
@@ -538,7 +540,7 @@ test('review refuses a dirty tree, a git operation in progress and an unknown ag
   assert.match(resolve(['review', MR, '--agent', 'cursor'], READY_TO_LAUNCH).stderr, /orca has no agent cursor; installed: claude, grok/)
   for (const marker of ['index.lock', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'rebase-apply', 'rebase-merge']) {
     writeFileSync(join(tree, '.git', marker), '')
-    assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`git operation in progress \\(${marker}\\)`), marker)
+    assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`git operation in progress \\(${literal(marker)}\\)`), marker)
     rmSync(join(tree, '.git', marker))
   }
   writeFileSync(join(tree, 'dirty.txt'), 'x')
@@ -687,7 +689,7 @@ test('after a review, leftovers are saved from and checked in the pull request w
   assert.equal(state().stopped.tree, reviewTree)
   writeFileSync(join(reviewTree, 'half-done.js'), 'mutation')
   writeFileSync(join(tree, 'next-issue.js'), 'the run is already on its next issue')
-  assert.match(resolve(['review-done'], NOBODY).stderr, new RegExp(`${reviewTree} has uncommitted changes`))
+  assert.match(resolve(['review-done'], NOBODY).stderr, new RegExp(`${literal(reviewTree)} has uncommitted changes`))
   const saved = resolve(['save-leftovers'], NOBODY).json
   assert.equal(saved.saved, true)
   assert.equal(existsSync(join(reviewTree, 'half-done.js')), false)
@@ -716,7 +718,7 @@ test('resolve.mjs refuses to run from a pull request workspace, which keeps no r
   for (const command of ['review-state', 'next', 'review']) {
     const result = resolve([command, MR], READY_TO_LAUNCH, {}, reviewTree)
     assert.equal(result.status, 1, command)
-    assert.match(result.stderr, new RegExp(`this is the review workspace of ${MR}: fix, commit and push here, but run resolve.mjs from the run's checkout, ${tree}`), command)
+    assert.match(result.stderr, new RegExp(`this is the review workspace of ${literal(MR)}: fix, commit and push here, but run resolve.mjs from the run's checkout, ${literal(tree)}`), command)
   }
 })
 
@@ -724,7 +726,7 @@ test('a reused pull request workspace must be clean and pushed before it is revi
   const { resolve, calls, state, setState, reviewTree } = reviewedPullRequest(t)
   setState({ ...state(), review: null })
   writeFileSync(join(reviewTree, 'draft.js'), 'x')
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`${reviewTree} has uncommitted changes`))
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`${literal(reviewTree)} has uncommitted changes`))
   rmSync(join(reviewTree, 'draft.js'))
   execFileSync('git', ['-C', reviewTree, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'local only'])
   assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /has 1 unpushed commit\(s\): push them first/)
@@ -750,7 +752,7 @@ test('a branch checked out in a worktree this run did not make is never reviewed
   git('switch', '-q', '--detach')
   git('worktree', 'add', '-q', own, 'feature')
   const result = resolve(['review', MR], READY_TO_LAUNCH)
-  assert.match(result.stderr, new RegExp(`feature is checked out in ${own}, which is not this pull request's review workspace`))
+  assert.match(result.stderr, new RegExp(`feature is checked out in ${literal(own)}, which is not this pull request's review workspace`))
   assert.ok(!calls().some(call => call[2] === 'create' || call[2] === 'launch'))
   assert.equal(existsSync(join(git('rev-parse', '--git-common-dir'), 'worktrees', 'person', 'resolve-issues')), false, 'no marker is left in a checkout the run does not own')
   assert.equal(resolve(['review-state'], {}, {}, own).status, 0)
@@ -761,7 +763,7 @@ test('a review workspace moved off the pull request branch is named, never made 
   const { resolve, calls, state, setState, reviewTree } = reviewedPullRequest(t)
   setState({ ...state(), review: null })
   execFileSync('git', ['-C', reviewTree, 'switch', '-q', '-c', 'try-x'])
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the review workspace ${reviewTree} is on try-x, not feature: switch it back`))
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the review workspace ${literal(reviewTree)} is on try-x, not feature: switch it back`))
   assert.equal(calls().filter(call => call[2] === 'create').length, 1)
 })
 
@@ -789,7 +791,7 @@ test('save-leftovers waits while someone works in the pull request workspace', t
   assert.equal(resolve(['review-stop'], STOP_DONE).status, 0)
   writeFileSync(join(reviewTree, 'yours.js'), 'a person is writing this')
   const busy = { 'orca agent list': ok({ agents: [{ paneKey: 'p', state: 'working', title: 'Kiko' }] }) }
-  assert.match(resolve(['save-leftovers'], busy).stderr, new RegExp(`an agent is working in ${reviewTree} \\(Kiko\\): it may be a person working on this pull request, so wait for it before saving leftovers`))
+  assert.match(resolve(['save-leftovers'], busy).stderr, new RegExp(`an agent is working in ${literal(reviewTree)} \\(Kiko\\): it may be a person working on this pull request, so wait for it before saving leftovers`))
   assert.equal(readFileSync(join(reviewTree, 'yours.js'), 'utf8'), 'a person is writing this')
   assert.ok(state().stopped)
 })
@@ -844,7 +846,7 @@ test('an unfinished create never takes over a checkout someone else holds the br
   git('switch', '-q', '--detach')
   git('worktree', 'add', '-q', own, 'feature')
   setState({ ...state(), pullRequests: { [MR]: { ...state().pullRequests[MR], creating: 'review-5' } } })
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`feature is checked out in ${own}, which is not this pull request's review workspace`))
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`feature is checked out in ${literal(own)}, which is not this pull request's review workspace`))
   assert.ok(!calls().some(call => call[2] === 'create' || call[2] === 'launch'))
 })
 
@@ -861,7 +863,7 @@ test('a git operation in progress in the review workspace stops its next review'
   setState({ ...state(), review: null })
   const lock = resolvePath(reviewTree, execFileSync('git', ['-C', reviewTree, 'rev-parse', '--git-path', 'index.lock'], { encoding: 'utf8' }).trim())
   writeFileSync(lock, '')
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`${reviewTree} has a git operation in progress \\(index.lock\\)`))
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`${literal(reviewTree)} has a git operation in progress \\(index.lock\\)`))
   assert.equal(calls().filter(call => call[2] === 'launch').length, 1)
 })
 
@@ -869,7 +871,7 @@ test('review-done waits while someone works in the pull request workspace', t =>
   const { resolve, state, reviewTree } = reviewedPullRequest(t)
   assert.equal(resolve(['review-stop'], STOP_DONE).status, 0)
   const busy = { 'orca agent list': ok({ agents: [{ paneKey: 'p', state: 'working', title: 'Kiko' }] }) }
-  assert.match(resolve(['review-done'], busy).stderr, new RegExp(`an agent is working in ${reviewTree} \\(Kiko\\): it may be a person working on this pull request, so wait for it before closing the review`))
+  assert.match(resolve(['review-done'], busy).stderr, new RegExp(`an agent is working in ${literal(reviewTree)} \\(Kiko\\): it may be a person working on this pull request, so wait for it before closing the review`))
   assert.ok(state().stopped)
   assert.equal(resolve(['review-done'], NOBODY).status, 0)
 })
@@ -903,11 +905,11 @@ const lostCreate = t => {
 test('an unfinished workspace with someone else\'s changes or agent is refused, never reviewed or removed', t => {
   const { resolve, calls, reviewTree, sub } = lostCreate(t)
   writeFileSync(join(reviewTree, 'theirs.js'), 'half written')
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the unfinished review workspace ${reviewTree} has uncommitted changes, which this run did not make`))
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the unfinished review workspace ${literal(reviewTree)} has uncommitted changes, which this run did not make`))
   assert.equal(readFileSync(join(reviewTree, 'theirs.js'), 'utf8'), 'half written')
   rmSync(join(reviewTree, 'theirs.js'))
   const busy = { ...READY_TO_LAUNCH, [`orca agent list --worktree path:${reviewTree}`]: ok({ agents: [{ paneKey: 'p', state: 'working', title: 'Kiko' }] }) }
-  assert.match(resolve(['review', MR], busy).stderr, new RegExp(`an agent is working in ${reviewTree} \\(Kiko\\)`))
+  assert.match(resolve(['review', MR], busy).stderr, new RegExp(`an agent is working in ${literal(reviewTree)} \\(Kiko\\)`))
   assert.equal(sub('rev-parse', '--abbrev-ref', 'HEAD'), 'review-5')
   assert.ok(!calls().some(call => call[2] === 'launch' || call[2] === 'rm'))
 })
@@ -941,7 +943,7 @@ test('an unfinished workspace behind the pull request is told to pull there', t 
   git('switch', '-q', '-c', 'helper', 'feature')
   git('commit', '-q', '--allow-empty', '-m', 'pushed by the reviewer')
   git('push', '-q', 'origin', 'helper:feature')
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /feature in .+review-5 is 1 commit\(s\) behind the pull request: git pull --ff-only in .+review-5 first/)
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /feature in .+review-5 is 1 commit\(s\) behind the pull request: git pull --ff-only origin feature in .+review-5 first/)
 })
 
 test('a git operation in an unfinished workspace is refused before the run checkout lets go of the branch', t => {
@@ -950,7 +952,7 @@ test('a git operation in an unfinished workspace is refused before the run check
   const before = JSON.stringify(state())
   const lock = resolvePath(reviewTree, execFileSync('git', ['-C', reviewTree, 'rev-parse', '--git-path', 'index.lock'], { encoding: 'utf8' }).trim())
   writeFileSync(lock, '')
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`${reviewTree} has a git operation in progress \\(index.lock\\)`))
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`${literal(reviewTree)} has a git operation in progress \\(index.lock\\)`))
   assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), 'feature')
   assert.equal(JSON.stringify(state()), before)
   assert.ok(!calls().some(call => call[2] === 'launch'))
@@ -992,7 +994,7 @@ test('a recorded workspace that is locked and whose folder is gone is not used, 
   rmSync(reviewTree, { recursive: true, force: true })
   const launches = () => calls().filter(call => call[2] === 'launch').length
   const launched = launches()
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`feature is checked out in ${reviewTree}, a locked worktree whose folder is gone: run git worktree unlock ${reviewTree}, then review again`))
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`feature is checked out in ${literal(reviewTree)}, a locked worktree whose folder is gone: run git worktree unlock ${literal(reviewTree)}, then review again`))
   assert.equal(calls().filter(call => call[2] === 'create').length, 1)
   assert.equal(launches(), launched)
   git('worktree', 'unlock', reviewTree)
@@ -1054,7 +1056,7 @@ test('a marked workspace off its branch is found even when the state lost its re
   const { resolve, calls, state, setState, reviewTree } = reviewedPullRequest(t)
   setState({ ...state(), review: null, pullRequests: { [MR]: { ...state().pullRequests[MR], workspace: undefined } } })
   execFileSync('git', ['-C', reviewTree, 'switch', '-q', '-c', 'try-x'])
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the review workspace ${reviewTree} is on try-x, not feature`))
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the review workspace ${literal(reviewTree)} is on try-x, not feature`))
   assert.equal(calls().filter(call => call[2] === 'create').length, 1)
 })
 
@@ -1071,7 +1073,7 @@ test('one pull request never takes over the review workspace of another on the s
   const { resolve, state, setState, reviewTree } = reviewedPullRequest(t)
   const other = MR.replace(/5$/, '6')
   setState({ ...state(), review: null, pullRequests: { ...state().pullRequests, [other]: { issue: 4, head: 'feature', reviewed: false } } })
-  assert.match(resolve(['review', other], READY_TO_LAUNCH).stderr, new RegExp(`feature is checked out in ${reviewTree}, which is not this pull request's review workspace`))
+  assert.match(resolve(['review', other], READY_TO_LAUNCH).stderr, new RegExp(`feature is checked out in ${literal(reviewTree)}, which is not this pull request's review workspace`))
 })
 
 test('a create reply without the new workspace is reported in one line', t => {
@@ -1109,7 +1111,7 @@ test('abandoning a launch looks for its reviewer in the pull request workspace',
     [`orca agent list --worktree path:${reviewTree}`]: ok({ agents: [{ paneKey: 'new:reviewer', state: 'working', title: 'loop-review' }] }),
     [`orca agent list --worktree path:${tree}`]: ok({ agents: [] })
   }
-  assert.match(resolve(['review-stop', '--abandon-launch'], replies).stderr, new RegExp(`an agent is working in ${reviewTree} \\(loop-review\\) and may be the reviewer this launch started`))
+  assert.match(resolve(['review-stop', '--abandon-launch'], replies).stderr, new RegExp(`an agent is working in ${literal(reviewTree)} \\(loop-review\\) and may be the reviewer this launch started`))
 })
 
 test('a new workspace Orca cannot remove is named, not claimed removed', t => {
@@ -1489,7 +1491,7 @@ test('review refuses a checkout behind its pull request branch', t => {
   git('push', '-q', 'origin', 'fix')
   git('reset', '-q', '--hard', 'HEAD~1')
   setState({ pullRequests: { [MR]: { issue: 3, head: 'fix', reviewed: false } } })
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /1 commit\(s\) behind the pull request: git pull --ff-only in .+ first/)
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /1 commit\(s\) behind the pull request: git pull --ff-only origin fix in .+ first/)
 })
 
 test('next keeps an unreviewed pull request of this run when GitHub cut the list short', t => {
@@ -1576,4 +1578,105 @@ test('a later review clears an old CI wait, so a BLOCKED review is never treated
   resolve(['review-done'], {})
   assert.equal(state().pullRequests[MR].waitingOn, undefined)
   assert.match(resolve(['next'], GITLAB_WITH_OPEN([5], { 5: [2] })).stderr, /is not reviewed yet: run review on it/)
+})
+
+const markerIn = tree => resolvePath(tree, execFileSync('git', ['-C', tree, 'rev-parse', '--git-path', 'resolve-issues/review-workspace.json'], { encoding: 'utf8' }).trim())
+
+test('a review workspace whose marker holds JSON null still refuses to run the script, and says so plainly', t => {
+  const { resolve, reviewTree } = reviewedPullRequest(t)
+  writeFileSync(markerIn(reviewTree), 'null')
+  assert.match(resolve(['review-state'], {}, {}, reviewTree).stderr, /this is the review workspace of a pull request: fix, commit and push here, but run resolve.mjs from the run's checkout, the checkout the run started in/)
+})
+
+test('a recorded workspace that lost its marker is never reviewed in: it may be a checkout someone made at the same path', t => {
+  const { resolve, calls, state, setState, reviewTree } = reviewedPullRequest(t)
+  setState({ ...state(), review: null })
+  rmSync(markerIn(reviewTree))
+  const launched = calls().filter(call => call[2] === 'launch').length
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /feature is checked out in .+review-5, which is not this pull request's review workspace/)
+  assert.equal(calls().filter(call => call[2] === 'launch').length, launched)
+  assert.equal(existsSync(markerIn(reviewTree)), false)
+})
+
+test('a run whose git directory lives elsewhere gives Orca the main checkout, not the parent of the git directory', t => {
+  const { resolve, git, calls, tree, onPullRequest } = setup(t)
+  onPullRequest()
+  git('init', '-q', '--separate-git-dir', join(dirname(tree), 'elsewhere.git'))
+  const result = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(result.status, 0, result.stderr)
+  const create = calls().find(call => call[2] === 'create')
+  assert.equal(create[create.indexOf('--repo') + 1], `path:${tree}`)
+})
+
+const hookInReviewWorkspace = (git, exitCode) => {
+  const hook = join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'hooks', 'post-checkout')
+  writeFileSync(hook, `#!/bin/sh\n[ "$1" = 0000000000000000000000000000000000000000 ] && exit 0\ncase "$(pwd)" in */review-5) echo made > hooked.txt; exit ${exitCode};; esac\n`)
+  chmodSync(hook, 0o755)
+}
+
+test('a git hook that leaves files after the switch stops the review, and the workspace is kept and reused once cleaned', t => {
+  const { resolve, git, calls, state, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
+  hookInReviewWorkspace(git, 0)
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the review workspace ${literal(reviewTree)} has uncommitted changes after switching to feature, which a git hook may have made`))
+  assert.equal(readFileSync(join(reviewTree, 'hooked.txt'), 'utf8'), 'made\n')
+  assert.equal(state().pullRequests[MR].workspace, reviewTree)
+  assert.ok(!calls().some(call => call[2] === 'launch' || call[2] === 'rm'))
+  rmSync(join(reviewTree, 'hooked.txt'))
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(state().review.tree, reviewTree)
+  assert.equal(calls().filter(call => call[2] === 'create').length, 1)
+})
+
+test('a switch that errors after changing the new workspace keeps it, never force-removes it', t => {
+  const { resolve, git, calls, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
+  hookInReviewWorkspace(git, 1)
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the new review workspace ${literal(reviewTree)} reported an error switching to feature, and the switch changed it, so it was kept`))
+  assert.equal(readFileSync(join(reviewTree, 'hooked.txt'), 'utf8'), 'made\n')
+  assert.ok(!calls().some(call => call[2] === 'launch' || call[2] === 'rm'))
+})
+
+test('an Orca workspace that had the review name before the create is never taken for the one the create made', t => {
+  const { resolve, git, calls, state, onPullRequest } = setup(t)
+  const theirs = onPullRequest()
+  git('worktree', 'add', '-q', '-b', 'review-5', theirs, 'main')
+  const registry = join(dirname(theirs), 'orca-worktrees.json')
+  writeFileSync(registry, JSON.stringify([{ path: theirs, displayName: 'review-5', branch: 'refs/heads/review-5' }]))
+  const failed = { stdout: { ok: false, error: { message: 'create failed before making anything' } }, code: 1 }
+  assert.match(resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca worktree create': failed }).stderr, /create failed before making anything/)
+  assert.deepEqual(state().pullRequests[MR].preexisting, [theirs])
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.notEqual(state().review.tree, theirs)
+  assert.equal(execFileSync('git', ['-C', theirs, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim(), 'review-5')
+  assert.equal(calls().filter(call => call[2] === 'create').length, 2)
+  assert.equal(state().pullRequests[MR].preexisting, undefined)
+})
+
+test('a stopped review whose workspace folder now holds another checkout leaves that checkout alone', t => {
+  const { resolve, git, reviewTree } = reviewedPullRequest(t)
+  assert.equal(resolve(['review-stop'], STOP_DONE).status, 0)
+  git('worktree', 'remove', '--force', reviewTree)
+  git('worktree', 'add', '-q', '-b', 'mine', reviewTree, 'main')
+  writeFileSync(join(reviewTree, 'theirs.js'), 'their work')
+  const saved = resolve(['save-leftovers'], NOBODY)
+  assert.equal(saved.status, 0, saved.stderr)
+  assert.deepEqual(saved.json, { saved: false, reason: `${reviewTree} is no longer the review workspace of ${MR}, so it is left alone` })
+  assert.equal(readFileSync(join(reviewTree, 'theirs.js'), 'utf8'), 'their work')
+  const done = resolve(['review-done'], NOBODY)
+  assert.equal(done.status, 0, done.stderr)
+  assert.equal(readFileSync(join(reviewTree, 'theirs.js'), 'utf8'), 'their work')
+})
+
+test('a longer local branch is never taken for the pull request branch, so git names the real conflict', t => {
+  const { resolve, git, onPullRequest } = setup(t)
+  onPullRequest()
+  git('switch', '-q', 'main')
+  git('branch', '-q', '-D', 'feature')
+  git('branch', '-q', 'feature/x', 'main')
+  const result = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.match(result.stderr, /cannot lock ref 'refs\/heads\/feature': 'refs\/heads\/feature\/x' exists/)
+  assert.doesNotMatch(result.stderr, /cannot compare/)
 })

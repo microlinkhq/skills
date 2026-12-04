@@ -268,21 +268,30 @@ export const createdWorktree = result => {
   return { path, branch: branchName(branch) }
 }
 
-export const unfinishedWorkspaces = ({ orcaWorktrees, name, isUnmarkedWorktree }) =>
-  orcaWorktrees.filter(({ displayName, path }) => displayName === name && isUnmarkedWorktree(path)).map(({ path }) => path)
+export const workspacesNamed = (orcaWorktrees, name) => orcaWorktrees.filter(({ displayName }) => displayName === name).map(({ path }) => path)
 
-export const isOrcaBranchFor = (branch, name) => branch === name || new RegExp(`^${name}-\\d+$`).test(branch)
+export const unfinishedWorkspaces = ({ orcaWorktrees, name, preexisting = [], isUnmarkedWorktree }) =>
+  workspacesNamed(orcaWorktrees, name).filter(path => !preexisting.includes(path) && isUnmarkedWorktree(path))
+
+export const isOrcaBranchFor = (branch, name) => new RegExp(`(^|/)${name}(-\\d+)?$`).test(branch)
+
+const field = line => {
+  const space = line.indexOf(' ')
+  return space < 0 ? [line, true] : [line.slice(0, space), line.slice(space + 1)]
+}
 
 const parseWorktrees = porcelain =>
   porcelain
-    .split('\n\n')
+    .split('\0\0')
     .filter(Boolean)
-    .map(block => Object.fromEntries(block.split('\n').filter(Boolean).map(line => [line.slice(0, line.indexOf(' ')), line.slice(line.indexOf(' ') + 1)])))
+    .map(record => Object.fromEntries(record.split('\0').filter(Boolean).map(field)))
 
 export const worktreeOfBranch = (porcelain, branch) =>
   parseWorktrees(porcelain).find(entry => entry.branch === `refs/heads/${branch}`)?.worktree ?? null
 
 export const listsWorktree = (porcelain, path) => parseWorktrees(porcelain).some(entry => entry.worktree === path)
+
+export const mainWorktree = porcelain => parseWorktrees(porcelain)[0]?.worktree ?? null
 
 export const worktreePaths = porcelain => parseWorktrees(porcelain).map(entry => entry.worktree)
 
