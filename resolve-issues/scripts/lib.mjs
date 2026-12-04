@@ -249,6 +249,60 @@ export const launchArgs = ({ agent, tree, prompt, retry }) => [
   '--json'
 ]
 
+export const reviewWorkspaceName = url => `review-${url.match(/\/(?:pull|merge_requests)\/(\d+)/)?.[1] ?? 'pull-request'}`
+
+export const worktreeCreateArgs = ({ repo, name, base }) => [
+  'worktree', 'create',
+  '--repo', `path:${repo}`,
+  '--name', name,
+  '--base-branch', base,
+  '--no-parent',
+  '--json'
+]
+
+const branchName = ref => ref?.replace(/^refs\/heads\//, '') ?? null
+
+export const createdWorktree = result => {
+  const { path, branch } = result?.worktree ?? {}
+  if (!path || !branch) throw new Error('orca did not return the new workspace')
+  return { path, branch: branchName(branch) }
+}
+
+export const MIN_GIT = [2, 36]
+
+export const gitAtLeast = (version, [major, minor]) => {
+  const [, have, haveMinor] = version.match(/(\d+)\.(\d+)/) ?? []
+  if (!have) return false
+  return Number(have) > major || (Number(have) === major && Number(haveMinor) >= minor)
+}
+
+export const workspacesNamed = (orcaWorktrees, name) => orcaWorktrees.filter(({ displayName }) => displayName === name).map(({ path }) => path)
+
+export const unfinishedWorkspaces = ({ orcaWorktrees, name, preexisting = [], isUnmarkedWorktree }) =>
+  workspacesNamed(orcaWorktrees, name).filter(path => !preexisting.includes(path) && isUnmarkedWorktree(path))
+
+export const isOrcaBranchFor = (branch, name) => new RegExp(`(^|/)${name}(-\\d+)?$`).test(branch)
+
+const field = line => {
+  const space = line.indexOf(' ')
+  return space < 0 ? [line, true] : [line.slice(0, space), line.slice(space + 1)]
+}
+
+const parseWorktrees = porcelain =>
+  porcelain
+    .split('\0\0')
+    .filter(Boolean)
+    .map(record => Object.fromEntries(record.split('\0').filter(Boolean).map(field)))
+
+export const worktreeOfBranch = (porcelain, branch) =>
+  parseWorktrees(porcelain).find(entry => entry.branch === `refs/heads/${branch}`)?.worktree ?? null
+
+export const listsWorktree = (porcelain, path) => parseWorktrees(porcelain).some(entry => entry.worktree === path)
+
+export const mainWorktree = porcelain => parseWorktrees(porcelain)[0]?.worktree ?? null
+
+export const worktreePaths = porcelain => parseWorktrees(porcelain).map(entry => entry.worktree)
+
 export const launchedReviewer = result => {
   const { paneKey, handle } = result?.outcome ?? {}
   if (!paneKey || !handle) {

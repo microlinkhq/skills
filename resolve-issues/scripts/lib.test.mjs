@@ -37,7 +37,18 @@ import {
   summarizeQueue,
   unrecordedPullRequest,
   unreviewedPullRequests,
-  folderTrustArgs
+  folderTrustArgs,
+  createdWorktree,
+  reviewWorkspaceName,
+  worktreeCreateArgs,
+  worktreeOfBranch,
+  listsWorktree,
+  unfinishedWorkspaces,
+  isOrcaBranchFor,
+  worktreePaths,
+  mainWorktree,
+  workspacesNamed,
+  gitAtLeast
 } from './lib.mjs'
 
 const issue = (number, labels = [], { createdAt = '2026-11-01T00:00:00Z', assignees = [] } = {}) => ({
@@ -438,4 +449,91 @@ test('ciWaitOf keeps only a clean DONE that still waits on CI', () => {
 test('only grok trusts the checkout before launch, without starting a session', () => {
   assert.deepEqual(folderTrustArgs({ agent: 'grok', tree: '/t' }), ['--trust', '--cwd', '/t', 'models'])
   assert.equal(folderTrustArgs({ agent: 'claude', tree: '/t' }), null)
+})
+
+test('a review workspace is named after the pull request number on either forge', () => {
+  assert.equal(reviewWorkspaceName('https://gitlab.com/acme/api/-/merge_requests/2199'), 'review-2199')
+  assert.equal(reviewWorkspaceName('https://github.com/acme/api/pull/31'), 'review-31')
+})
+
+test('a review workspace starts from the pull request branch, with no parent workspace', () => {
+  assert.deepEqual(worktreeCreateArgs({ repo: '/r', name: 'review-5', base: 'fix/x' }), [
+    'worktree', 'create', '--repo', 'path:/r', '--name', 'review-5', '--base-branch', 'fix/x', '--no-parent', '--json'
+  ])
+})
+
+test('a created workspace is read as its path and the branch Orca made for it', () => {
+  assert.deepEqual(createdWorktree({ worktree: { path: '/w', branch: 'refs/heads/review-5-2' } }), { path: '/w', branch: 'review-5-2' })
+  assert.throws(() => createdWorktree({}), /did not return the new workspace/)
+  assert.throws(() => createdWorktree({ worktree: { path: '/w' } }), /did not return the new workspace/)
+})
+
+test('an unfinished workspace is one Orca named for the review that carries no marker in this repository', () => {
+  const orcaWorktrees = [
+    { path: '/w/review-5', displayName: 'review-5', branch: 'refs/heads/review-5' },
+    { path: '/w/review-5-2', displayName: 'review-5', branch: 'refs/heads/review-5-2' },
+    { path: '/w/review-50', displayName: 'review-50', branch: 'refs/heads/review-50' }
+  ]
+  const isUnmarkedWorktree = path => path === '/w/review-5-2' || path === '/w/review-50'
+  assert.deepEqual(unfinishedWorkspaces({ orcaWorktrees, name: 'review-5', isUnmarkedWorktree }), ['/w/review-5-2'])
+  assert.deepEqual(unfinishedWorkspaces({ orcaWorktrees: [], name: 'review-5', isUnmarkedWorktree }), [])
+  assert.deepEqual(unfinishedWorkspaces({ orcaWorktrees, name: 'review-5', preexisting: ['/w/review-5-2'], isUnmarkedWorktree }), [])
+  assert.deepEqual(workspacesNamed(orcaWorktrees, 'review-5'), ['/w/review-5', '/w/review-5-2'])
+})
+
+const porcelainOf = (...records) => records.map(fields => `${fields.join('\0')}\0`).join('\0')
+
+test('the worktree holding a branch is found by its full ref, never by a prefix', () => {
+  const porcelain = porcelainOf(
+    ['worktree /a', 'HEAD 1', 'branch refs/heads/main'],
+    ['worktree /b with space', 'HEAD 2', 'branch refs/heads/fix/x'],
+    ['worktree /c', 'HEAD 3', 'detached']
+  )
+  assert.equal(worktreeOfBranch(porcelain, 'fix/x'), '/b with space')
+  assert.equal(worktreeOfBranch(porcelain, 'fix'), null)
+  assert.equal(worktreeOfBranch(porcelain, 'main'), '/a')
+})
+
+test('a worktree path holding a newline is read whole, never cut at the newline', () => {
+  const porcelain = porcelainOf(['worktree /tmp/my\nrepo', 'HEAD 1', 'branch refs/heads/feature'], ['worktree /x', 'HEAD 2', 'locked', 'detached'])
+  assert.equal(worktreeOfBranch(porcelain, 'feature'), '/tmp/my\nrepo')
+  assert.deepEqual(worktreePaths(porcelain), ['/tmp/my\nrepo', '/x'])
+})
+
+test('a worktree is listed only under its exact path', () => {
+  const porcelain = porcelainOf(['worktree /a', 'HEAD 1', 'branch refs/heads/main'], ['worktree /a/review-5', 'HEAD 2', 'detached'])
+  assert.equal(listsWorktree(porcelain, '/a/review-5'), true)
+  assert.equal(listsWorktree(porcelain, '/a/review'), false)
+  assert.equal(listsWorktree('', '/a'), false)
+})
+
+test('the main worktree is the first git lists, wherever its git directory lives', () => {
+  assert.equal(mainWorktree(porcelainOf(['worktree /src/app', 'HEAD 1', 'branch refs/heads/main'], ['worktree /w/review-5', 'HEAD 2', 'detached'])), '/src/app')
+  assert.equal(mainWorktree(''), null)
+})
+
+test('a branch counts as made by Orca for a workspace only under its name or a numbered copy of it, with or without a prefix', () => {
+  assert.equal(isOrcaBranchFor('review-5', 'review-5'), true)
+  assert.equal(isOrcaBranchFor('review-5-2', 'review-5'), true)
+  assert.equal(isOrcaBranchFor('dev/review-5', 'review-5'), true)
+  assert.equal(isOrcaBranchFor('kiko/dev/review-5-3', 'review-5'), true)
+  assert.equal(isOrcaBranchFor('review-50', 'review-5'), false)
+  assert.equal(isOrcaBranchFor('dev/review-50', 'review-5'), false)
+  assert.equal(isOrcaBranchFor('myreview-5', 'review-5'), false)
+  assert.equal(isOrcaBranchFor('review-5-x', 'review-5'), false)
+  assert.equal(isOrcaBranchFor('mine', 'review-5'), false)
+  assert.equal(isOrcaBranchFor('HEAD', 'review-5'), false)
+})
+
+test('worktree paths are read from git in order', () => {
+  assert.deepEqual(worktreePaths(porcelainOf(['worktree /a', 'HEAD 1', 'branch refs/heads/main'], ['worktree /b', 'HEAD 2', 'detached'])), ['/a', '/b'])
+})
+
+test('git is new enough only from 2.36, the first to list worktrees with -z', () => {
+  assert.equal(gitAtLeast('git version 2.36.0', [2, 36]), true)
+  assert.equal(gitAtLeast('git version 2.39.5 (Apple Git-154)', [2, 36]), true)
+  assert.equal(gitAtLeast('git version 3.0.1', [2, 36]), true)
+  assert.equal(gitAtLeast('git version 2.35.9', [2, 36]), false)
+  assert.equal(gitAtLeast('git version 1.99.0', [2, 36]), false)
+  assert.equal(gitAtLeast('not git', [2, 36]), false)
 })
