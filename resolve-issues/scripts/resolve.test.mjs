@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve as resolvePath } from 'node:path'
 import { test } from 'node:test'
 
 const RESOLVE = join(import.meta.dirname, 'resolve.mjs')
@@ -15,10 +15,55 @@ const line = [name, ...args].join(' ')
 appendFileSync(process.env.FAKE_LOG, JSON.stringify([name, ...args]) + '\\n')
 const replies = JSON.parse(readFileSync(process.env.FAKE_REPLIES, 'utf8'))
 const key = Object.keys(replies).filter(prefix => line.startsWith(prefix)).sort((a, b) => b.length - a.length)[0]
+const option = flag => args[args.indexOf(flag) + 1]
+const { execFileSync } = require('node:child_process')
+const { existsSync, writeFileSync } = require('node:fs')
+const path = require('node:path')
+const registry = path.join(path.dirname(process.env.FAKE_LOG), 'orca-worktrees.json')
+const registered = () => (existsSync(registry) ? JSON.parse(readFileSync(registry, 'utf8')) : [])
+const git = (cwd, ...rest) => execFileSync('git', ['-C', cwd, ...rest], { encoding: 'utf8' }).trim()
+const free = (taken, base) => { let name = base; for (let n = 2; taken(name); n++) name = base + '-' + n; return name }
+const createWorktree = mode => {
+  const repo = option('--repo').replace(/^path:/, '')
+  if (isLinked(repo)) {
+    return { reply: { ok: false, error: { code: 'repo_not_found', message: 'repo_not_found' } }, code: 1 }
+  }
+  const name = option('--name')
+  const branch = free(b => Boolean(git(repo, 'for-each-ref', 'refs/heads/' + b)), name)
+  const dir = free(d => existsSync(path.join(path.dirname(repo), d)), name)
+  const where = path.join(path.dirname(repo), dir)
+  git(repo, 'worktree', 'add', '-q', '-b', branch, where, option('--base-branch'))
+  writeFileSync(registry, JSON.stringify([...registered(), { path: where, displayName: name, branch: 'refs/heads/' + branch }]))
+  if (mode === 'held') git(repo, 'worktree', 'add', '-q', path.join(path.dirname(repo), 'racer'), option('--base-branch'))
+  if (mode === 'lost') return { reply: { ok: false, error: { message: 'reply lost' } }, code: 1 }
+  return { reply: { ok: true, result: { worktree: { path: where, branch: 'refs/heads/' + branch } } }, code: 0 }
+}
+const removeWorktree = () => {
+  const where = option('--worktree').replace(/^path:/, '')
+  execFileSync('git', ['worktree', 'remove', '--force', where], { cwd: path.dirname(git(where, 'rev-parse', '--path-format=absolute', '--git-common-dir')) })
+  writeFileSync(registry, JSON.stringify(registered().filter(entry => entry.path !== where)))
+  return { reply: { ok: true, result: {} }, code: 0 }
+}
+const isLinked = repo => git(repo, 'rev-parse', '--path-format=absolute', '--git-dir') !== git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+const listWorktrees = () => {
+  if (isLinked(option('--repo').replace(/^path:/, ''))) return { reply: { ok: false, error: { code: 'repo_not_found', message: 'repo_not_found' } }, code: 1 }
+  const current = where => {
+    if (!existsSync(where)) return null
+    const branch = git(where, 'rev-parse', '--abbrev-ref', 'HEAD')
+    return branch === 'HEAD' ? null : 'refs/heads/' + branch
+  }
+  return { reply: { ok: true, result: { worktrees: registered().map(entry => ({ ...entry, branch: current(entry.path) })) } }, code: 0 }
+}
+const simulate = mode => {
+  if (mode === 'list') return listWorktrees()
+  if (mode === 'rm') return removeWorktree()
+  return createWorktree(mode)
+}
 if (!key) { process.stderr.write('no fake reply for ' + line); process.exitCode = 2 } else {
-  const { stdout = '', code = 0 } = replies[key]
-  process.stdout.write(typeof stdout === 'string' ? stdout : JSON.stringify(stdout))
-  process.exitCode = code
+  const { stdout = '', code = 0, orca: mode } = replies[key]
+  const { reply, code: exit } = mode ? simulate(mode) : { reply: stdout, code }
+  process.stdout.write(typeof reply === 'string' ? reply : JSON.stringify(reply))
+  process.exitCode = exit
 }
 `
 
@@ -61,10 +106,10 @@ const setup = (t, { remote = 'git@gitlab.com:acme/api.git' } = {}) => {
   writeFileSync(log, '')
   const stateFile = join(tree, '.git', 'resolve-issues', 'state.json')
   const repliesFile = join(root, 'replies.json')
-  const resolve = (args, replies, env = {}) => {
+  const resolve = (args, replies, env = {}, cwd = tree) => {
     writeFileSync(repliesFile, JSON.stringify(replies))
     const result = spawnSync(process.execPath, [RESOLVE, ...args], {
-      cwd: tree,
+      cwd,
       encoding: 'utf8',
       timeout: CLI_TIMEOUT_MS,
       env: {
@@ -85,7 +130,16 @@ const setup = (t, { remote = 'git@gitlab.com:acme/api.git' } = {}) => {
     mkdirSync(join(stateFile, '..'), { recursive: true })
     writeFileSync(stateFile, JSON.stringify({ review: null, stopped: null, reviews: {}, ...value }))
   }
-  return { tree, home, bin, git, resolve, calls, state, setState }
+  const reviewTree = join(root, 'review-5')
+  const onPullRequest = ({ head = 'feature', issue = 3 } = {}) => {
+    git('switch', '-q', '-c', head)
+    git('commit', '-q', '--allow-empty', '-m', 'fix')
+    git('push', '-q', '-u', 'origin', head)
+    const saved = state() ?? {}
+    setState({ ...saved, pullRequests: { ...saved.pullRequests, [MR]: { issue, head, reviewed: false } } })
+    return reviewTree
+  }
+  return { tree, home, bin, git, resolve, calls, state, setState, onPullRequest, reviewTree }
 }
 
 const ok = result => ({ stdout: { ok: true, result } })
@@ -97,6 +151,9 @@ const READY_TO_LAUNCH = {
   'orca agent installed': ok({ agents: [{ id: 'claude' }, { id: 'grok' }] }),
   'orca agent list': ok({ agents: [] }),
   'orca agent launch': launched(),
+  'orca worktree create': { orca: 'create' },
+  'orca worktree list': { orca: 'list' },
+  'orca worktree rm': { orca: 'rm' },
   'grok --trust': { stdout: '' }
 }
 const RUNNING = { url: MR, agent: 'claude', prompt: `/acme-loop-review ${MR}`, paneKey: 'tab:leaf', terminal: 'term_1', pending: false }
@@ -227,26 +284,101 @@ test('check-pr ignores an open pull request with no commits of its own and branc
   assert.equal(result.status, 0, result.stderr)
 })
 
-test('review records the reviewer before launching it, then completes the record', t => {
-  const { resolve, calls, tree, state } = setup(t)
+test('review moves the pull request branch into its own Orca workspace and launches the reviewer there', t => {
+  const { resolve, calls, tree, git, state, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
   const { status, json, stderr } = resolve(['review', `${MR}/`, '--agent', 'grok'], READY_TO_LAUNCH)
   assert.equal(status, 0, stderr)
   assert.equal(json.prompt, `/acme-loop-review ${MR}/`)
   assert.equal(json.review, 1)
-  const busyCheck = calls().find(call => call[1] === 'agent' && call[2] === 'list')
-  assert.deepEqual(busyCheck.slice(3), ['--worktree', `path:${tree}`, '--json'])
+  assert.equal(json.tree, reviewTree)
+  const create = calls().find(call => call[1] === 'worktree' && call[2] === 'create')
+  assert.deepEqual(create.slice(3), ['--repo', `path:${tree}`, '--name', 'review-5', '--base-branch', 'feature', '--no-parent', '--json'])
+  assert.equal(git('for-each-ref', 'refs/heads/review-5'), '', 'the branch Orca made for the workspace is deleted once it is on the pull request branch')
+  assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD', 'the run checkout lets go of the branch')
+  assert.equal(execFileSync('git', ['-C', reviewTree, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim(), 'feature')
+  const lists = calls().filter(call => call[1] === 'agent' && call[2] === 'list').map(call => call[4])
+  assert.deepEqual(lists, [`path:${tree}`, `path:${reviewTree}`], 'the checkout holding the branch is checked for agents, then the new workspace for the panes already there')
   const launch = calls().find(call => call[2] === 'launch')
-  assert.deepEqual(launch.slice(3, 7), ['--agent', 'grok', '--worktree', `path:${tree}`])
+  assert.deepEqual(launch.slice(3, 7), ['--agent', 'grok', '--worktree', `path:${reviewTree}`])
   const trust = calls().findIndex(call => call[0] === 'grok')
-  assert.deepEqual(calls()[trust], ['grok', '--trust', '--cwd', tree, 'models'])
-  assert.ok(trust < calls().findIndex(call => call[2] === 'launch'))
+  assert.deepEqual(calls()[trust], ['grok', '--trust', '--cwd', reviewTree, 'models'])
+  assert.ok(calls().findIndex(call => call[2] === 'create') < trust && trust < calls().findIndex(call => call[2] === 'launch'))
   const { review } = state()
-  assert.deepEqual([review.url, review.paneKey, review.terminal, review.pending, review.delivery], [MR, 'tab:leaf', 'term_1', false, 'handed-to-terminal'])
+  assert.deepEqual([review.url, review.tree, review.paneKey, review.terminal, review.pending, review.delivery], [MR, reviewTree, 'tab:leaf', 'term_1', false, 'handed-to-terminal'])
   assert.deepEqual(state().reviews, { [MR]: 1 })
 })
 
+test('a second review reuses the pull request workspace instead of creating another', t => {
+  const { resolve, calls, state, setState, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
+  assert.equal(resolve(['review', MR], READY_TO_LAUNCH).status, 0)
+  setState({ ...state(), review: null })
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(calls().filter(call => call[2] === 'create').length, 1)
+  assert.equal(state().review.tree, reviewTree)
+  assert.equal(state().reviews[MR], 2)
+})
+
+test('a new workspace that cannot take the pull request branch is removed, and the review stops', t => {
+  const { resolve, git, calls, state, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
+  const result = resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca worktree create': { orca: 'held' } })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, new RegExp(`the new review workspace ${reviewTree} could not switch to feature, so it was removed`))
+  const removal = calls().find(call => call[2] === 'rm')
+  assert.deepEqual(removal.slice(3), ['--worktree', `path:${reviewTree}`, '--force', '--json'], 'removing never deletes a branch through Orca')
+  assert.equal(existsSync(reviewTree), false)
+  assert.equal(git('for-each-ref', 'refs/heads/review-5'), '')
+  assert.notEqual(git('for-each-ref', 'refs/heads/feature'), '')
+  assert.ok(!calls().some(call => call[2] === 'launch'))
+  assert.equal(state().review, null)
+})
+
+test('a branch left out of every checkout is put in a new workspace once it matches the pull request', t => {
+  const { resolve, git, state, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
+  git('switch', '-q', '--detach')
+  const result = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(state().review.tree, reviewTree)
+})
+
+test('a pull request branch missing locally is restored from the forge before its workspace is made', t => {
+  const { resolve, git, state, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
+  git('switch', '-q', '--detach', 'main')
+  git('branch', '-q', '-D', 'feature')
+  const result = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(execFileSync('git', ['-C', reviewTree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), git('rev-parse', 'origin/feature'))
+  assert.notEqual(git('rev-parse', 'origin/feature'), git('rev-parse', 'HEAD'), 'the branch starts from the forge, not from the run checkout')
+  assert.equal(upstreamOf(reviewTree), 'origin/feature')
+  assert.equal(state().review.tree, reviewTree)
+})
+
+test('review refuses a pull request check-pr never recorded', t => {
+  const { resolve, calls } = setup(t)
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /is not recorded by this run: run check-pr on it first/)
+  assert.ok(!calls().some(call => call[2] === 'create' || call[2] === 'launch'))
+})
+
+test('a person working in the pull request workspace makes review wait', t => {
+  const { resolve, calls, state, setState, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
+  assert.equal(resolve(['review', MR], READY_TO_LAUNCH).status, 0)
+  setState({ ...state(), review: null })
+  const talking = { ...READY_TO_LAUNCH, 'orca agent list': ok({ agents: [{ paneKey: 'earlier:reviewer', state: 'working', title: 'Grok' }] }) }
+  const result = resolve(['review', MR], talking)
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, new RegExp(`an agent is working in ${reviewTree} \\(Grok\\): it may be a person working on this pull request`))
+  assert.equal(calls().filter(call => call[2] === 'launch').length, 1)
+})
+
 test('a grok reviewer that cannot trust the checkout is never launched, and nothing is recorded', t => {
-  const { resolve, calls, state } = setup(t)
+  const { resolve, calls, state, onPullRequest } = setup(t)
+  onPullRequest()
   const result = resolve(['review', MR, '--agent', 'grok'], { ...READY_TO_LAUNCH, 'grok --trust': { stdout: '', code: 1 } })
   assert.equal(result.status, 1)
   assert.match(result.stderr, /grok cannot trust .+ folder-trust question/)
@@ -255,7 +387,8 @@ test('a grok reviewer that cannot trust the checkout is never launched, and noth
 })
 
 test('a grok reviewer missing from the PATH is named as missing, not as untrusted', t => {
-  const { resolve, bin } = setup(t)
+  const { resolve, bin, onPullRequest } = setup(t)
+  onPullRequest()
   rmSync(join(bin, 'grok'))
   const nodeOnly = join(dirname(bin), 'node-only')
   mkdirSync(nodeOnly)
@@ -267,13 +400,15 @@ test('a grok reviewer missing from the PATH is named as missing, not as untruste
 })
 
 test('a claude reviewer is launched without a folder-trust step', t => {
-  const { resolve, calls } = setup(t)
+  const { resolve, calls, onPullRequest } = setup(t)
+  onPullRequest()
   assert.equal(resolve(['review', MR, '--agent', 'claude'], READY_TO_LAUNCH).status, 0)
   assert.ok(!calls().some(call => call[0] === 'grok'))
 })
 
 test('a launch whose reply is lost stays on record, and only a retry by operation id resumes it', t => {
-  const { resolve, state, calls } = setup(t)
+  const { resolve, state, calls, onPullRequest } = setup(t)
+  onPullRequest()
   const lost = resolve(['review', MR], {
     ...READY_TO_LAUNCH,
     'orca agent launch': { stdout: { ok: false, error: { message: 'reply lost', data: { operationId: 'op-7' } } }, code: 1 }
@@ -317,13 +452,16 @@ test('review-stop can abandon a launch Orca no longer knows', t => {
 const ORPHAN = { url: MR, agent: 'claude', prompt: 'p', pending: true }
 
 test('a launch without a pane stays on record and is never relaunched while a reviewer may be starting', t => {
-  const { resolve, state, setState } = setup(t)
+  const { resolve, state, setState, calls, onPullRequest } = setup(t)
+  onPullRequest()
   const noPane = resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca agent launch': ok({ outcome: { kind: 'terminal' }, prompt: { outcome: 'handed-to-terminal' } }) })
   assert.match(noPane.stderr, /did not return the reviewer pane and terminal/)
   assert.equal(state().review.pending, true)
   const nobody = { 'orca agent list': ok({ agents: [] }) }
   const waiting = resolve(['review-wait', '--max-seconds', '0'], nobody).json
   assert.deepEqual([waiting.state, waiting.final], ['launching', false])
+  const lookedIn = calls().filter(call => call[2] === 'list' && call[3] === '--worktree').at(-1)
+  assert.equal(lookedIn[4], `path:${state().review.tree}`, 'an orphan is looked for in the pull request workspace')
   assert.match(resolve(['review-stop'], nobody).stderr, /may still be starting: run review-wait/)
   setState({ review: { ...ORPHAN, startedAt: Date.now() - 6 * 60 * 1000 } })
   const failed = resolve(['review-wait'], nobody).json
@@ -332,11 +470,11 @@ test('a launch without a pane stays on record and is never relaunched while a re
   assert.deepEqual([stopped.forced, stopped.reviewer], [true, 'launch-failed'])
 })
 
-test('a launch without a pane adopts the one reviewer that turns up in the checkout', t => {
-  const { resolve, state, setState } = setup(t)
+test('a launch without a pane, recorded before reviews had their own workspace, adopts the one reviewer that turns up in the checkout', t => {
+  const { resolve, state, setState, tree } = setup(t)
   setState({ review: { ...ORPHAN, startedAt: Date.now() } })
   const replies = {
-    'orca agent list --worktree': ok({ agents: [{ paneKey: 'tab:leaf', state: 'working' }] }),
+    [`orca agent list --worktree path:${tree}`]: ok({ agents: [{ paneKey: 'tab:leaf', state: 'working' }] }),
     'orca agent list --json': reviewer('working'),
     'orca terminal list': ok({ terminals: [{ handle: 'term_other', tabId: 'tab', leafId: 'other' }, { handle: 'term_9', tabId: 'tab', leafId: 'leaf' }] }),
     'orca terminal show': ALIVE
@@ -356,7 +494,8 @@ test('a launch without a pane stops the run when several agents turn up', t => {
 })
 
 test('a prompt Orca did not deliver closes the tab and does not count as a review', t => {
-  const { resolve, state, calls } = setup(t)
+  const { resolve, state, calls, onPullRequest } = setup(t)
+  onPullRequest()
   const result = resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca agent launch': launched('not-delivered'), 'orca terminal close': ok({}) })
   assert.match(result.stderr, /prompt was not delivered \(not-delivered\); its tab was closed/)
   assert.deepEqual(calls().at(-1), ['orca', 'terminal', 'close', '--terminal', 'term_1', '--tab', '--json'])
@@ -364,30 +503,38 @@ test('a prompt Orca did not deliver closes the tab and does not count as a revie
 })
 
 test('an unconfirmed prompt is recorded and watched like any other', t => {
-  const { resolve, state } = setup(t)
+  const { resolve, state, onPullRequest } = setup(t)
+  onPullRequest()
   const result = resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca agent launch': launched('unconfirmed') })
   assert.equal(result.status, 0, result.stderr)
   assert.equal(state().review.delivery, 'unconfirmed')
 })
 
-test('review refuses while another agent is busy in the checkout, but not because of itself', t => {
-  const { resolve } = setup(t)
+test('review refuses while another agent is busy where the branch is checked out, before moving it, but not because of itself', t => {
+  const { resolve, git, calls, state, setState, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
   const busy = { ...READY_TO_LAUNCH, 'orca agent list': ok({ agents: [{ paneKey: 'me', state: 'working' }, { paneKey: 'x', state: 'working', title: 'Fixing #9' }] }) }
-  assert.match(resolve(['review', MR], busy, { ORCA_PANE_KEY: 'me' }).stderr, /another agent is working in .* \(Fixing #9\)/)
+  assert.match(resolve(['review', MR], busy, { ORCA_PANE_KEY: 'me' }).stderr, /an agent is working in .*repo \(Fixing #9\)/)
+  assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), 'feature')
+  assert.equal(calls().some(call => call[2] === 'create'), false)
   const self = { ...READY_TO_LAUNCH, 'orca agent list': ok({ agents: [{ paneKey: 'me', state: 'working' }] }) }
   assert.equal(resolve(['review', MR], self, { ORCA_PANE_KEY: 'me' }).status, 0)
+  setState({ ...state(), review: null })
+  assert.match(resolve(['review', MR], busy, { ORCA_PANE_KEY: 'me' }).stderr, new RegExp(`an agent is working in ${reviewTree} \\(Fixing #9\\)`))
 })
 
 test('review allows a third review of a pull request and refuses a fourth, however its URL is written', t => {
-  const { resolve, setState } = setup(t)
-  setState({ reviews: { [MR]: 2 } })
+  const { resolve, setState, state, onPullRequest } = setup(t)
+  onPullRequest()
+  setState({ ...state(), reviews: { [MR]: 2 } })
   assert.equal(resolve(['review', `${MR}?tab=changes`], READY_TO_LAUNCH).json.review, 3)
-  setState({ reviews: { [MR]: 3 } })
+  setState({ ...state(), review: null, reviews: { [MR]: 3 } })
   assert.match(resolve(['review', `${MR}/`], READY_TO_LAUNCH).stderr, /already reviewed 3 times without being ready: escalate it/)
 })
 
-test('review refuses a dirty tree, a git operation in progress and an unknown agent before launching', t => {
-  const { resolve, calls, tree } = setup(t)
+test('review refuses a dirty tree, a git operation in progress and an unknown agent before moving the branch', t => {
+  const { resolve, calls, tree, git, onPullRequest } = setup(t)
+  onPullRequest()
   assert.match(resolve(['review', MR, '--agent', 'cursor'], READY_TO_LAUNCH).stderr, /orca has no agent cursor; installed: claude, grok/)
   for (const marker of ['index.lock', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'rebase-apply', 'rebase-merge']) {
     writeFileSync(join(tree, '.git', marker), '')
@@ -396,7 +543,8 @@ test('review refuses a dirty tree, a git operation in progress and an unknown ag
   }
   writeFileSync(join(tree, 'dirty.txt'), 'x')
   assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /has uncommitted changes/)
-  assert.equal(calls().some(call => call[2] === 'launch'), false)
+  assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), 'feature', 'a refused review leaves the branch where it was')
+  assert.equal(calls().some(call => call[2] === 'create' || call[2] === 'launch'), false)
 })
 
 test('review-wait returns as soon as the reviewer reports', t => {
@@ -484,7 +632,7 @@ test('review-stop reads the pane before closing it and keeps the verdict until r
 })
 
 test('review-stop counts a finished review as not forced, and a vanished reviewer as forced', t => {
-  const { resolve, setState } = setup(t)
+  const { resolve, setState, calls } = setup(t)
   setState({ review: { ...RUNNING, startedAt: Date.now() } })
   const done = resolve(['review-stop'], {
     'orca agent list': reviewer('done', '**Status:** DONE\n**Autopilot:** merge-ready'),
@@ -494,9 +642,499 @@ test('review-stop counts a finished review as not forced, and a vanished reviewe
     'orca terminal list': ok({ terminals: [] })
   })
   assert.deepEqual([done.json.forced, done.json.status, done.json.autopilot], [false, 'DONE', 'merge-ready'])
+  assert.equal(calls().some(call => call[2] === 'close'), false, 'a finished reviewer keeps its tab, so it can be asked about the review')
   setState({ review: { ...RUNNING, startedAt: Date.now() } })
   const gone = resolve(['review-stop'], { 'orca agent list': ok({ agents: [] }), 'orca terminal show': STALE })
   assert.deepEqual([gone.json.forced, gone.json.reviewer], [true, 'gone'])
+})
+
+test('a stuck reviewer is stopped by closing its tab', t => {
+  const { resolve, setState, calls } = setup(t)
+  setState({ review: { ...RUNNING, startedAt: Date.now() - 3 * 60 * 60 * 1000 - 1000 } })
+  const stopped = resolve(['review-stop'], {
+    'orca agent list': reviewer('working'),
+    'orca terminal show': ALIVE,
+    'orca terminal read': ok({ terminal: { tail: ['still going'] } }),
+    'orca terminal close': ok({}),
+    'orca terminal list': ok({ terminals: [] })
+  })
+  assert.equal(stopped.json.forced, true)
+  assert.deepEqual(calls().find(call => call[2] === 'close').slice(3), ['--terminal', 'term_1', '--tab', '--json'])
+})
+
+const STOP_DONE = {
+  'orca agent list': reviewer('done', '**Status:** DONE\n**Autopilot:** merge-ready'),
+  'orca terminal show': ALIVE,
+  'orca terminal read': ok({ terminal: { tail: [] } }),
+  'orca terminal list': ok({ terminals: [] })
+}
+
+const NOBODY = { 'orca agent list': ok({ agents: [] }) }
+
+const upstreamOf = tree => execFileSync('git', ['-C', tree, 'rev-parse', '--abbrev-ref', '@{upstream}'], { encoding: 'utf8' }).trim()
+
+const reviewedPullRequest = t => {
+  const harness = setup(t)
+  const reviewTree = harness.onPullRequest()
+  assert.equal(harness.resolve(['review', MR], READY_TO_LAUNCH).status, 0)
+  return { ...harness, reviewTree }
+}
+
+test('after a review, leftovers are saved from and checked in the pull request workspace, not the run checkout', t => {
+  const { resolve, state, tree, reviewTree } = reviewedPullRequest(t)
+  const stopped = resolve(['review-stop'], STOP_DONE)
+  assert.equal(stopped.status, 0, stopped.stderr)
+  assert.equal(state().stopped.tree, reviewTree)
+  writeFileSync(join(reviewTree, 'half-done.js'), 'mutation')
+  writeFileSync(join(tree, 'next-issue.js'), 'the run is already on its next issue')
+  assert.match(resolve(['review-done'], NOBODY).stderr, new RegExp(`${reviewTree} has uncommitted changes`))
+  const saved = resolve(['save-leftovers'], NOBODY).json
+  assert.equal(saved.saved, true)
+  assert.equal(existsSync(join(reviewTree, 'half-done.js')), false)
+  assert.equal(readFileSync(join(tree, 'next-issue.js'), 'utf8'), 'the run is already on its next issue')
+  assert.equal(execFileSync('git', ['-C', tree, 'show', `${saved.ref}:half-done.js`], { encoding: 'utf8' }), 'mutation')
+  assert.equal(resolve(['review-done'], NOBODY).status, 0)
+})
+
+test('a pull request workspace deleted by hand is never confused with the run checkout', t => {
+  const { resolve, state, tree, reviewTree } = reviewedPullRequest(t)
+  assert.equal(resolve(['review-stop'], STOP_DONE).status, 0)
+  rmSync(reviewTree, { recursive: true, force: true })
+  writeFileSync(join(tree, 'next-issue.js'), 'the run is already on its next issue')
+  assert.deepEqual(resolve(['save-leftovers'], {}).json, { saved: false, reason: `${reviewTree} no longer exists` })
+  assert.equal(readFileSync(join(tree, 'next-issue.js'), 'utf8'), 'the run is already on its next issue')
+  assert.equal(resolve(['review-done'], {}).status, 0)
+  rmSync(join(tree, 'next-issue.js'))
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(state().review.tree, reviewTree)
+  assert.ok(existsSync(reviewTree), 'a pruned workspace is made again')
+})
+
+test('resolve.mjs refuses to run from a pull request workspace, which keeps no run state', t => {
+  const { resolve, tree, reviewTree } = reviewedPullRequest(t)
+  for (const command of ['review-state', 'next', 'review']) {
+    const result = resolve([command, MR], READY_TO_LAUNCH, {}, reviewTree)
+    assert.equal(result.status, 1, command)
+    assert.match(result.stderr, new RegExp(`this is the review workspace of ${MR}: fix, commit and push here, but run resolve.mjs from the run's checkout, ${tree}`), command)
+  }
+})
+
+test('a reused pull request workspace must be clean and pushed before it is reviewed again', t => {
+  const { resolve, calls, state, setState, reviewTree } = reviewedPullRequest(t)
+  setState({ ...state(), review: null })
+  writeFileSync(join(reviewTree, 'draft.js'), 'x')
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`${reviewTree} has uncommitted changes`))
+  rmSync(join(reviewTree, 'draft.js'))
+  execFileSync('git', ['-C', reviewTree, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'local only'])
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /has 1 unpushed commit\(s\): push them first/)
+  assert.equal(calls().filter(call => call[2] === 'launch').length, 1)
+})
+
+const LOST_LAUNCH = { ...READY_TO_LAUNCH, 'orca agent launch': { stdout: { ok: false, error: { message: 'reply lost', data: { operationId: 'op-7' } } }, code: 1 } }
+
+const NO_PANE = { ...READY_TO_LAUNCH, 'orca agent launch': ok({ outcome: { kind: 'terminal' }, prompt: { outcome: 'handed-to-terminal' } }) }
+
+const lostLaunch = (t, { agents = [], launch = LOST_LAUNCH, error = /retry with --retry-launch op-7/ } = {}) => {
+  const harness = setup(t)
+  const reviewTree = harness.onPullRequest()
+  const replies = { ...launch, [`orca agent list --worktree path:${reviewTree}`]: ok({ agents }) }
+  assert.match(harness.resolve(['review', MR], replies).stderr, error)
+  return { ...harness, reviewTree }
+}
+
+test('a branch checked out in a worktree this run did not make is never reviewed there', t => {
+  const { resolve, git, calls, state, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
+  const own = join(dirname(reviewTree), 'person')
+  git('switch', '-q', '--detach')
+  git('worktree', 'add', '-q', own, 'feature')
+  const result = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.match(result.stderr, new RegExp(`feature is checked out in ${own}, which is not this pull request's review workspace`))
+  assert.ok(!calls().some(call => call[2] === 'create' || call[2] === 'launch'))
+  assert.equal(existsSync(join(git('rev-parse', '--git-common-dir'), 'worktrees', 'person', 'resolve-issues')), false, 'no marker is left in a checkout the run does not own')
+  assert.equal(resolve(['review-state'], {}, {}, own).status, 0)
+  assert.equal(state().review, null)
+})
+
+test('a review workspace moved off the pull request branch is named, never made a second time', t => {
+  const { resolve, calls, state, setState, reviewTree } = reviewedPullRequest(t)
+  setState({ ...state(), review: null })
+  execFileSync('git', ['-C', reviewTree, 'switch', '-q', '-c', 'try-x'])
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the review workspace ${reviewTree} is on try-x, not feature: switch it back`))
+  assert.equal(calls().filter(call => call[2] === 'create').length, 1)
+})
+
+test('a review workspace the state lost track of is found again by its marker', t => {
+  const { resolve, calls, state, setState, reviewTree } = reviewedPullRequest(t)
+  const { workspace, ...record } = state().pullRequests[MR]
+  assert.equal(workspace, reviewTree)
+  setState({ ...state(), review: null, pullRequests: { [MR]: record } })
+  assert.equal(resolve(['review', MR], READY_TO_LAUNCH).status, 0)
+  assert.equal(calls().filter(call => call[2] === 'create').length, 1)
+  assert.equal(state().review.tree, reviewTree)
+})
+
+test('a git operation in progress in the run checkout stops review before anything moves, even on a detached HEAD', t => {
+  const { resolve, git, tree, calls, onPullRequest } = setup(t)
+  onPullRequest()
+  git('switch', '-q', '--detach')
+  mkdirSync(join(tree, '.git', 'rebase-merge'))
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /git operation in progress \(rebase-merge\)/)
+  assert.ok(!calls().some(call => call[2] === 'create'))
+})
+
+test('save-leftovers waits while someone works in the pull request workspace', t => {
+  const { resolve, state, reviewTree } = reviewedPullRequest(t)
+  assert.equal(resolve(['review-stop'], STOP_DONE).status, 0)
+  writeFileSync(join(reviewTree, 'yours.js'), 'a person is writing this')
+  const busy = { 'orca agent list': ok({ agents: [{ paneKey: 'p', state: 'working', title: 'Kiko' }] }) }
+  assert.match(resolve(['save-leftovers'], busy).stderr, new RegExp(`an agent is working in ${reviewTree} \\(Kiko\\): it may be a person working on this pull request, so wait for it before saving leftovers`))
+  assert.equal(readFileSync(join(reviewTree, 'yours.js'), 'utf8'), 'a person is writing this')
+  assert.ok(state().stopped)
+})
+
+test('a damaged workspace marker still refuses, in one line', t => {
+  const { resolve, reviewTree } = reviewedPullRequest(t)
+  const marker = execFileSync('git', ['-C', reviewTree, 'rev-parse', '--git-path', 'resolve-issues/review-workspace.json'], { encoding: 'utf8' }).trim()
+  writeFileSync(resolvePath(reviewTree, marker), '{not json')
+  const result = resolve(['review-state'], {}, {}, reviewTree)
+  assert.equal(result.stderr, "resolve-issues: this is the review workspace of a pull request: fix, commit and push here, but run resolve.mjs from the run's checkout, the checkout the run started in\n")
+})
+
+test('a review workspace tracks the pull request branch on the forge, so pull and push work there', t => {
+  const { reviewTree } = reviewedPullRequest(t)
+  assert.equal(upstreamOf(reviewTree), 'origin/feature')
+})
+
+test('a workspace Orca made though its reply was lost is taken up by the next review, never made twice', t => {
+  const { resolve, git, calls, state, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
+  const lost = resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca worktree create': { orca: 'lost' } })
+  assert.match(lost.stderr, /reply lost/)
+  assert.ok(existsSync(reviewTree))
+  assert.equal(state().pullRequests[MR].creating, 'review-5')
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(calls().filter(call => call[2] === 'create').length, 1)
+  assert.deepEqual([state().review.tree, state().pullRequests[MR].workspace, state().pullRequests[MR].creating], [reviewTree, reviewTree, undefined])
+  assert.equal(upstreamOf(reviewTree), 'origin/feature')
+  assert.equal(git('for-each-ref', 'refs/heads/review-5'), '', 'Orca\'s own branch is deleted once the workspace is on the pull request branch')
+})
+
+test('check-pr between a lost create and the next review keeps what the run knows about the workspace', t => {
+  const { resolve, git, calls, state, setState, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest({ head: 'fix' })
+  assert.match(resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca worktree create': { orca: 'lost' } }).stderr, /reply lost/)
+  assert.equal(resolve(['check-pr', MR, '3'], checkPrReplies({ sha: git('rev-parse', 'fix') })).status, 0)
+  assert.equal(state().pullRequests[MR].creating, 'review-5')
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(calls().filter(call => call[2] === 'create').length, 1)
+  assert.equal(state().review.tree, reviewTree)
+  setState({ ...state(), review: null })
+  assert.equal(resolve(['check-pr', MR, '3'], checkPrReplies({ sha: git('rev-parse', 'fix') })).status, 0)
+  assert.equal(state().pullRequests[MR].workspace, reviewTree)
+})
+
+test('an unfinished create never takes over a checkout someone else holds the branch in', t => {
+  const { resolve, git, calls, state, setState, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
+  const own = join(dirname(reviewTree), 'person')
+  git('switch', '-q', '--detach')
+  git('worktree', 'add', '-q', own, 'feature')
+  setState({ ...state(), pullRequests: { [MR]: { ...state().pullRequests[MR], creating: 'review-5' } } })
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`feature is checked out in ${own}, which is not this pull request's review workspace`))
+  assert.ok(!calls().some(call => call[2] === 'create' || call[2] === 'launch'))
+})
+
+test('a workspace taken up after a lost create is still checked before its review', t => {
+  const { resolve, calls, state, setState, reviewTree } = reviewedPullRequest(t)
+  setState({ ...state(), review: null, pullRequests: { [MR]: { ...state().pullRequests[MR], workspace: undefined } } })
+  execFileSync('git', ['-C', reviewTree, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'local only'])
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /feature in .+review-5 has 1 unpushed commit\(s\)/)
+  assert.equal(calls().filter(call => call[2] === 'launch').length, 1)
+})
+
+test('a git operation in progress in the review workspace stops its next review', t => {
+  const { resolve, calls, state, setState, reviewTree } = reviewedPullRequest(t)
+  setState({ ...state(), review: null })
+  const lock = resolvePath(reviewTree, execFileSync('git', ['-C', reviewTree, 'rev-parse', '--git-path', 'index.lock'], { encoding: 'utf8' }).trim())
+  writeFileSync(lock, '')
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`${reviewTree} has a git operation in progress \\(index.lock\\)`))
+  assert.equal(calls().filter(call => call[2] === 'launch').length, 1)
+})
+
+test('review-done waits while someone works in the pull request workspace', t => {
+  const { resolve, state, reviewTree } = reviewedPullRequest(t)
+  assert.equal(resolve(['review-stop'], STOP_DONE).status, 0)
+  const busy = { 'orca agent list': ok({ agents: [{ paneKey: 'p', state: 'working', title: 'Kiko' }] }) }
+  assert.match(resolve(['review-done'], busy).stderr, new RegExp(`an agent is working in ${reviewTree} \\(Kiko\\): it may be a person working on this pull request, so wait for it before closing the review`))
+  assert.ok(state().stopped)
+  assert.equal(resolve(['review-done'], NOBODY).status, 0)
+})
+
+test('a local pull request branch behind the forge and checked out nowhere is updated with a fetch, not a pull', t => {
+  const { resolve, git, onPullRequest } = setup(t)
+  onPullRequest()
+  git('commit', '-q', '--allow-empty', '-m', 'pushed by the reviewer')
+  git('push', '-q', 'origin', 'feature')
+  git('reset', '-q', '--hard', 'HEAD~1')
+  git('switch', '-q', '--detach', 'main')
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /feature in .+ is 1 commit\(s\) behind the pull request: git fetch origin feature:feature first/)
+})
+
+test('a workspace off its branch while the run checkout holds that branch says to free the branch first', t => {
+  const { resolve, git, state, setState, reviewTree } = reviewedPullRequest(t)
+  setState({ ...state(), review: null })
+  execFileSync('git', ['-C', reviewTree, 'switch', '-q', '--detach'])
+  git('switch', '-q', 'feature')
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /is on HEAD, not feature: .+repo holds feature, so switch it off first, then switch it back/)
+})
+
+const lostCreate = t => {
+  const harness = setup(t)
+  const reviewTree = harness.onPullRequest()
+  assert.match(harness.resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca worktree create': { orca: 'lost' } }).stderr, /reply lost/)
+  const sub = (...args) => execFileSync('git', ['-C', reviewTree, ...args], { encoding: 'utf8' }).trim()
+  return { ...harness, reviewTree, sub }
+}
+
+test('an unfinished workspace with someone else\'s changes or agent is refused, never reviewed or removed', t => {
+  const { resolve, calls, reviewTree, sub } = lostCreate(t)
+  writeFileSync(join(reviewTree, 'theirs.js'), 'half written')
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the unfinished review workspace ${reviewTree} has uncommitted changes, which this run did not make`))
+  assert.equal(readFileSync(join(reviewTree, 'theirs.js'), 'utf8'), 'half written')
+  rmSync(join(reviewTree, 'theirs.js'))
+  const busy = { ...READY_TO_LAUNCH, [`orca agent list --worktree path:${reviewTree}`]: ok({ agents: [{ paneKey: 'p', state: 'working', title: 'Kiko' }] }) }
+  assert.match(resolve(['review', MR], busy).stderr, new RegExp(`an agent is working in ${reviewTree} \\(Kiko\\)`))
+  assert.equal(sub('rev-parse', '--abbrev-ref', 'HEAD'), 'review-5')
+  assert.ok(!calls().some(call => call[2] === 'launch' || call[2] === 'rm'))
+})
+
+test('an unfinished workspace someone switched to a branch of their own is refused, and their branch kept', t => {
+  const { resolve, calls, sub } = lostCreate(t)
+  sub('switch', '-q', '-c', 'mine')
+  sub('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'their work')
+  const work = sub('rev-parse', 'HEAD')
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /is on mine, which Orca did not make for it: remove the workspace in Orca/)
+  assert.equal(sub('rev-parse', 'mine'), work)
+  sub('switch', '-q', '--detach')
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /is on HEAD, which Orca did not make for it/)
+  assert.equal(sub('rev-parse', 'mine'), work)
+  assert.ok(!calls().some(call => call[2] === 'launch'))
+})
+
+test('an unfinished workspace already switched onto the pull request branch is finished, not refused', t => {
+  const { resolve, git, calls, state, reviewTree, sub } = lostCreate(t)
+  sub('switch', '-q', 'feature')
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(state().review.tree, reviewTree)
+  assert.equal(calls().filter(call => call[2] === 'create').length, 1)
+  assert.notEqual(git('for-each-ref', 'refs/heads/review-5'), '', 'a branch the run cannot prove is Orca\'s is left alone')
+})
+
+test('an unfinished workspace behind the pull request is told to pull there', t => {
+  const { resolve, git, sub } = lostCreate(t)
+  sub('switch', '-q', 'feature')
+  git('switch', '-q', '-c', 'helper', 'feature')
+  git('commit', '-q', '--allow-empty', '-m', 'pushed by the reviewer')
+  git('push', '-q', 'origin', 'helper:feature')
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /feature in .+review-5 is 1 commit\(s\) behind the pull request: git pull --ff-only in .+review-5 first/)
+})
+
+test('a git operation in an unfinished workspace is refused before the run checkout lets go of the branch', t => {
+  const { resolve, git, calls, state, reviewTree } = lostCreate(t)
+  git('switch', '-q', 'feature')
+  const before = JSON.stringify(state())
+  const lock = resolvePath(reviewTree, execFileSync('git', ['-C', reviewTree, 'rev-parse', '--git-path', 'index.lock'], { encoding: 'utf8' }).trim())
+  writeFileSync(lock, '')
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`${reviewTree} has a git operation in progress \\(index.lock\\)`))
+  assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), 'feature')
+  assert.equal(JSON.stringify(state()), before)
+  assert.ok(!calls().some(call => call[2] === 'launch'))
+})
+
+test('without the record of an asked-for workspace, an unmarked one under the same name is never taken over', t => {
+  const { resolve, calls, state, setState, reviewTree } = lostCreate(t)
+  setState({ ...state(), pullRequests: { [MR]: { ...state().pullRequests[MR], creating: undefined } } })
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(calls().filter(call => call[2] === 'create').length, 2)
+  assert.notEqual(state().review.tree, reviewTree)
+})
+
+test('a locked worktree whose folder is gone does not block a first review', t => {
+  const { resolve, git, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
+  const gone = join(dirname(reviewTree), 'gone')
+  git('worktree', 'add', '-q', '--detach', gone, 'main')
+  git('worktree', 'lock', gone)
+  rmSync(gone, { recursive: true, force: true })
+  const result = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('a locked unfinished workspace whose folder is gone is never used, and git says why it cannot be made again', t => {
+  const { resolve, git, calls, reviewTree } = lostCreate(t)
+  git('worktree', 'lock', reviewTree)
+  rmSync(reviewTree, { recursive: true, force: true })
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /orca worktree create failed: .+review-5' is a missing but locked worktree/)
+  assert.equal(calls().filter(call => call[2] === 'create').length, 2)
+  assert.ok(!calls().some(call => call[2] === 'launch'))
+})
+
+test('a recorded workspace that is locked and whose folder is gone is not used, and the run says to unlock it', t => {
+  const { resolve, git, calls, state, setState, reviewTree } = reviewedPullRequest(t)
+  setState({ ...state(), review: null })
+  git('worktree', 'lock', reviewTree)
+  rmSync(reviewTree, { recursive: true, force: true })
+  const launches = () => calls().filter(call => call[2] === 'launch').length
+  const launched = launches()
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`feature is checked out in ${reviewTree}, a locked worktree whose folder is gone: run git worktree unlock ${reviewTree}, then review again`))
+  assert.equal(calls().filter(call => call[2] === 'create').length, 1)
+  assert.equal(launches(), launched)
+  git('worktree', 'unlock', reviewTree)
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(state().pullRequests[MR].workspace, state().review.tree)
+  assert.ok(existsSync(state().review.tree))
+  assert.equal(launches(), launched + 1)
+})
+
+test('finishing an unfinished workspace keeps a commit someone made on Orca\'s branch', t => {
+  const { resolve, git, sub } = lostCreate(t)
+  sub('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'made on the review branch')
+  const work = sub('rev-parse', 'HEAD')
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(sub('rev-parse', '--abbrev-ref', 'HEAD'), 'feature')
+  assert.equal(git('rev-parse', 'review-5'), work)
+})
+
+test('an unfinished workspace deleted by hand is made again, not used', t => {
+  const { resolve, calls, state, reviewTree } = lostCreate(t)
+  rmSync(reviewTree, { recursive: true, force: true })
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(calls().filter(call => call[2] === 'create').length, 2)
+  assert.ok(existsSync(state().review.tree))
+})
+
+test('several unfinished workspaces under one name are refused, not guessed between', t => {
+  const { resolve, git, calls, reviewTree } = lostCreate(t)
+  const second = join(dirname(reviewTree), 'review-5-2')
+  git('worktree', 'add', '-q', '-b', 'review-5-2', second, 'main')
+  const registry = join(dirname(reviewTree), 'orca-worktrees.json')
+  writeFileSync(registry, JSON.stringify([...JSON.parse(readFileSync(registry, 'utf8')), { path: second, displayName: 'review-5', branch: 'refs/heads/review-5-2' }]))
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /Orca has 2 unfinished workspaces named review-5: remove the extra ones in Orca/)
+  assert.ok(!calls().some(call => call[2] === 'launch'))
+})
+
+test('a run in a linked worktree recovers a lost create by asking Orca about its main checkout', t => {
+  const { tree, git, resolve, calls } = setup(t)
+  const runCheckout = join(dirname(tree), 'run')
+  git('worktree', 'add', '-q', '--detach', runCheckout, 'main')
+  const sub = (...args) => execFileSync('git', ['-C', runCheckout, ...args], { encoding: 'utf8' }).trim()
+  sub('switch', '-q', '-c', 'feature')
+  sub('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'fix')
+  sub('push', '-q', '-u', 'origin', 'feature')
+  const stateFile = resolvePath(runCheckout, sub('rev-parse', '--git-path', 'resolve-issues/state.json'))
+  mkdirSync(dirname(stateFile), { recursive: true })
+  writeFileSync(stateFile, JSON.stringify({ review: null, stopped: null, reviews: {}, pullRequests: { [MR]: { issue: 3, head: 'feature', reviewed: false } } }))
+  assert.match(resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca worktree create': { orca: 'lost' } }, {}, runCheckout).stderr, /reply lost/)
+  const again = resolve(['review', MR], READY_TO_LAUNCH, {}, runCheckout)
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(calls().find(call => call[2] === 'list' && call[1] === 'worktree')[4], `path:${tree}`)
+  assert.equal(calls().filter(call => call[2] === 'create').length, 1)
+})
+
+test('a marked workspace off its branch is found even when the state lost its record, never made a second time', t => {
+  const { resolve, calls, state, setState, reviewTree } = reviewedPullRequest(t)
+  setState({ ...state(), review: null, pullRequests: { [MR]: { ...state().pullRequests[MR], workspace: undefined } } })
+  execFileSync('git', ['-C', reviewTree, 'switch', '-q', '-c', 'try-x'])
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the review workspace ${reviewTree} is on try-x, not feature`))
+  assert.equal(calls().filter(call => call[2] === 'create').length, 1)
+})
+
+test('a new workspace that fails to switch keeps every branch with work on it', t => {
+  const { resolve, git, onPullRequest } = setup(t)
+  onPullRequest()
+  const result = resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca worktree create': { orca: 'held' } })
+  assert.equal(result.status, 1)
+  assert.notEqual(git('for-each-ref', 'refs/heads/feature'), '')
+  assert.equal(git('for-each-ref', 'refs/heads/review-5'), '')
+})
+
+test('one pull request never takes over the review workspace of another on the same branch', t => {
+  const { resolve, state, setState, reviewTree } = reviewedPullRequest(t)
+  const other = MR.replace(/5$/, '6')
+  setState({ ...state(), review: null, pullRequests: { ...state().pullRequests, [other]: { issue: 4, head: 'feature', reviewed: false } } })
+  assert.match(resolve(['review', other], READY_TO_LAUNCH).stderr, new RegExp(`feature is checked out in ${reviewTree}, which is not this pull request's review workspace`))
+})
+
+test('a create reply without the new workspace is reported in one line', t => {
+  const { resolve, onPullRequest } = setup(t)
+  onPullRequest()
+  const result = resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca worktree create': ok({}) })
+  assert.equal(result.stderr, 'resolve-issues: orca did not return the new workspace\n')
+})
+
+test('a retried launch goes to the pull request workspace on record', t => {
+  const { resolve, calls, state, reviewTree } = lostLaunch(t, { agents: [{ paneKey: 'earlier:reviewer', state: 'done' }] })
+  assert.equal(state().review.tree, reviewTree)
+  assert.equal(resolve(['review', MR, '--retry-launch', 'op-7'], READY_TO_LAUNCH).status, 0)
+  assert.deepEqual(state().review.knownPanes, ['earlier:reviewer'], 'a retry keeps the panes that were there before the first launch')
+  const launches = calls().filter(call => call[2] === 'launch')
+  assert.deepEqual(launches.map(call => call[6]), [`path:${reviewTree}`, `path:${reviewTree}`])
+})
+
+test('a lost launch never adopts or waits on an agent that was in the pull request workspace before it', t => {
+  const earlier = { paneKey: 'earlier:reviewer', state: 'done', title: 'Grok' }
+  const { resolve, tree, reviewTree, state } = lostLaunch(t, { agents: [earlier], launch: NO_PANE, error: /did not return the reviewer pane/ })
+  assert.deepEqual(state().review.knownPanes, ['earlier:reviewer'])
+  const talking = ok({ agents: [{ ...earlier, state: 'working' }] })
+  const replies = { [`orca agent list --worktree path:${reviewTree}`]: talking, [`orca agent list --worktree path:${tree}`]: ok({ agents: [] }) }
+  const waited = resolve(['review-wait', '--max-seconds', '0'], replies).json
+  assert.deepEqual([waited.state, waited.final], ['launching', false])
+  assert.equal(state().review.adopted, undefined)
+  const abandoned = resolve(['review-stop', '--abandon-launch'], replies)
+  assert.equal(abandoned.status, 0, abandoned.stderr)
+})
+
+test('abandoning a launch looks for its reviewer in the pull request workspace', t => {
+  const { resolve, tree, reviewTree } = lostLaunch(t, { launch: NO_PANE, error: /did not return the reviewer pane/ })
+  const replies = {
+    [`orca agent list --worktree path:${reviewTree}`]: ok({ agents: [{ paneKey: 'new:reviewer', state: 'working', title: 'loop-review' }] }),
+    [`orca agent list --worktree path:${tree}`]: ok({ agents: [] })
+  }
+  assert.match(resolve(['review-stop', '--abandon-launch'], replies).stderr, new RegExp(`an agent is working in ${reviewTree} \\(loop-review\\) and may be the reviewer this launch started`))
+})
+
+test('a new workspace Orca cannot remove is named, not claimed removed', t => {
+  const { resolve, onPullRequest } = setup(t)
+  onPullRequest()
+  const result = resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca worktree create': { orca: 'held' }, 'orca worktree rm': { stdout: { ok: false, error: { message: 'busy' } }, code: 1 } })
+  assert.match(result.stderr, /could not switch to feature, and Orca could not remove it: remove it in Orca/)
+})
+
+test('a run in a linked worktree asks Orca for its main checkout, the only path Orca knows the repository by', t => {
+  const { tree, git, resolve, calls } = setup(t)
+  const runCheckout = join(dirname(tree), 'run')
+  git('worktree', 'add', '-q', '--detach', runCheckout, 'main')
+  const sub = (...args) => execFileSync('git', ['-C', runCheckout, ...args], { encoding: 'utf8' }).trim()
+  sub('switch', '-q', '-c', 'feature')
+  sub('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'fix')
+  sub('push', '-q', '-u', 'origin', 'feature')
+  const stateFile = resolvePath(runCheckout, sub('rev-parse', '--git-path', 'resolve-issues/state.json'))
+  mkdirSync(dirname(stateFile), { recursive: true })
+  writeFileSync(stateFile, JSON.stringify({ review: null, stopped: null, reviews: {}, pullRequests: { [MR]: { issue: 3, head: 'feature', reviewed: false } } }))
+  const result = resolve(['review', MR], READY_TO_LAUNCH, {}, runCheckout)
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(calls().find(call => call[2] === 'create')[4], `path:${tree}`)
+  assert.equal(sub('rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD')
+  assert.equal(execFileSync('git', ['-C', result.json.tree, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim(), 'feature')
 })
 
 test('a reply that is not JSON is reported in one short line, without a stack trace', t => {
@@ -601,15 +1239,14 @@ test('check-pr records the pull request, review-done marks a clean DONE reviewed
   assert.match(resolve(['settle', 'https://gitlab.com/acme/api/-/merge_requests/99'], {}).stderr, /was not opened by this run/)
 })
 
-test('review refuses a branch with unpushed commits, no upstream, or off the pull request branch', t => {
-  const { resolve, git, setState } = setup(t)
+test('review refuses a pull request branch with unpushed commits, checked out here or nowhere', t => {
+  const { resolve, git, calls, onPullRequest } = setup(t)
+  onPullRequest()
   git('commit', '-q', '--allow-empty', '-m', 'local only')
   assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /has 1 unpushed commit\(s\): push them first/)
-  git('switch', '-q', '-c', 'no-upstream')
-  setState({ pullRequests: { [MR]: { issue: 3, head: 'fix', reviewed: false } } })
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /the checkout is on no-upstream, not the pull request's branch fix: switch to it first/)
-  setState({ pullRequests: {} })
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /has no upstream: push it with git push -u origin HEAD first/)
+  git('switch', '-q', '--detach', 'main')
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /feature in .+ has 1 unpushed commit\(s\): push them first/)
+  assert.equal(calls().some(call => call[2] === 'create'), false)
 })
 
 test('next refuses to move on when an open pull request closes its issue but check-pr never passed it', t => {
@@ -742,7 +1379,8 @@ test('next names the current issue when a label set it aside, so its record can 
 })
 
 test('review invokes loop-review with the sigil of the reviewer it launches', t => {
-  const { resolve, state } = setup(t)
+  const { resolve, state, onPullRequest } = setup(t)
+  onPullRequest()
   resolve(['review', MR, '--agent', 'codex'], { ...READY_TO_LAUNCH, 'orca agent installed': ok({ agents: [{ id: 'codex' }] }) })
   assert.match(state().review.prompt, /^\$acme-loop-review /)
 })
@@ -788,8 +1426,9 @@ test('check-pr refuses a pull request that also closes an issue of another repos
 })
 
 test('a retried launch keeps the operation id until Orca answers', t => {
-  const { resolve, setState, state } = setup(t)
-  setState({ review: { url: MR, agent: 'claude', prompt: 'p', startedAt: 1, pending: true, operationId: 'op-7' }, reviews: { [MR]: 1 } })
+  const { resolve, setState, state, onPullRequest } = setup(t)
+  onPullRequest()
+  setState({ ...state(), review: { url: MR, agent: 'claude', prompt: 'p', startedAt: 1, pending: true, operationId: 'op-7' }, reviews: { [MR]: 1 } })
   const failed = resolve(['review', MR, '--retry-launch', 'op-7'], { ...READY_TO_LAUNCH, 'orca agent launch': { stdout: 'Orca crashed', code: 1 } })
   assert.equal(failed.status, 1)
   assert.equal(state().review.operationId, 'op-7')
@@ -798,8 +1437,9 @@ test('a retried launch keeps the operation id until Orca answers', t => {
 })
 
 test('a successful launch resets the count of failed launches', t => {
-  const { resolve, setState, state } = setup(t)
-  setState({ launchFailures: 2 })
+  const { resolve, setState, state, onPullRequest } = setup(t)
+  onPullRequest()
+  setState({ ...state(), launchFailures: 2 })
   assert.equal(resolve(['review', MR], READY_TO_LAUNCH).status, 0)
   assert.equal(state().launchFailures, 0)
 })
@@ -812,7 +1452,8 @@ test('the refusal after three failed launches lets the next run start again', t 
 })
 
 test('a prompt Orca did not deliver keeps the reviewer on record when its tab will not close', t => {
-  const { resolve, state } = setup(t)
+  const { resolve, state, onPullRequest } = setup(t)
+  onPullRequest()
   const result = resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca agent launch': launched('not-delivered'), 'orca terminal close': { stdout: { ok: false, error: { message: 'busy' } }, code: 1 } })
   assert.match(result.stderr, /terminal close failed: busy/)
   assert.deepEqual([state().review.terminal, state().review.pending, state().reviews[MR]], ['term_1', false, 1])
@@ -848,7 +1489,7 @@ test('review refuses a checkout behind its pull request branch', t => {
   git('push', '-q', 'origin', 'fix')
   git('reset', '-q', '--hard', 'HEAD~1')
   setState({ pullRequests: { [MR]: { issue: 3, head: 'fix', reviewed: false } } })
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /1 commit\(s\) behind the pull request: git pull --ff-only first/)
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, /1 commit\(s\) behind the pull request: git pull --ff-only in .+ first/)
 })
 
 test('next keeps an unreviewed pull request of this run when GitHub cut the list short', t => {

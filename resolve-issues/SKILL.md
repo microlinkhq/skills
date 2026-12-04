@@ -26,15 +26,15 @@ Keep making progress until no actionable issue is left or everything left needs 
 
 Run it from a checkout of the repository. `--reviewer` picks the agent that reviews every pull request (`claude` by default); `orca agent installed --json` lists the ids.
 
-`<skill-dir>` is the directory this `SKILL.md` was read from. `resolve.mjs` means `node <skill-dir>/scripts/resolve.mjs`, which prints JSON on success, and one `resolve-issues: <reason>` line with exit code 1 on failure. It keeps the review in progress, and how many times each pull request was reviewed, in `.git/resolve-issues/state.json`, so neither is lost when the conversation is compacted.
+`<skill-dir>` is the directory this `SKILL.md` was read from. `resolve.mjs` means `node <skill-dir>/scripts/resolve.mjs`, which prints JSON on success, and one `resolve-issues: <reason>` line with exit code 1 on failure. It keeps the review in progress, and how many times each pull request was reviewed, in `resolve-issues/state.json` under the checkout's git directory (`git rev-parse --git-path resolve-issues/state.json`), so neither is lost when the conversation is compacted.
 
 ## Before the first issue
 
-1. `git status --porcelain` is empty. If not, stop and say so: the reviewer works in this checkout.
+1. `git status --porcelain` is empty. If not, stop and say so: the run starts every issue from a clean checkout.
 2. `gh auth status` or `glab auth status` passes for the forge of `origin`.
 3. `orca status` reports a reachable runtime, and the reviewer is in `orca agent installed --json`.
 4. The loop-review skill and the three skills it runs (code-review-and-quality, code-simplification, autopilot) are installed for the reviewer: `npx -y skills add microlinkhq/skills/loop-review`. `resolve.mjs review` finds loop-review under any name prefix in `~/.<reviewer>/skills`, `~/.agents/skills` or `~/.claude/skills`. Pass `--command` when it lives elsewhere.
-5. The reviewer can work without a person: its permission settings let it edit files, run tests, and commit and push. A reviewer stopped at a permission prompt is escalated (step 4), which costs that issue. A grok reviewer would also stop at grok's folder-trust question, so `resolve.mjs review` trusts the checkout for grok first (`grok --trust --cwd <checkout> models`, which starts no session).
+5. The reviewer can work without a person: its permission settings let it edit files, run tests, and commit and push. A reviewer stopped at a permission prompt is escalated (step 4), which costs that issue. A grok reviewer would also stop at grok's folder-trust question, so `resolve.mjs review` trusts the pull request's workspace for grok first (`grok --trust --cwd <workspace> models`, which starts no session).
 6. Read the repo's `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` for how to test, lint, and name branches and commits there.
 7. `node <skill-dir>/scripts/resolve.mjs preflight` passes, and prints the `style` command that invokes poteto-mode here. Every run works in pstack's poteto-mode, so pstack must be installed: in Claude Code, `/plugin marketplace add michael-denyer/pstack-claude`, then `/plugin install pstack@pstack-claude`.
 
@@ -95,19 +95,19 @@ It checks that the forge links the pull request to the issue (without the link, 
 node <skill-dir>/scripts/resolve.mjs review <pull request url> --agent <reviewer>
 ```
 
-It refuses a dirty tree, a checkout not on the pull request's branch, unpushed commits, a review already on record, a fourth review of one pull request, and any other agent still working in this checkout. Then it records the review, starts loop-review in a new Orca tab here, and completes the record with the reviewer's pane.
+Run `resolve.mjs` from the run's checkout, every time: a pull request's workspace keeps no run state, so the script refuses to run there. It gives the pull request its own Orca workspace (`review-<number>`, on the pull request's branch) and starts loop-review in a new tab there, so the run's checkout is free for the next issue and the user can open that tab to ask the reviewer about the pull request or change it. The first review lets go of the branch here (the checkout is left detached), has Orca make the workspace from the pull request's branch (Orca always makes a branch of its own, so the script switches the workspace to the pull request's branch and deletes Orca's), and records the workspace on the pull request. Orca knows a repository only by its main checkout, so the script passes that even when the run works in a linked worktree. If Orca's reply is lost, the next `review` finds the workspace Orca made under the same name and finishes it, instead of making a second one. Later reviews of the same pull request reuse that workspace, and refuse while it is off the pull request's branch. It never reviews in a checkout it did not make: when the branch is checked out somewhere else, it names that checkout and stops (for a locked worktree whose folder is gone, it says to unlock it). It refuses a dirty tree, a git operation in progress, unpushed commits, a pull request `check-pr` never recorded, a review already on record, a fourth review of one pull request, and any agent still working in the pull request's workspace. If the new workspace cannot take the pull request's branch, it removes that workspace and stops. Then it records the review with its workspace (`tree`), launches the reviewer, and completes the record with the reviewer's pane.
 
-- **Another agent is busy here and this run did not start it:** someone else is using the checkout. Try again every 5 minutes for up to 30 minutes, then stop the run and report it.
+- **An agent is busy in the pull request's workspace:** the user may be talking to an earlier reviewer or changing the pull request there. Try again every 5 minutes for up to 30 minutes, then stop the run and report it.
 - **The launch reply was lost:** the error names an operation id. Run the same command with `--retry-launch <id>`, never a fresh launch.
-- **No pane came back:** a reviewer may still have started. Run `review-wait`: it adopts the one agent that turns up working in this checkout within 5 minutes, and says `launch-failed` (run `review-stop`, `review-done`, then `review` again: a launch that never started does not count as one of the three reviews, but a third in a row stops the run) if none does, or `ambiguous` (stop the run and report it) if several do.
+- **No pane came back:** a reviewer may still have started. Run `review-wait`: it adopts the one agent that turns up working in the pull request's workspace within 5 minutes, and says `launch-failed` (run `review-stop`, `review-done`, then `review` again: a launch that never started does not count as one of the three reviews, but a third in a row stops the run) if none does, or `ambiguous` (stop the run and report it) if several do.
 
-While the reviewer runs it owns the checkout and the branch: do not edit, commit, or switch branches. Wait for it in this turn, never by ending the turn:
+While the reviewer runs it owns the pull request's workspace and branch: neither the run nor the user edits, commits, or switches branches there. Between reviews the workspace is the user's to use, and `review` and `save-leftovers` wait while an agent works there. Wait for the reviewer in this turn, never by ending the turn:
 
 ```bash
 node <skill-dir>/scripts/resolve.mjs review-wait
 ```
 
-It polls for up to 60 seconds, short enough to stay in the foreground, and returns `final: false` while the reviewer still works: run it again. It returns `final: true` when the reviewer is `done`, `waiting` or `blocked` (Orca's states), `gone` (its tab closed), `stuck` (never started), `stalled` (stopped without a report for 75 minutes, longer than loop-review waits for CI), `launching` with an operation id (a lost launch reply: do what its `next` says), `launch-failed` or `ambiguous` (see above), `timedOut` (3 hours since the launch, kept in `.git/resolve-issues/state.json` so retries do not reset it), or `unreachable` once Orca has failed for 5 minutes. An `unreachable` that is not final is a blip: keep waiting. A final one stops the run: no review can run without Orca, and the record stays for the next run.
+It polls for up to 60 seconds, short enough to stay in the foreground, and returns `final: false` while the reviewer still works: run it again. It returns `final: true` when the reviewer is `done`, `waiting` or `blocked` (Orca's states), `gone` (its tab closed), `stuck` (never started), `stalled` (stopped without a report for 75 minutes, longer than loop-review waits for CI), `launching` with an operation id (a lost launch reply: do what its `next` says), `launch-failed` or `ambiguous` (see above), `timedOut` (3 hours since the launch, kept in the run's state so retries do not reset it), or `unreachable` once Orca has failed for 5 minutes. An `unreachable` that is not final is a blip: keep waiting. A final one stops the run: no review can run without Orca, and the record stays for the next run.
 
 Then stop the reviewer, whatever the state:
 
@@ -115,22 +115,22 @@ Then stop the reviewer, whatever the state:
 node <skill-dir>/scripts/resolve.mjs review-stop
 ```
 
-It reads the reviewer's pane, closes its tab, and keeps the verdict on record: `forced` (true unless the reviewer finished with a report), `reviewer` (its last state), `status` and `autopilot` (the report's lines), `report`, and `tail` (the pane's last lines). `review-state` shows it again after a compaction, and `next` and `review` refuse until `review-done`.
+It reads the reviewer's pane and keeps the verdict on record. A reviewer that finished keeps its tab open, so the user can ask it about the review. Any other reviewer has its tab closed. The record holds `tree` (the pull request's workspace), `forced` (true unless the reviewer finished with a report), `reviewer` (its last state), `status` and `autopilot` (the report's lines), `report`, and `tail` (the pane's last lines). `review-state` shows it again after a compaction, and `next` and `review` refuse until `review-done`.
 
-Clean the checkout:
+Clean the pull request's workspace (the `tree` on record). First check that no agent works there (`orca agent list --worktree path:<tree> --json`): the user may be using the reviewer's tab, so wait for them, as `save-leftovers` and `review-done` do. Run the `git` commands below in the workspace, and `resolve.mjs` from the run's checkout as always:
 
-- Run `git rebase --abort`, `git merge --abort` or `git cherry-pick --abort` if one is in progress. A `.git/index.lock` left by the closed reviewer can be deleted once no `git` process runs in this checkout.
-- **After a forced stop**, uncommitted changes are untrusted: the reviewer may have been in the middle of a mutation. Keep them out of every commit: `node <skill-dir>/scripts/resolve.mjs save-leftovers` saves them on a private ref (`refs/resolve-issues/leftovers/…`, never pushed) and cleans the tree (its `staged` ref keeps what was staged, when that differs). Never `git stash` them: every worktree of the repository shares the stash.
+- Run `git rebase --abort`, `git merge --abort` or `git cherry-pick --abort` if one is in progress. An `index.lock` left by the closed reviewer can be deleted once no `git` process runs in that workspace.
+- **After a forced stop**, uncommitted changes are untrusted: the reviewer may have been in the middle of a mutation. Keep them out of every commit: `node <skill-dir>/scripts/resolve.mjs save-leftovers` saves them on a private ref (`refs/resolve-issues/leftovers/…`, never pushed) and cleans the workspace (its `staged` ref keeps what was staged, when that differs). Never `git stash` them: every worktree of the repository shares the stash.
 - **After a finished review**, uncommitted changes are fixes loop-review left for you. Read them: commit and push the ones that belong to this pull request, `save-leftovers` the rest, and file what they point at (step 6).
-- `git pull --ff-only` the branch: a reviewer that worked in its own review tree pushed there.
+- `git pull --ff-only` there, so the workspace holds everything the reviewer pushed.
 
-Then, with the checkout clean, clear the stopped record. `review` and `settle` both refuse while it is there:
+Then, with the workspace clean, clear the stopped record. `review` and `settle` both refuse while it is there:
 
 ```bash
 node <skill-dir>/scripts/resolve.mjs review-done
 ```
 
-It marks the pull request reviewed only when the report is a clean DONE that is `merge-ready` or waits on a person. Then act on the verdict:
+It marks the pull request reviewed only when the report is a clean DONE that is `merge-ready` or waits on a person. Then act on the verdict. Every fix below happens in the pull request's workspace, where its branch is checked out: the run's checkout holds no branch of it.
 
 | Verdict | Then |
 | --- | --- |
@@ -159,7 +159,7 @@ Either record has these sections:
 - **Remaining**
 - **Decision needed**: the question, the options with their trade-offs, and your recommendation.
 - **Context**: findings, evidence, and alternatives considered.
-- **How to resume**: the branch, the commands, and what to do once the user decides.
+- **How to resume**: the branch, the pull request's workspace when it has one (`review-<number>` in Orca), the commands, and what to do once the user decides.
 
 Then go to step 1. One blocked issue never stops the run.
 
@@ -175,8 +175,8 @@ The user is usually away. Do not ask questions during the run: decide what is re
 
 When `next` is `null`, or every remaining issue needs the user, report:
 
-| Issue | Pull request | State |
-| --- | --- | --- |
-| #N title | link | ready, ready but waiting on: …, or draft: the decision needed |
+| Issue | Pull request | State | Workspace |
+| --- | --- | --- | --- |
+| #N title | link | ready, ready but waiting on: …, or draft: the decision needed | `review-<number>`, where its reviewer's tab stays open |
 
-Then list the issues answered with a finding, the issues escalated without code (with the decision each needs), the issues labeled `blocked` with the pull request each waits for (remove the label once that pull request merges), the issues created along the way, and the leftover refs `save-leftovers` made (`git for-each-ref refs/resolve-issues/leftovers`). Put the decisions waiting on the user first, most urgent first.
+Then list the issues answered with a finding, the issues escalated without code (with the decision each needs), the issues labeled `blocked` with the pull request each waits for (remove the label once that pull request merges), the issues created along the way, and the leftover refs `save-leftovers` made (`git for-each-ref refs/resolve-issues/leftovers`). A pull request's workspace stays until the user removes it in Orca once the pull request merges. Put the decisions waiting on the user first, most urgent first.

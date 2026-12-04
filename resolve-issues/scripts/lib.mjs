@@ -249,6 +249,43 @@ export const launchArgs = ({ agent, tree, prompt, retry }) => [
   '--json'
 ]
 
+export const reviewWorkspaceName = url => `review-${url.match(/\/(?:pull|merge_requests)\/(\d+)/)?.[1] ?? 'pull-request'}`
+
+export const worktreeCreateArgs = ({ repo, name, base }) => [
+  'worktree', 'create',
+  '--repo', `path:${repo}`,
+  '--name', name,
+  '--base-branch', base,
+  '--no-parent',
+  '--json'
+]
+
+const branchName = ref => ref?.replace(/^refs\/heads\//, '') ?? null
+
+export const createdWorktree = result => {
+  const { path, branch } = result?.worktree ?? {}
+  if (!path || !branch) throw new Error('orca did not return the new workspace')
+  return { path, branch: branchName(branch) }
+}
+
+export const unfinishedWorkspaces = ({ orcaWorktrees, name, isUnmarkedWorktree }) =>
+  orcaWorktrees.filter(({ displayName, path }) => displayName === name && isUnmarkedWorktree(path)).map(({ path }) => path)
+
+export const isOrcaBranchFor = (branch, name) => branch === name || new RegExp(`^${name}-\\d+$`).test(branch)
+
+const parseWorktrees = porcelain =>
+  porcelain
+    .split('\n\n')
+    .filter(Boolean)
+    .map(block => Object.fromEntries(block.split('\n').filter(Boolean).map(line => [line.slice(0, line.indexOf(' ')), line.slice(line.indexOf(' ') + 1)])))
+
+export const worktreeOfBranch = (porcelain, branch) =>
+  parseWorktrees(porcelain).find(entry => entry.branch === `refs/heads/${branch}`)?.worktree ?? null
+
+export const listsWorktree = (porcelain, path) => parseWorktrees(porcelain).some(entry => entry.worktree === path)
+
+export const worktreePaths = porcelain => parseWorktrees(porcelain).map(entry => entry.worktree)
+
 export const launchedReviewer = result => {
   const { paneKey, handle } = result?.outcome ?? {}
   if (!paneKey || !handle) {

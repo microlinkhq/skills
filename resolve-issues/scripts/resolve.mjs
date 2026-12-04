@@ -13,6 +13,14 @@ import {
   gitlabClosedIssues,
   isFinal,
   folderTrustArgs,
+  reviewWorkspaceName,
+  worktreeCreateArgs,
+  worktreeOfBranch,
+  listsWorktree,
+  createdWorktree,
+  unfinishedWorkspaces,
+  isOrcaBranchFor,
+  worktreePaths,
   launchArgs,
   launchedReviewer,
   ADOPT_WINDOW_SECONDS,
@@ -49,6 +57,7 @@ const GITHUB_LIMIT = 1000
 const DEFAULT_REVIEWER = 'claude'
 const STALE_TERMINAL = 'terminal_handle_stale'
 const STATE_FILE = 'resolve-issues/state.json'
+const REVIEW_WORKSPACE_FILE = 'resolve-issues/review-workspace.json'
 const MAX_ERROR_LINE = 200
 const PANE_TAIL_LINES = '80'
 const DEFAULT_WAIT_SECONDS = 60
@@ -109,7 +118,9 @@ const runAsync = async (cmd, args, cwd) => {
 
 const jsonAsync = async (cmd, args, cwd) => parseJson(await runAsync(cmd, args, cwd), describe(cmd, args))
 
-const orcaTimeout = args => (args[0] === 'agent' && args[1] === 'launch' ? COMMAND_TIMEOUT_MS : ORCA_QUERY_TIMEOUT_MS)
+const SLOW_ORCA_COMMANDS = new Set(['agent launch', 'worktree create', 'worktree rm'])
+
+const orcaTimeout = args => (SLOW_ORCA_COMMANDS.has(`${args[0]} ${args[1]}`) ? COMMAND_TIMEOUT_MS : ORCA_QUERY_TIMEOUT_MS)
 
 const orcaReply = args => {
   try {
@@ -144,9 +155,26 @@ const checkout = () => {
   const forge = forgeOf(repo)
   if (!forge) throw new Failure(`${repo ?? 'origin'} is neither GitHub nor GitLab`)
   process.chdir(tree)
-  const gitPath = path => resolvePath(tree, runOrFail('git', ['rev-parse', '--git-path', path], tree))
+  const { gitPath } = treeContext(tree)
+  refuseReviewWorkspace(gitPath(REVIEW_WORKSPACE_FILE))
   return { tree, repo, forge, gitPath, stateFile: gitPath(STATE_FILE) }
 }
+
+const readMarker = marker => {
+  try {
+    return JSON.parse(readFileSync(marker, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+const refuseReviewWorkspace = marker => {
+  if (!existsSync(marker)) return
+  const { url = 'a pull request', runCheckout = 'the checkout the run started in' } = readMarker(marker)
+  throw new Failure(`this is the review workspace of ${url}: fix, commit and push here, but run resolve.mjs from the run's checkout, ${runCheckout}`)
+}
+
+const treeContext = tree => ({ tree, gitPath: path => resolvePath(tree, runOrFail('git', ['rev-parse', '--git-path', path], tree)) })
 
 const EMPTY_STATE = { current: null, review: null, stopped: null, reviews: {}, pullRequests: {} }
 
@@ -179,29 +207,23 @@ const requireCleanTree = context => {
 }
 
 const pushedRef = (tree, head) => {
-  if (!head) return '@{upstream}'
   runOrFail('git', ['fetch', '--quiet', 'origin', `+refs/heads/${head}:refs/remotes/origin/${head}`], tree)
   return `refs/remotes/origin/${head}`
 }
 
-const requirePushed = (tree, head) => {
+const requirePushed = (tree, head, local = 'HEAD') => {
   let ahead, behind
   try {
     const pushed = pushedRef(tree, head)
-    ahead = Number(run('git', ['rev-list', '--count', `${pushed}..HEAD`], tree))
-    behind = Number(run('git', ['rev-list', '--count', `HEAD..${pushed}`], tree))
+    ahead = Number(run('git', ['rev-list', '--count', `${pushed}..${local}`], tree))
+    behind = Number(run('git', ['rev-list', '--count', `${local}..${pushed}`], tree))
   } catch (error) {
     if (error instanceof Failure) throw error
-    throw new Failure('the branch has no upstream: push it with git push -u origin HEAD first')
+    throw new Failure(`cannot compare ${local} with origin/${head}: ${firstLine(error.stderr) ?? firstLine(error.message)}`)
   }
-  if (ahead) throw new Failure(`the branch has ${ahead} unpushed commit(s): push them first, so the reviewer reviews what the pull request holds`)
-  if (behind) throw new Failure(`the branch is ${behind} commit(s) behind the pull request: git pull --ff-only first, so the reviewer starts from its tip`)
-}
-
-const requireOnBranch = (tree, head) => {
-  if (!head) return
-  const branch = runOrFail('git', ['rev-parse', '--abbrev-ref', 'HEAD'], tree)
-  if (branch !== head) throw new Failure(`the checkout is on ${branch}, not the pull request's branch ${head}: switch to it first`)
+  if (ahead) throw new Failure(`${head} in ${tree} has ${ahead} unpushed commit(s): push them first, so the reviewer reviews what the pull request holds`)
+  const update = local === 'HEAD' ? `git pull --ff-only in ${tree}` : `git fetch origin ${head}:${head}`
+  if (behind) throw new Failure(`${head} in ${tree} is ${behind} commit(s) behind the pull request: ${update} first, so the reviewer starts from its tip`)
 }
 
 const repoPath = repo => repo.split('/').slice(1).join('/')
@@ -396,7 +418,7 @@ const checkPullRequest = async (url, issue) => {
   const state = readState(stateFile)
   const key = pullRequestKey(pr.url ?? url)
   const known = state.pullRequests[key]
-  const record = { issue: Number(issue), head: pr.head, reviewed: known?.reviewed ?? false }
+  const record = { ...known, issue: Number(issue), head: pr.head, reviewed: known?.reviewed ?? false }
   writeState(stateFile, { ...state, pullRequests: { ...state.pullRequests, [key]: record } })
   return { url: key, closes: pr.closes, base: pr.base }
 }
@@ -412,6 +434,181 @@ const trustFolder = ({ agent, tree }) => {
     if (error.code === 'ENOENT') throw new Failure(`${agent} is not on this script's PATH, though Orca lists it: add its folder to PATH`)
     throw new Failure(`${agent} cannot trust ${tree}, so it would stop at its folder-trust question: ${firstLine(error.stderr) ?? firstLine(error.message)}`)
   }
+}
+
+const requireReviewable = (tree, head) => {
+  requireCleanTree(treeContext(tree))
+  requirePushed(tree, head)
+}
+
+const hasLocalBranch = (tree, branch) => Boolean(runOrFail('git', ['for-each-ref', `refs/heads/${branch}`], tree))
+
+const mainCheckout = tree => dirname(runOrFail('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], tree))
+
+const deleteMergedBranch = (tree, branch) => {
+  try {
+    run('git', ['branch', '--quiet', '-d', branch], tree)
+  } catch {}
+}
+
+const discardWorkspace = (tree, { path, branch }) => {
+  try {
+    if (orcaReply(['worktree', 'rm', '--worktree', `path:${path}`, '--force', '--json']).ok !== true) return false
+  } catch {
+    return false
+  }
+  deleteMergedBranch(tree, branch)
+  return true
+}
+
+const switchOntoHead = (created, head) => {
+  if (created.branch === head) return null
+  try {
+    run('git', ['switch', '--quiet', head], created.path)
+    return null
+  } catch (error) {
+    return firstLine(error.stderr) ?? firstLine(error.message)
+  }
+}
+
+const moveOntoHead = (tree, created, head) => {
+  const failed = switchOntoHead(created, head)
+  if (failed) {
+    const outcome = discardWorkspace(tree, created) ? 'so it was removed' : 'and Orca could not remove it: remove it in Orca'
+    throw new Failure(`the new review workspace ${created.path} could not switch to ${head}, ${outcome}: ${failed}`)
+  }
+  if (created.branch !== head) deleteMergedBranch(created.path, created.branch)
+  return created.path
+}
+
+const finishUnfinished = (unfinished, head) => {
+  const failed = switchOntoHead(unfinished, head)
+  if (failed) throw new Failure(`the unfinished review workspace ${unfinished.path} could not switch to ${head}: ${failed}`)
+  if (unfinished.branch !== head) deleteMergedBranch(unfinished.path, unfinished.branch)
+  return unfinished.path
+}
+
+const createReviewTree = (tree, url, head) => {
+  try {
+    return createdWorktree(orca(worktreeCreateArgs({ repo: mainCheckout(tree), name: reviewWorkspaceName(url), base: head })))
+  } catch (error) {
+    if (error instanceof Failure) throw error
+    throw new Failure(error.message)
+  }
+}
+
+const agentsIn = tree => orca(['agent', 'list', '--worktree', `path:${tree}`, '--json']).agents
+
+const refuseBusyTree = (tree, why, knownPanes = []) => {
+  const known = new Set(knownPanes)
+  const busy = busyAgents({ agents: agentsIn(tree), ownPaneKey: ownPaneKey() }).filter(({ paneKey }) => !known.has(paneKey))
+  if (busy.length) throw new Failure(`an agent is ${busy[0].state} in ${tree} (${busy[0].title ?? busy[0].paneKey})${why}`)
+}
+
+const BUSY_REVIEW_TREE = ': it may be a person working on this pull request, so wait for it before starting a review'
+
+const markerOf = tree => treeContext(tree).gitPath(REVIEW_WORKSPACE_FILE)
+
+const markReviewWorkspace = ({ reviewTree, url, runCheckout }) => {
+  const marker = markerOf(reviewTree)
+  mkdirSync(dirname(marker), { recursive: true })
+  writeFileSync(marker, `${JSON.stringify({ url, runCheckout })}\n`)
+}
+
+const worktreeList = tree => {
+  runOrFail('git', ['worktree', 'prune'], tree)
+  return runOrFail('git', ['worktree', 'list', '--porcelain'], tree)
+}
+
+const isWorkspaceOf = (path, url) => existsSync(path) && existsSync(markerOf(path)) && readMarker(markerOf(path)).url === url
+
+const existingWorkspace = ({ worktrees, url, record }) => {
+  if (record.workspace && listsWorktree(worktrees, record.workspace) && existsSync(record.workspace)) return record.workspace
+  return worktreePaths(worktrees).find(path => isWorkspaceOf(path, url)) ?? null
+}
+
+const currentBranch = tree => runOrFail('git', ['rev-parse', '--abbrev-ref', 'HEAD'], tree)
+
+const unfinishedCreate = (tree, worktrees, name, head) => {
+  const { worktrees: orcaWorktrees } = orca(['worktree', 'list', '--repo', `path:${mainCheckout(tree)}`, '--json'])
+  const isUnmarkedWorktree = path => listsWorktree(worktrees, path) && existsSync(path) && !existsSync(markerOf(path))
+  const found = unfinishedWorkspaces({ orcaWorktrees, name, isUnmarkedWorktree })
+  if (found.length > 1) throw new Failure(`Orca has ${found.length} unfinished workspaces named ${name}: remove the extra ones in Orca, then review again`)
+  if (!found.length) return null
+  const [path] = found
+  refuseBusyTree(path, BUSY_REVIEW_TREE)
+  requireNoGitOperation(treeContext(path))
+  if (isDirty(path)) throw new Failure(`the unfinished review workspace ${path} has uncommitted changes, which this run did not make: remove them there, or remove the workspace in Orca, then review again`)
+  const branch = currentBranch(path)
+  if (branch !== head && !isOrcaBranchFor(branch, name)) {
+    throw new Failure(`the unfinished review workspace ${path} is on ${branch}, which Orca did not make for it: remove the workspace in Orca, then review again`)
+  }
+  return { path, branch }
+}
+
+const requireOnHead = (tree, head, holder) => {
+  const branch = currentBranch(tree)
+  if (branch === head) return
+  const release = holder ? `${holder} holds ${head}, so switch it off first, then ` : ''
+  throw new Failure(`the review workspace ${tree} is on ${branch}, not ${head}: ${release}switch it back (git -C ${tree} switch ${head}), then review again`)
+}
+
+const prepareWorkspace = (workspace, head, holder) => {
+  refuseBusyTree(workspace, BUSY_REVIEW_TREE)
+  requireNoGitOperation(treeContext(workspace))
+  if (isDirty(workspace)) throw new Failure(`the review workspace ${workspace} has uncommitted changes: commit and push the ones that belong to the pull request, and remove the rest there, then review again`)
+  requireOnHead(workspace, head, holder)
+  requirePushed(workspace, head)
+}
+
+const releaseBranch = ({ tree }, holder, head) => {
+  if (holder && holder !== tree && !existsSync(holder)) {
+    throw new Failure(`${head} is checked out in ${holder}, a locked worktree whose folder is gone: run git worktree unlock ${holder}, then review again`)
+  }
+  if (holder && holder !== tree) {
+    throw new Failure(`${head} is checked out in ${holder}, which is not this pull request's review workspace: switch that checkout to another branch, then review again`)
+  }
+  if (holder === tree) {
+    refuseBusyTree(tree, BUSY_REVIEW_TREE)
+    requireReviewable(tree, head)
+    runOrFail('git', ['switch', '--quiet', '--detach'], tree)
+  } else if (hasLocalBranch(tree, head)) {
+    requirePushed(tree, head, `refs/heads/${head}`)
+  } else {
+    runOrFail('git', ['branch', '--quiet', '--no-track', head, pushedRef(tree, head)], tree)
+  }
+}
+
+const recordWorkspace = (stateFile, url, fields) => {
+  const state = readState(stateFile)
+  writeState(stateFile, { ...state, pullRequests: { ...state.pullRequests, [url]: { ...state.pullRequests[url], ...fields } } })
+}
+
+const adoptWorkspace = ({ tree, stateFile }, url, head, workspace) => {
+  runOrFail('git', ['branch', '--quiet', `--set-upstream-to=origin/${head}`, head], workspace)
+  markReviewWorkspace({ reviewTree: workspace, url, runCheckout: tree })
+  recordWorkspace(stateFile, url, { workspace, creating: undefined })
+  return workspace
+}
+
+const reviewTreeFor = (context, url, record) => {
+  const { tree, stateFile } = context
+  const { head } = record
+  requireNoGitOperation(context)
+  const worktrees = worktreeList(tree)
+  const holder = worktreeOfBranch(worktrees, head)
+  const existing = existingWorkspace({ worktrees, url, record })
+  if (existing) {
+    prepareWorkspace(existing, head, holder === existing ? null : holder)
+    return adoptWorkspace(context, url, head, existing)
+  }
+  const name = reviewWorkspaceName(url)
+  const unfinished = record.creating === name ? unfinishedCreate(tree, worktrees, name, head) : null
+  if (unfinished && holder === unfinished.path) requirePushed(unfinished.path, head)
+  else releaseBranch(context, holder, head)
+  if (unfinished) return adoptWorkspace(context, url, head, finishUnfinished(unfinished, head))
+  recordWorkspace(stateFile, url, { creating: name })
+  return adoptWorkspace(context, url, head, moveOntoHead(tree, createReviewTree(tree, url, head), head))
 }
 
 const startReview = ({ url, agent, command, retry }) => {
@@ -432,33 +629,29 @@ const startReview = ({ url, agent, command, retry }) => {
   }
   const installed = orca(['agent', 'installed', '--json']).agents.map(({ id }) => id)
   if (!installed.includes(agent)) throw new Failure(`orca has no agent ${agent}; installed: ${installed.join(', ')}`)
-  requireCleanTree(context)
-  requireOnBranch(tree, state.pullRequests[key]?.head)
-  requirePushed(tree, state.pullRequests[key]?.head)
-  if (!resuming) {
-    const busy = busyAgents({ agents: orca(['agent', 'list', '--worktree', `path:${tree}`, '--json']).agents, ownPaneKey: ownPaneKey() })
-    if (busy.length) {
-      throw new Failure(`another agent is ${busy[0].state} in ${tree} (${busy[0].title ?? busy[0].paneKey}); wait for it before starting a review`)
-    }
-  }
   const skill = installedSkillName(skillRoots({ home: homedir(), agent }))
   const loopReview = command ?? (skill && skillInvocation(agent, skill))
   if (!loopReview) throw new Failure('the loop-review skill is not installed: npx -y skills add microlinkhq/skills/loop-review')
-  trustFolder({ agent, tree })
+  const record = state.pullRequests[key]
+  if (!record?.head) throw new Failure(`${key} is not recorded by this run: run check-pr on it first`)
+  const reviewTree = resuming ? state.review.tree ?? tree : reviewTreeFor(context, key, record)
+  const knownPanes = resuming ? state.review.knownPanes ?? [] : agentsIn(reviewTree).map(({ paneKey }) => paneKey)
+  trustFolder({ agent, tree: reviewTree })
   const startedAt = resuming ? state.review.startedAt : Date.now()
   const operationId = resuming ? state.review.operationId ?? null : null
-  const pending = { url: key, agent, prompt: `${loopReview} ${url}`, startedAt, pending: true, ...(operationId && { operationId }) }
-  writeState(stateFile, { ...state, review: pending, reviews: { ...state.reviews, [key]: reviews } })
+  const pending = { url: key, agent, tree: reviewTree, knownPanes, prompt: `${loopReview} ${url}`, startedAt, pending: true, ...(operationId && { operationId }) }
+  const latest = readState(stateFile)
+  writeState(stateFile, { ...latest, review: pending, reviews: { ...latest.reviews, [key]: reviews } })
   return { context, pending, reviews }
 }
 
 const review = (url, { agent, command, 'retry-launch': retry }) => {
   if (!url) throw new Failure(USAGE)
   const { context, pending, reviews } = startReview({ url, agent, command, retry })
-  const { tree, stateFile } = context
+  const { stateFile } = context
   let result
   try {
-    result = orca(launchArgs({ agent, tree, prompt: pending.prompt, retry }))
+    result = orca(launchArgs({ agent, tree: pending.tree, prompt: pending.prompt, retry }))
   } catch (error) {
     const state = readState(stateFile)
     writeState(stateFile, { ...state, review: { ...state.review, operationId: error.operationId ?? state.review.operationId ?? null } })
@@ -494,7 +687,8 @@ const NO_REPORT = { report: null, ...parseReport(null) }
 const terminalOfPane = paneKey => orca(['terminal', 'list', '--json']).terminals.find(terminal => paneKeyOf(terminal) === paneKey)
 
 const adoptOrphan = ({ tree, stateFile }, review) => {
-  const busy = busyAgents({ agents: orca(['agent', 'list', '--worktree', `path:${tree}`, '--json']).agents, ownPaneKey: ownPaneKey() })
+  const known = new Set(review.knownPanes ?? [])
+  const busy = busyAgents({ agents: agentsIn(review.tree ?? tree), ownPaneKey: ownPaneKey() }).filter(({ paneKey }) => !known.has(paneKey))
   const elapsedSeconds = Math.floor((Date.now() - review.startedAt) / 1000)
   const outcome = orphanLaunch({ busy, elapsedSeconds })
   if (outcome.state !== 'adopt') return { ...outcome, ...NO_REPORT }
@@ -573,11 +767,6 @@ const paneTail = terminal => {
   return reply.ok ? reply.result.terminal?.tail ?? [] : []
 }
 
-const refuseBusyCheckout = tree => {
-  const busy = busyAgents({ agents: orca(['agent', 'list', '--worktree', `path:${tree}`, '--json']).agents, ownPaneKey: ownPaneKey() })
-  if (busy.length) throw new Failure(`an agent is working in ${tree} (${busy[0].title ?? busy[0].paneKey}) and may be the reviewer this launch started: wait for it to finish before abandoning the launch`)
-}
-
 const SETTLED_STATES = new Set(['done', 'waiting', 'blocked'])
 
 const liveTerminal = review => {
@@ -600,7 +789,7 @@ const reviewStop = ({ 'abandon-launch': abandon }) => {
   if (review.pending && review.operationId && !abandon) {
     throw new Failure(`the launch of the review of ${review.url} may have started a reviewer: run review --retry-launch ${review.operationId} with the same url first, or pass --abandon-launch if Orca no longer knows that operation`)
   }
-  if (review.pending && abandon) refuseBusyCheckout(context.tree)
+  if (review.pending && abandon) refuseBusyTree(review.tree ?? context.tree, ' and may be the reviewer this launch started: wait for it to finish before abandoning the launch', review.knownPanes)
   const status = pollReviewer(context, review)
   if (status.state === 'launching' && !abandon) {
     throw new Failure(`the reviewer of ${review.url} may still be starting: run review-wait until it is final first`)
@@ -609,10 +798,12 @@ const reviewStop = ({ 'abandon-launch': abandon }) => {
   const alive = !current.pending && status.state !== 'gone'
   const terminal = alive ? liveTerminal(current) : null
   const tail = alive ? paneTail(terminal) : []
-  if (alive) orca(['terminal', 'close', '--terminal', terminal, '--tab', '--json'])
+  const forced = status.state !== 'done'
+  if (alive && forced) orca(['terminal', 'close', '--terminal', terminal, '--tab', '--json'])
   const stopped = {
     url: review.url,
-    forced: status.state !== 'done',
+    tree: review.tree,
+    forced,
     reviewer: status.timedOut && !SETTLED_STATES.has(status.state) ? 'timedOut' : status.state,
     status: status.status,
     autopilot: status.autopilot,
@@ -631,10 +822,19 @@ const LEFTOVERS_REF = 'refs/resolve-issues/leftovers'
 
 const refName = url => url.replace(/^https?:\/\//, '').replace(/[^\w.]+/g, '-')
 
+const stoppedTree = (context, stopped) => {
+  if (!stopped?.tree) return context
+  return existsSync(stopped.tree) ? treeContext(stopped.tree) : null
+}
+
 const saveLeftovers = () => {
-  const { tree, gitPath, stateFile } = checkout()
-  const state = readState(stateFile)
+  const context = checkout()
+  const state = readState(context.stateFile)
   if (state.review) throw new Failure(`the review of ${state.review.url} is still running: stop it first`)
+  const reviewed = stoppedTree(context, state.stopped)
+  if (!reviewed) return { saved: false, reason: `${state.stopped.tree} no longer exists` }
+  const { tree, gitPath } = reviewed
+  if (tree !== context.tree) refuseBusyTree(tree, ': it may be a person working on this pull request, so wait for it before saving leftovers')
   if (!runOrFail('git', ['status', '--porcelain'], tree)) return { saved: false, reason: 'nothing to save' }
   const index = gitPath('resolve-issues/leftovers.index')
   mkdirSync(dirname(index), { recursive: true })
@@ -669,7 +869,9 @@ const reviewDone = () => {
   const state = readState(context.stateFile)
   const { stopped } = state
   if (!stopped) throw new Failure('no stopped review is waiting to be acted on')
-  requireCleanTree(context)
+  const reviewed = stoppedTree(context, stopped)
+  if (reviewed && reviewed.tree !== context.tree) refuseBusyTree(reviewed.tree, ': it may be a person working on this pull request, so wait for it before closing the review')
+  if (reviewed) requireCleanTree(reviewed)
   const pullRequests = recordOutcome(state.pullRequests, stopped)
   writeState(context.stateFile, { ...state, stopped: null, pullRequests })
   return { url: stopped.url, done: true, reviewed: isReady(stopped), status: stopped.status ?? null, autopilot: stopped.autopilot ?? null }
