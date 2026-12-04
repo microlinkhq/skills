@@ -462,7 +462,9 @@ const isMainCheckout = tree => gitDirOf(tree, '--git-dir') === gitDirOf(tree, '-
 const mainCheckout = tree => {
   if (isMainCheckout(tree)) return tree
   const main = mainWorktree(listWorktrees(tree))
-  if (!main) throw new Failure(`git lists no main checkout for ${tree}, so Orca cannot be told which repository it is`)
+  if (!main || !existsSync(resolvePath(main, '.git'))) {
+    throw new Failure(`git does not know where the main checkout of ${tree} is (its git directory lives apart from it), so Orca cannot be told which repository it is: run resolve.mjs from the main checkout`)
+  }
   return main
 }
 
@@ -558,8 +560,8 @@ const isWorkspaceOf = (path, url) => {
 }
 
 const existingWorkspace = ({ worktrees, url, record }) => {
-  const marked = worktreePaths(worktrees).filter(path => isWorkspaceOf(path, url))
-  return marked.includes(record.workspace) ? record.workspace : marked[0] ?? null
+  if (record.workspace && listsWorktree(worktrees, record.workspace) && isWorkspaceOf(record.workspace, url)) return record.workspace
+  return worktreePaths(worktrees).find(path => isWorkspaceOf(path, url)) ?? null
 }
 
 const currentBranch = tree => runOrFail('git', ['rev-parse', '--abbrev-ref', 'HEAD'], tree)
@@ -574,7 +576,7 @@ const unfinishedCreate = (tree, worktrees, { creating: name, preexisting }, head
   const [path] = found
   refuseBusyTree(path, BUSY_REVIEW_TREE)
   requireNoGitOperation(treeContext(path))
-  if (isDirty(path)) throw new Failure(`the unfinished review workspace ${path} has uncommitted changes, which this run did not make: remove them there, or remove the workspace in Orca, then review again`)
+  if (isDirty(path)) throw new Failure(`the unfinished review workspace ${path} has uncommitted changes, which a git hook or a person may have made: inspect them there and remove what does not belong, or remove the workspace in Orca, then review again`)
   const branch = currentBranch(path)
   if (branch !== head && !isOrcaBranchFor(branch, name)) {
     throw new Failure(`the unfinished review workspace ${path} is on ${branch}, which Orca did not make for it: remove the workspace in Orca, then review again`)

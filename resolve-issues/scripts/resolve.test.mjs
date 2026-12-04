@@ -905,7 +905,7 @@ const lostCreate = t => {
 test('an unfinished workspace with someone else\'s changes or agent is refused, never reviewed or removed', t => {
   const { resolve, calls, reviewTree, sub } = lostCreate(t)
   writeFileSync(join(reviewTree, 'theirs.js'), 'half written')
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the unfinished review workspace ${literal(reviewTree)} has uncommitted changes, which this run did not make`))
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the unfinished review workspace ${literal(reviewTree)} has uncommitted changes, which a git hook or a person may have made`))
   assert.equal(readFileSync(join(reviewTree, 'theirs.js'), 'utf8'), 'half written')
   rmSync(join(reviewTree, 'theirs.js'))
   const busy = { ...READY_TO_LAUNCH, [`orca agent list --worktree path:${reviewTree}`]: ok({ agents: [{ paneKey: 'p', state: 'working', title: 'Kiko' }] }) }
@@ -1679,4 +1679,20 @@ test('a longer local branch is never taken for the pull request branch, so git n
   const result = resolve(['review', MR], READY_TO_LAUNCH)
   assert.match(result.stderr, /cannot lock ref 'refs\/heads\/feature': 'refs\/heads\/feature\/x' exists/)
   assert.doesNotMatch(result.stderr, /cannot compare/)
+})
+
+test('a linked worktree of a repository whose git directory lives apart is told to run from the main checkout', t => {
+  const { resolve, git, calls, tree } = setup(t)
+  git('switch', '-q', '-c', 'feature')
+  git('commit', '-q', '--allow-empty', '-m', 'fix')
+  git('push', '-q', '-u', 'origin', 'feature')
+  git('switch', '-q', '--detach')
+  git('init', '-q', '--separate-git-dir', join(dirname(tree), 'elsewhere.git'))
+  const linked = join(dirname(tree), 'run')
+  git('worktree', 'add', '-q', '--detach', linked, 'main')
+  const stateFile = resolvePath(linked, execFileSync('git', ['-C', linked, 'rev-parse', '--git-path', 'resolve-issues/state.json'], { encoding: 'utf8' }).trim())
+  mkdirSync(dirname(stateFile), { recursive: true })
+  writeFileSync(stateFile, JSON.stringify({ review: null, stopped: null, reviews: {}, pullRequests: { [MR]: { issue: 3, head: 'feature', reviewed: false } } }))
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH, {}, linked).stderr, /git does not know where the main checkout of .+run is \(its git directory lives apart from it\).+run resolve.mjs from the main checkout/)
+  assert.ok(!calls().some(call => call[2] === 'create' || call[2] === 'launch'))
 })
