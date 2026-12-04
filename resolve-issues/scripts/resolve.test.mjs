@@ -1735,3 +1735,15 @@ test('a review workspace git records by a relative path is still found by its ma
   assert.equal(state().review.tree, reviewTree)
   assert.equal(calls().filter(call => call[2] === 'create').length, 1)
 })
+
+test('a git hook that moves the new workspace to another branch at the same commit stops the review before launch', t => {
+  const { resolve, git, calls, state, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
+  git('branch', 'side', 'feature')
+  const hook = join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'hooks', 'post-checkout')
+  writeFileSync(hook, '#!/bin/sh\n[ -n "$MOVED" ] && exit 0\ncase "$(pwd)" in */review-5) [ "$(git rev-parse --abbrev-ref HEAD)" = feature ] && MOVED=1 git switch -q side;; esac\nexit 0\n')
+  chmodSync(hook, 0o755)
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the review workspace ${literal(reviewTree)} is on side, not feature`))
+  assert.equal(state().pullRequests[MR].workspace, reviewTree)
+  assert.ok(!calls().some(call => call[2] === 'launch'))
+})

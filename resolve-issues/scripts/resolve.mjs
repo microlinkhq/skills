@@ -641,6 +641,7 @@ const requireReadyAfterSwitch = (workspace, head) => {
   if (isDirty(workspace)) {
     throw new Failure(`the review workspace ${workspace} has uncommitted changes after switching to ${head}, which a git hook may have made: inspect them there, remove what does not belong, then review again`)
   }
+  requireOnHead(workspace, head)
   requirePushed(workspace, head)
   return workspace
 }
