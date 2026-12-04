@@ -221,7 +221,7 @@ Custom browser viewport: `width`, `height`, `deviceScaleFactor`, `isMobile`, `ha
 - Type: `<boolean>`
 - Default: `false`
 
-Queues the request instead of holding the connection open. The request gets 5 minutes on every plan. While it is queued or running the response is HTTP `202` with `status: "pending"` and `Retry-After` (delta-seconds or an HTTP date). Send the same request again to collect the result. HTTP `503` with code `EDETACHQUEUE` means the queue could not take it. It cannot be combined with `force`: that answers HTTP `400` with `EINVALQUERY`.
+Queues the request instead of holding the connection open. The request gets 5 minutes on every plan. While it is queued or running the response is HTTP `202` with `status: "pending"` and `Retry-After` (delta-seconds or an HTTP date). Send the same request again to collect the result. Only the first request and the one that gets the result count against the quota: the repeats in between are answered at the edge. HTTP `503` with code `EDETACHQUEUE` means the queue could not take it. It cannot be combined with `force`: that answers HTTP `400` with `EINVALQUERY`.
 
 ## Cache & Performance
 

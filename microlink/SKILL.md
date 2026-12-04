@@ -403,7 +403,7 @@ Any URL product takes these alongside its own keys. `search` does not, except `t
 - `cacheKey` `<string>` — extra cache-key segment. **Pro.**
 - `force` `<boolean>` — skip the cache. Default `false`.
 - `retry` `<number>` — retries after an internal browser error. Default `2`.
-- `detach` `<boolean>` — run in the background. The request gets 5 minutes, and the API answers `202` with `Retry-After` (seconds or an HTTP date) while it is queued or running. The call sends that same request again, waiting the `Retry-After` and backing off up to 30 seconds. Each try counts as a request. `EDETACHQUEUE` is sent again; any other error rejects. After an hour the call rejects with `EDETACHPENDING`. The request keeps running, and the same call later collects it. `search` ignores it. Set it on the factory to use it on every other call.
+- `detach` `<boolean>` — run in the background. The request gets 5 minutes, and the API answers `202` with `Retry-After` (seconds or an HTTP date) while it is queued or running. The call sends that same request again, waiting the `Retry-After` and backing off up to 30 seconds. Only the first try and the one that gets the result count as requests: the tries in between are answered at the edge. `EDETACHQUEUE` is sent again; any other error rejects. After an hour the call rejects with `EDETACHPENDING`. The request keeps running, and the same call later collects it. `search` ignores it. Set it on the factory to use it on every other call.
 - `signal` `<AbortSignal>` — abort the HTTP call, including a detached wait.
 - `ping` `<boolean | object>` — check that URLs in the payload are reachable. Default `true`. Disable per type: `{ audio: false }`.
 - `palette` `<boolean>` — color fields on image assets. Default `false`.
