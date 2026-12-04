@@ -1721,3 +1721,17 @@ test('a broken checkout elsewhere in the repository never blocks finding the rev
   assert.equal(state().review.tree, reviewTree)
   assert.equal(calls().filter(call => call[2] === 'create').length, 1)
 })
+
+test('a review workspace git records by a relative path is still found by its marker', t => {
+  const { resolve, git, calls, state, setState, onPullRequest } = setup(t)
+  const reviewTree = onPullRequest()
+  git('config', 'worktree.useRelativePaths', 'true')
+  assert.equal(resolve(['review', MR], READY_TO_LAUNCH).status, 0)
+  const pointer = join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'worktrees', 'review-5', 'gitdir')
+  assert.ok(!readFileSync(pointer, 'utf8').startsWith('/'), 'git wrote a relative gitdir')
+  setState({ ...state(), review: null, pullRequests: { [MR]: { ...state().pullRequests[MR], workspace: undefined } } })
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(state().review.tree, reviewTree)
+  assert.equal(calls().filter(call => call[2] === 'create').length, 1)
+})

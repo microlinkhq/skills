@@ -561,7 +561,7 @@ const markedWorktrees = tree => {
     const marker = resolvePath(admin, id, REVIEW_WORKSPACE_FILE)
     const pointer = resolvePath(admin, id, 'gitdir')
     if (!existsSync(marker) || !existsSync(pointer)) return []
-    return [{ path: dirname(readFileSync(pointer, 'utf8').trim()), url: readMarker(marker).url }]
+    return [{ path: dirname(resolvePath(admin, id, readFileSync(pointer, 'utf8').trim())), url: readMarker(marker).url }]
   })
 }
 
