@@ -251,14 +251,16 @@ export const launchArgs = ({ agent, tree, prompt, retry }) => [
 
 export const reviewWorkspaceName = url => `review-${url.match(/\/(?:pull|merge_requests)\/(\d+)/)?.[1] ?? 'pull-request'}`
 
-export const worktreeCreateArgs = ({ repo, name, base }) => [
+export const worktreeCreateArgs = ({ repo, name, base, parent }) => [
   'worktree', 'create',
   '--repo', `path:${repo}`,
   '--name', name,
   '--base-branch', base,
-  '--no-parent',
+  '--parent-worktree', `path:${parent}`,
   '--json'
 ]
+
+export const worktreeParentArgs = ({ workspace, parent }) => ['worktree', 'set', '--worktree', `path:${workspace}`, '--parent-worktree', `path:${parent}`, '--json']
 
 const branchName = ref => ref?.replace(/^refs\/heads\//, '') ?? null
 

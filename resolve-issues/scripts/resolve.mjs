@@ -15,6 +15,7 @@ import {
   folderTrustArgs,
   reviewWorkspaceName,
   worktreeCreateArgs,
+  worktreeParentArgs,
   worktreeOfBranch,
   listsWorktree,
   createdWorktree,
@@ -521,7 +522,7 @@ const finishUnfinished = (unfinished, head) => {
 
 const createReviewTree = (tree, url, head) => {
   try {
-    return createdWorktree(orca(worktreeCreateArgs({ repo: mainCheckout(tree), name: reviewWorkspaceName(url), base: head })))
+    return createdWorktree(orca(worktreeCreateArgs({ repo: mainCheckout(tree), name: reviewWorkspaceName(url), base: head, parent: tree })))
   } catch (error) {
     if (error instanceof Failure) throw error
     throw new Failure(error.message)
@@ -630,6 +631,12 @@ const recordWorkspace = (stateFile, url, fields) => {
   writeState(stateFile, { ...state, pullRequests: { ...state.pullRequests, [url]: { ...state.pullRequests[url], ...fields } } })
 }
 
+const nestUnderRun = (tree, workspace) => {
+  try {
+    orcaReply(worktreeParentArgs({ workspace, parent: tree }))
+  } catch {}
+}
+
 const adoptWorkspace = ({ tree, stateFile }, url, head, workspace) => {
   runOrFail('git', ['branch', '--quiet', `--set-upstream-to=origin/${head}`, head], workspace)
   markReviewWorkspace({ reviewTree: workspace, url, runCheckout: tree })
@@ -655,13 +662,17 @@ const reviewTreeFor = (context, url, record) => {
   const existing = existingWorkspace({ tree, worktrees, url, record })
   if (existing) {
     prepareWorkspace(existing, head, holder === existing ? null : holder)
+    nestUnderRun(tree, existing)
     return adoptWorkspace(context, url, head, existing)
   }
   const name = reviewWorkspaceName(url)
   const unfinished = record.creating === name ? unfinishedCreate(tree, worktrees, record, head) : null
   if (unfinished && holder === unfinished.path) requirePushed(unfinished.path, head)
   else releaseBranch(context, holder, head)
-  if (unfinished) return requireReadyAfterSwitch(adoptWorkspace(context, url, head, finishUnfinished(unfinished, head)), head)
+  if (unfinished) {
+    nestUnderRun(tree, unfinished.path)
+    return requireReadyAfterSwitch(adoptWorkspace(context, url, head, finishUnfinished(unfinished, head)), head)
+  }
   recordWorkspace(stateFile, url, { creating: name, preexisting: workspacesNamed(orcaWorktrees(tree), name) })
   return requireReadyAfterSwitch(adoptWorkspace(context, url, head, moveOntoHead(tree, createReviewTree(tree, url, head), head)), head)
 }

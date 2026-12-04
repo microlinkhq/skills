@@ -156,6 +156,7 @@ const READY_TO_LAUNCH = {
   'orca worktree create': { orca: 'create' },
   'orca worktree list': { orca: 'list' },
   'orca worktree rm': { orca: 'rm' },
+  'orca worktree set': ok({}),
   'grok --trust': { stdout: '' }
 }
 const RUNNING = { url: MR, agent: 'claude', prompt: `/acme-loop-review ${MR}`, paneKey: 'tab:leaf', terminal: 'term_1', pending: false }
@@ -295,7 +296,8 @@ test('review moves the pull request branch into its own Orca workspace and launc
   assert.equal(json.review, 1)
   assert.equal(json.tree, reviewTree)
   const create = calls().find(call => call[1] === 'worktree' && call[2] === 'create')
-  assert.deepEqual(create.slice(3), ['--repo', `path:${tree}`, '--name', 'review-5', '--base-branch', 'feature', '--no-parent', '--json'])
+  assert.deepEqual(create.slice(3), ['--repo', `path:${tree}`, '--name', 'review-5', '--base-branch', 'feature', '--parent-worktree', `path:${tree}`, '--json'])
+  assert.ok(!calls().some(call => call[1] === 'worktree' && call[2] === 'set'), 'a new workspace gets its parent when Orca makes it')
   assert.equal(git('for-each-ref', 'refs/heads/review-5'), '', 'the branch Orca made for the workspace is deleted once it is on the pull request branch')
   assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD', 'the run checkout lets go of the branch')
   assert.equal(execFileSync('git', ['-C', reviewTree, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim(), 'feature')
@@ -1746,4 +1748,42 @@ test('a git hook that moves the new workspace to another branch at the same comm
   assert.match(resolve(['review', MR], READY_TO_LAUNCH).stderr, new RegExp(`the review workspace ${literal(reviewTree)} is on side, not feature`))
   assert.equal(state().pullRequests[MR].workspace, reviewTree)
   assert.ok(!calls().some(call => call[2] === 'launch'))
+})
+
+const parentCalls = calls => calls().filter(call => call[1] === 'worktree' && call[2] === 'set').map(call => call.slice(3))
+
+test('a reused review workspace is nested under the run checkout, and a failed nesting never stops the review', t => {
+  const { resolve, calls, state, setState, tree, reviewTree } = reviewedPullRequest(t)
+  setState({ ...state(), review: null })
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.deepEqual(parentCalls(calls), [['--worktree', `path:${reviewTree}`, '--parent-worktree', `path:${tree}`, '--json']])
+  setState({ ...state(), review: null })
+  const refused = { stdout: { ok: false, error: { code: 'not_found', message: 'not_found' } }, code: 1 }
+  const third = resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca worktree set': refused })
+  assert.equal(third.status, 0, third.stderr)
+  assert.equal(state().review.tree, reviewTree)
+})
+
+test('a workspace taken up after a lost create is nested under the run checkout', t => {
+  const { resolve, calls, tree, reviewTree } = lostCreate(t)
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.deepEqual(parentCalls(calls), [['--worktree', `path:${reviewTree}`, '--parent-worktree', `path:${tree}`, '--json']])
+})
+
+test('a run in a linked worktree nests the review workspace under that worktree, not the main checkout', t => {
+  const { resolve, git, calls, tree, onPullRequest } = setup(t)
+  onPullRequest()
+  git('switch', '-q', '--detach')
+  const linked = join(dirname(tree), 'run')
+  git('worktree', 'add', '-q', '--detach', linked, 'main')
+  const stateFile = resolvePath(linked, execFileSync('git', ['-C', linked, 'rev-parse', '--git-path', 'resolve-issues/state.json'], { encoding: 'utf8' }).trim())
+  mkdirSync(dirname(stateFile), { recursive: true })
+  writeFileSync(stateFile, JSON.stringify({ review: null, stopped: null, reviews: {}, pullRequests: { [MR]: { issue: 3, head: 'feature', reviewed: false } } }))
+  const result = resolve(['review', MR], READY_TO_LAUNCH, {}, linked)
+  assert.equal(result.status, 0, result.stderr)
+  const create = calls().find(call => call[2] === 'create')
+  assert.equal(create[create.indexOf('--repo') + 1], `path:${tree}`)
+  assert.equal(create[create.indexOf('--parent-worktree') + 1], `path:${linked}`)
 })
