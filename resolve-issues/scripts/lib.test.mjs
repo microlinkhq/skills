@@ -41,6 +41,7 @@ import {
   createdWorktree,
   reviewWorkspaceName,
   worktreeCreateArgs,
+  worktreeParentArgs,
   worktreeOfBranch,
   listsWorktree,
   unfinishedWorkspaces,
@@ -456,9 +457,15 @@ test('a review workspace is named after the pull request number on either forge'
   assert.equal(reviewWorkspaceName('https://github.com/acme/api/pull/31'), 'review-31')
 })
 
-test('a review workspace starts from the pull request branch, with no parent workspace', () => {
-  assert.deepEqual(worktreeCreateArgs({ repo: '/r', name: 'review-5', base: 'fix/x' }), [
-    'worktree', 'create', '--repo', 'path:/r', '--name', 'review-5', '--base-branch', 'fix/x', '--no-parent', '--json'
+test('a review workspace starts from the pull request branch, nested under the run checkout', () => {
+  assert.deepEqual(worktreeCreateArgs({ repo: '/r', name: 'review-5', base: 'fix/x', parent: '/w/run' }), [
+    'worktree', 'create', '--repo', 'path:/r', '--name', 'review-5', '--base-branch', 'fix/x', '--parent-worktree', 'path:/w/run', '--json'
+  ])
+})
+
+test('a reused review workspace is nested under the run checkout by path', () => {
+  assert.deepEqual(worktreeParentArgs({ workspace: '/w/review-5', parent: '/w/run' }), [
+    'worktree', 'set', '--worktree', 'path:/w/review-5', '--parent-worktree', 'path:/w/run', '--json'
   ])
 })
 
