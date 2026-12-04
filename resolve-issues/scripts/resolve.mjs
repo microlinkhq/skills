@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFile, execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, resolve as resolvePath } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -20,7 +20,6 @@ import {
   createdWorktree,
   unfinishedWorkspaces,
   isOrcaBranchFor,
-  worktreePaths,
   mainWorktree,
   workspacesNamed,
   gitAtLeast,
@@ -555,9 +554,22 @@ const worktreeList = tree => {
 const isWorkspaceOf = (path, url) =>
   existsSync(resolvePath(path, '.git')) && existsSync(markerOf(path)) && readMarker(markerOf(path)).url === url
 
-const existingWorkspace = ({ worktrees, url, record }) => {
-  if (record.workspace && listsWorktree(worktrees, record.workspace) && isWorkspaceOf(record.workspace, url)) return record.workspace
-  return worktreePaths(worktrees).find(path => isWorkspaceOf(path, url)) ?? null
+const markedWorktrees = tree => {
+  const admin = resolvePath(gitDirOf(tree, '--git-common-dir'), 'worktrees')
+  if (!existsSync(admin)) return []
+  return readdirSync(admin).flatMap(id => {
+    const marker = resolvePath(admin, id, REVIEW_WORKSPACE_FILE)
+    const pointer = resolvePath(admin, id, 'gitdir')
+    if (!existsSync(marker) || !existsSync(pointer)) return []
+    return [{ path: dirname(readFileSync(pointer, 'utf8').trim()), url: readMarker(marker).url }]
+  })
+}
+
+const existingWorkspace = ({ tree, worktrees, url, record }) => {
+  const marked = markedWorktrees(tree)
+    .filter(entry => entry.url === url && existsSync(entry.path) && listsWorktree(worktrees, entry.path))
+    .map(entry => entry.path)
+  return marked.includes(record.workspace) ? record.workspace : marked[0] ?? null
 }
 
 const currentBranch = tree => runOrFail('git', ['rev-parse', '--abbrev-ref', 'HEAD'], tree)
@@ -639,7 +651,7 @@ const reviewTreeFor = (context, url, record) => {
   requireNoGitOperation(context)
   const worktrees = worktreeList(tree)
   const holder = asRunCheckout(tree, worktrees, worktreeOfBranch(worktrees, head))
-  const existing = existingWorkspace({ worktrees, url, record })
+  const existing = existingWorkspace({ tree, worktrees, url, record })
   if (existing) {
     prepareWorkspace(existing, head, holder === existing ? null : holder)
     return adoptWorkspace(context, url, head, existing)

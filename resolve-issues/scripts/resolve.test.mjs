@@ -1709,3 +1709,15 @@ test('a stopped workspace git cannot read is refused, never taken as cleaned up'
   writeFileSync(dotGit, pointer)
   assert.match(resolve(['review-done'], NOBODY).stderr, /has uncommitted changes/)
 })
+
+test('a broken checkout elsewhere in the repository never blocks finding the review workspace', t => {
+  const { resolve, git, calls, state, setState, reviewTree } = reviewedPullRequest(t)
+  setState({ ...state(), review: null, pullRequests: { [MR]: { ...state().pullRequests[MR], workspace: undefined } } })
+  const broken = join(dirname(reviewTree), 'broken')
+  git('worktree', 'add', '-q', '--detach', broken, 'main')
+  writeFileSync(join(broken, '.git'), 'gitdir: /nowhere\n')
+  const again = resolve(['review', MR], READY_TO_LAUNCH)
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(state().review.tree, reviewTree)
+  assert.equal(calls().filter(call => call[2] === 'create').length, 1)
+})
