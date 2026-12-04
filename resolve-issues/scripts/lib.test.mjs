@@ -47,7 +47,8 @@ import {
   isOrcaBranchFor,
   worktreePaths,
   mainWorktree,
-  workspacesNamed
+  workspacesNamed,
+  gitAtLeast
 } from './lib.mjs'
 
 const issue = (number, labels = [], { createdAt = '2026-11-01T00:00:00Z', assignees = [] } = {}) => ({
@@ -526,4 +527,13 @@ test('a branch counts as made by Orca for a workspace only under its name or a n
 
 test('worktree paths are read from git in order', () => {
   assert.deepEqual(worktreePaths(porcelainOf(['worktree /a', 'HEAD 1', 'branch refs/heads/main'], ['worktree /b', 'HEAD 2', 'detached'])), ['/a', '/b'])
+})
+
+test('git is new enough only from 2.36, the first to list worktrees with -z', () => {
+  assert.equal(gitAtLeast('git version 2.36.0', [2, 36]), true)
+  assert.equal(gitAtLeast('git version 2.39.5 (Apple Git-154)', [2, 36]), true)
+  assert.equal(gitAtLeast('git version 3.0.1', [2, 36]), true)
+  assert.equal(gitAtLeast('git version 2.35.9', [2, 36]), false)
+  assert.equal(gitAtLeast('git version 1.99.0', [2, 36]), false)
+  assert.equal(gitAtLeast('not git', [2, 36]), false)
 })

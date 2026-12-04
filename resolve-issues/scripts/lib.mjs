@@ -268,6 +268,14 @@ export const createdWorktree = result => {
   return { path, branch: branchName(branch) }
 }
 
+export const MIN_GIT = [2, 36]
+
+export const gitAtLeast = (version, [major, minor]) => {
+  const [, have, haveMinor] = version.match(/(\d+)\.(\d+)/) ?? []
+  if (!have) return false
+  return Number(have) > major || (Number(have) === major && Number(haveMinor) >= minor)
+}
+
 export const workspacesNamed = (orcaWorktrees, name) => orcaWorktrees.filter(({ displayName }) => displayName === name).map(({ path }) => path)
 
 export const unfinishedWorkspaces = ({ orcaWorktrees, name, preexisting = [], isUnmarkedWorktree }) =>

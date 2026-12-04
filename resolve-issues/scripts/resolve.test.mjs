@@ -1696,3 +1696,16 @@ test('a linked worktree of a repository whose git directory lives apart is told 
   assert.match(resolve(['review', MR], READY_TO_LAUNCH, {}, linked).stderr, /git does not know where the main checkout of .+run is \(its git directory lives apart from it\).+run resolve.mjs from the main checkout/)
   assert.ok(!calls().some(call => call[2] === 'create' || call[2] === 'launch'))
 })
+
+test('a stopped workspace git cannot read is refused, never taken as cleaned up', t => {
+  const { resolve, state, reviewTree } = reviewedPullRequest(t)
+  assert.equal(resolve(['review-stop'], STOP_DONE).status, 0)
+  writeFileSync(join(reviewTree, 'half-done.js'), 'mutation')
+  const dotGit = join(reviewTree, '.git')
+  const pointer = readFileSync(dotGit, 'utf8')
+  writeFileSync(dotGit, 'gitdir: /nowhere\n')
+  assert.notEqual(resolve(['review-done'], NOBODY).status, 0)
+  assert.ok(state().stopped)
+  writeFileSync(dotGit, pointer)
+  assert.match(resolve(['review-done'], NOBODY).stderr, /has uncommitted changes/)
+})

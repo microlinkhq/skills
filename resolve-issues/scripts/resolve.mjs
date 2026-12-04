@@ -23,6 +23,8 @@ import {
   worktreePaths,
   mainWorktree,
   workspacesNamed,
+  gitAtLeast,
+  MIN_GIT,
   launchArgs,
   launchedReviewer,
   ADOPT_WINDOW_SECONDS,
@@ -550,14 +552,8 @@ const worktreeList = tree => {
   return listWorktrees(tree)
 }
 
-const isWorkspaceOf = (path, url) => {
-  if (!existsSync(path)) return false
-  try {
-    return existsSync(markerOf(path)) && readMarker(markerOf(path)).url === url
-  } catch {
-    return false
-  }
-}
+const isWorkspaceOf = (path, url) =>
+  existsSync(resolvePath(path, '.git')) && existsSync(markerOf(path)) && readMarker(markerOf(path)).url === url
 
 const existingWorkspace = ({ worktrees, url, record }) => {
   if (record.workspace && listsWorktree(worktrees, record.workspace) && isWorkspaceOf(record.workspace, url)) return record.workspace
@@ -940,6 +936,8 @@ const settle = url => {
 const PSTACK_INSTALL = '/plugin marketplace add michael-denyer/pstack-claude, then /plugin install pstack@pstack-claude'
 
 const preflight = () => {
+  const git = runOrFail('git', ['--version'], process.cwd())
+  if (!gitAtLeast(git, MIN_GIT)) throw new Failure(`${git} is too old: the run needs git ${MIN_GIT.join('.')} or newer`)
   const style = styleInvocation({ home: homedir(), agent: 'claude' })
   if (!style) throw new Failure(`missing what every run needs: pstack (poteto-mode): ${PSTACK_INSTALL}`)
   return { ready: true, style }
