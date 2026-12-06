@@ -1,0 +1,32 @@
+[
+  {
+    "check_runs": [
+      {
+        "name": "CodeRabbit",
+        "status": "completed",
+        "conclusion": "neutral",
+        "started_at": "2026-12-06T14:55:46Z",
+        "app": {
+          "slug": "coderabbitai"
+        },
+        "output": {
+          "title": "Review rate limited",
+          "summary": "Result: Rate limited - Review rate limited\nRun ID: `56ceebb8-3e0c-48ef-8008-a57f1e0e9209`\n\n| Step | Status | Time |\n| --- | --- | --- |\n| Prepare review scope | Skipped | 7s 275ms |\n| Prepare repository workspace | Skipped | 0s |\n| Run analysis checks | Skipped | 0s |\n| Generate review feedback | Skipped | 0s |\n| Publish review results | Skipped | 0s |\n| Time taken | | 7s 277ms |"
+        }
+      },
+      {
+        "name": "Cursor Bugbot",
+        "status": "completed",
+        "conclusion": "neutral",
+        "started_at": "2026-12-06T14:55:39Z",
+        "app": {
+          "slug": "cursor"
+        },
+        "output": {
+          "title": "Bugbot Review",
+          "summary": "Bugbot Analysis Progress (8m 59s elapsed)\n\n✅ Gathered PR context (2s)\n✅ Completed bug detection (8m 53s)\n✅ Posted analysis results (3s)\n\n**Final Result:** Bugbot completed review and found 1 potential issue.\n\nRequest ID: c19fa22e-a9ff-49e2-a93a-3de3d9043505"
+        }
+      }
+    ]
+  }
+]

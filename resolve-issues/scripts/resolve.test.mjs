@@ -1243,6 +1243,16 @@ test('check-pr records the pull request, review-done marks a clean DONE reviewed
   assert.match(resolve(['settle', 'https://gitlab.com/acme/api/-/merge_requests/99'], {}).stderr, /was not opened by this run/)
 })
 
+test('review-done marks a pull request loop-review squash-merged as reviewed', t => {
+  const { resolve, git, state, setState } = setup(t)
+  const sha = pushBranch(git, 'fix', 'main', ['fix'])
+  const replies = { ...checkPrReplies({ sha }), 'glab api projects/acme%2Fapi/merge_requests/5': { stdout: { iid: 5, web_url: MR, source_branch: 'fix', sha, target_branch: 'main', source_project_id: 42 } } }
+  resolve(['check-pr', MR, '3'], replies)
+  setState({ ...state(), stopped: { url: MR, forced: false, status: 'DONE', autopilot: 'merged 9f8e7d6' } })
+  assert.deepEqual(doneSummary(resolve(['review-done'], {}).json), { url: MR, done: true, reviewed: true })
+  assert.equal(state().pullRequests[MR].reviewed, true)
+})
+
 test('review refuses a pull request branch with unpushed commits, checked out here or nowhere', t => {
   const { resolve, git, calls, onPullRequest } = setup(t)
   onPullRequest()

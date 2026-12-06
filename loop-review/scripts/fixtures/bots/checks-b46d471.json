@@ -1,0 +1,32 @@
+[
+  {
+    "check_runs": [
+      {
+        "name": "CodeRabbit",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-06T17:05:34Z",
+        "app": {
+          "slug": "coderabbitai"
+        },
+        "output": {
+          "title": "Finished",
+          "summary": "Result: Success - Review completed\nRun ID: `36ec6447-4022-4f4f-8e91-74a6eb763132`\nCodeRabbit Review: [Open CodeRabbit Review](https://app.coderabbit.ai/change-stack/microlinkhq/skills/pull/39?scope=ghh_OusAJGA4HG8ljoOV0wJvVx8NmnZIjc2DdjmxOu0xZWA)\n\n| Step | Status | Time |\n| --- | --- | --- |\n| Prepare review scope | Completed | 10s 62ms |\n| Prepare repository workspace | Completed | 424ms |\n| Run "
+        }
+      },
+      {
+        "name": "Cursor Bugbot",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-06T15:34:08Z",
+        "app": {
+          "slug": "cursor"
+        },
+        "output": {
+          "title": "Bugbot Review",
+          "summary": "Bugbot Analysis Progress (44s elapsed)\n\n✅ Gathered PR context (3s)\n✅ Completed bug detection (40s)\n✅ Posted analysis results (1s)\n\n**Final Result:** Bugbot completed review - no issues found! ✅\n\nRequest ID: ab5bd1d8-7d3f-4e28-9c38-f80a050e076e"
+        }
+      }
+    ]
+  }
+]

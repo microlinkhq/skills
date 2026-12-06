@@ -3,8 +3,8 @@ name: resolve-issues
 description: >-
   Works through a repository's open GitHub or GitLab issues on its own, most
   urgent first: fixes one issue per pull request, has another agent review
-  each pull request with the loop-review skill through Orca, and leaves a
-  series of independent pull requests ready for human review. An issue that
+  each pull request with the loop-review skill through Orca, which
+  squash-merges each one once every comment is addressed. An issue that
   needs a person's decision becomes a draft pull request, or a labeled issue
   comment when there is no code yet, saying what is done, what remains and
   what to decide, and the run moves on. Bugs found on the way become new
@@ -16,7 +16,7 @@ metadata:
 
 # Resolve Issues
 
-Keep making progress until no actionable issue is left or everything left needs the user. The result is a series of independent pull requests, each closing exactly one issue, each reviewed, each either ready for the user or a draft that says what the user must decide.
+Keep making progress until no actionable issue is left or everything left needs the user. The result is a series of independent pull requests, each closing exactly one issue, each reviewed, each either merged by loop-review, waiting on a person, or a draft that says what the user must decide.
 
 ## Usage
 
@@ -122,7 +122,7 @@ Clean the pull request's workspace (the `tree` on record). First check that no a
 - Run `git rebase --abort`, `git merge --abort` or `git cherry-pick --abort` if one is in progress. An `index.lock` left by the closed reviewer can be deleted once no `git` process runs in that workspace.
 - **After a forced stop**, uncommitted changes are untrusted: the reviewer may have been in the middle of a mutation. Keep them out of every commit: `node <skill-dir>/scripts/resolve.mjs save-leftovers` saves them on a private ref (`refs/resolve-issues/leftovers/…`, never pushed) and cleans the workspace (its `staged` ref keeps what was staged, when that differs). Never `git stash` them: every worktree of the repository shares the stash.
 - **After a finished review**, uncommitted changes are fixes loop-review left for you. Read them: commit and push the ones that belong to this pull request, `save-leftovers` the rest, and file what they point at (step 6).
-- `git pull --ff-only` there, so the workspace holds everything the reviewer pushed.
+- `git pull --ff-only` there, so the workspace holds everything the reviewer pushed. Skip it when the pull request is merged: the verdict is `merged`, or, after a forced stop, `gh pr view <n> --json state` (`glab mr view <n> -F json` on GitLab) says so, since a reviewer stopped after its merge leaves no report. The pull request is in the base branch, and its branch may be gone from the remote.
 
 Then, with the workspace clean, clear the stopped record. `review` and `settle` both refuse while it is there:
 
@@ -130,12 +130,14 @@ Then, with the workspace clean, clear the stopped record. `review` and `settle` 
 node <skill-dir>/scripts/resolve.mjs review-done
 ```
 
-It marks the pull request reviewed only when the report is a clean DONE that is `merge-ready` or waits on a person. Then act on the verdict. Every fix below happens in the pull request's workspace, where its branch is checked out: the run's checkout holds no branch of it.
+It marks the pull request reviewed only when the report is a clean DONE that is `merged` (loop-review squash-merges a pull request it finishes), `merge-ready`, or waits on a person. Then act on the verdict. Every fix below happens in the pull request's workspace, where its branch is checked out: the run's checkout holds no branch of it.
 
 | Verdict | Then |
 | --- | --- |
+| `done`, DONE, `merged`, or any stop on a pull request the forge shows merged | Merged: the issue closes with it. Nothing left to do. |
 | `done`, DONE, `merge-ready` | Ready. |
 | `done`, DONE, `waiting:` on a person only (an approval, a thread to ask the author about) | Ready for the user. Note what it waits on. |
+| `done`, DONE, `waiting:` that mentions a review bot (CodeRabbit, Bugbot, any bot) | A bot never reviewed the last commit: review again, so loop-review asks it again. |
 | `done`, DONE, `waiting:` that mentions CI, checks or a pipeline at all (even "CI is green") | Wait for CI with short polls, a minute apart (`gh pr checks <n>`, or the merge request's `head_pipeline` status), never one long blocking command. Green: ready, so `settle <url>` it (`review-done` could not know CI would pass). Red: fix it, push, review again. |
 | `done`, DONE, `skipped:` | The autopilot skill is missing for the reviewer: stop the run and report it (check 4). |
 | `done`, BLOCKED, by a problem outside this pull request (CI broken on the default branch, a flaky test) | File it (step 6), then escalate this pull request naming the new issue (step 5). |
@@ -179,4 +181,4 @@ When `next` is `null`, or every remaining issue needs the user, report:
 | --- | --- | --- | --- |
 | #N title | link | ready, ready but waiting on: …, or draft: the decision needed | `review-<number>` (its reviewer's tab is open only if the reviewer finished), or none if `review` never ran on it |
 
-Then list the issues answered with a finding, the issues escalated without code (with the decision each needs), the issues labeled `blocked` with the pull request each waits for (remove the label once that pull request merges), the issues created along the way, and the leftover refs `save-leftovers` made (`git for-each-ref refs/resolve-issues/leftovers`). A pull request's workspace stays until the user removes it in Orca once the pull request merges. Put the decisions waiting on the user first, most urgent first.
+Then list the issues answered with a finding, the issues escalated without code (with the decision each needs), the issues labeled `blocked` with the pull request each waits for (remove the label from each whose pull request is merged, by loop-review in this run or by a person later), the issues created along the way, and the leftover refs `save-leftovers` made (`git for-each-ref refs/resolve-issues/leftovers`). A pull request's workspace stays until the user removes it in Orca once the pull request merges. Put the decisions waiting on the user first, most urgent first.

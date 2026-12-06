@@ -32,7 +32,7 @@ import {
   normalizeIssue,
   ciWaitOf,
   orphanLaunch,
-  readyForHuman,
+  reviewFinished,
   paneKeyOf,
   parsePages,
   parseReport,
@@ -922,13 +922,11 @@ const saveLeftovers = () => {
   return { saved: true, ref, staged: `${ref}^`, restore: `git restore --source=${ref} --worktree -- .`, diff: `git diff HEAD ${ref}` }
 }
 
-const isReady = readyForHuman
-
 const markReviewed = (pullRequests, url) =>
   pullRequests[url] ? { ...pullRequests, [url]: { ...pullRequests[url], reviewed: true, waitingOn: undefined } } : pullRequests
 
 const recordOutcome = (pullRequests, stopped) => {
-  if (isReady(stopped)) return markReviewed(pullRequests, stopped.url)
+  if (reviewFinished(stopped)) return markReviewed(pullRequests, stopped.url)
   if (!pullRequests[stopped.url]) return pullRequests
   return { ...pullRequests, [stopped.url]: { ...pullRequests[stopped.url], waitingOn: ciWaitOf(stopped) } }
 }
@@ -943,7 +941,7 @@ const reviewDone = () => {
   if (reviewed) requireCleanTree(reviewed)
   const pullRequests = recordOutcome(state.pullRequests, stopped)
   writeState(context.stateFile, { ...state, stopped: null, pullRequests })
-  return { url: stopped.url, done: true, reviewed: isReady(stopped), status: stopped.status ?? null, autopilot: stopped.autopilot ?? null }
+  return { url: stopped.url, done: true, reviewed: reviewFinished(stopped), status: stopped.status ?? null, autopilot: stopped.autopilot ?? null }
 }
 
 const settle = url => {
