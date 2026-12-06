@@ -354,7 +354,7 @@ const next = async () => {
   if (unreviewed.length) {
     const [{ url, issue }] = unreviewed
     const waitingOn = state.pullRequests[url]?.waitingOn
-    if (waitingOn) throw new Failure(`${url} (closes #${issue}) passed its review and is ${waitingOn}: poll it, then settle it when green, or fix, push and review again when red`)
+    if (waitingOn) throw new Failure(`${url} (closes #${issue}) passed its review and is ${waitingOn}: poll it, then review it again when green so loop-review merges it, or fix, push and review again when red`)
     throw new Failure(`${url} (closes #${issue}) was opened by this run and is not reviewed yet: run review on it, or settle it if it was escalated`)
   }
   const closed = [...closing.flatMap(({ issues }) => issues), ...recordedIssues({ pullRequests: state.pullRequests, openUrls: open })]
@@ -928,7 +928,7 @@ const markReviewed = (pullRequests, url) =>
 const recordOutcome = (pullRequests, stopped) => {
   if (reviewFinished(stopped)) return markReviewed(pullRequests, stopped.url)
   if (!pullRequests[stopped.url]) return pullRequests
-  return { ...pullRequests, [stopped.url]: { ...pullRequests[stopped.url], waitingOn: ciWaitOf(stopped) } }
+  return { ...pullRequests, [stopped.url]: { ...pullRequests[stopped.url], reviewed: false, waitingOn: ciWaitOf(stopped) } }
 }
 
 const reviewDone = () => {

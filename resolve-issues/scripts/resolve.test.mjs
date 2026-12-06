@@ -1579,9 +1579,16 @@ test('a review that passed but waits on CI is remembered, so next says to poll C
   const done = resolve(['review-done'], {}).json
   assert.deepEqual([done.reviewed, done.autopilot], [false, 'waiting: CI pipeline'])
   assert.equal(state().pullRequests[MR].waitingOn, 'waiting: CI pipeline')
-  assert.match(resolve(['next'], GITLAB_WITH_OPEN([5], { 5: [2] })).stderr, /passed its review and is waiting: CI pipeline: poll it, then settle it when green/)
+  assert.match(resolve(['next'], GITLAB_WITH_OPEN([5], { 5: [2] })).stderr, /passed its review and is waiting: CI pipeline: poll it, then review it again when green so loop-review merges it/)
   resolve(['settle', MR], {})
   assert.deepEqual([state().pullRequests[MR].reviewed, state().pullRequests[MR].waitingOn], [true, undefined])
+})
+
+test('a later review that waits on a review bot clears an earlier finished review', t => {
+  const { resolve, setState, state } = setup(t)
+  setState({ pullRequests: { [MR]: { issue: 2, reviewed: true } }, stopped: { url: MR, forced: false, status: 'DONE', autopilot: 'waiting: coderabbitai[bot] rate limited' } })
+  assert.equal(resolve(['review-done'], {}).json.reviewed, false)
+  assert.deepEqual([state().pullRequests[MR].reviewed, state().pullRequests[MR].waitingOn], [false, undefined])
 })
 
 test('a later review clears an old CI wait, so a BLOCKED review is never treated as one', t => {

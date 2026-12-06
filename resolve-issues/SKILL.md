@@ -134,11 +134,11 @@ It marks the pull request reviewed only when the report is a clean DONE that is 
 
 | Verdict | Then |
 | --- | --- |
-| `done`, DONE, `merged`, or any stop on a pull request the forge shows merged | Merged: the issue closes with it. Nothing left to do. |
+| `done`, DONE, `merged`, or any stop on a pull request the forge shows merged | Merged: the issue closes with it. After a stop `review-done` did not mark reviewed (a forced stop), `settle <url>` it. Remove the `blocked` label from every issue that waits on this pull request (its comment names it), so `next` takes them up in this run. |
 | `done`, DONE, `merge-ready` | Ready. |
 | `done`, DONE, `waiting:` on a person only (an approval, a thread to ask the author about) | Ready for the user. Note what it waits on. |
 | `done`, DONE, `waiting:` that mentions a review bot (CodeRabbit, Bugbot, any bot), whatever else it mentions: this row wins over the CI row below, and such a pull request is never settled on green CI | A bot never reviewed the last commit: review again, so loop-review asks it again. When the report says the bot skipped every ask on that commit, it will skip the next run's too: escalate (step 5) instead. |
-| `done`, DONE, `waiting:` that mentions CI, checks or a pipeline at all (even "CI is green") | Wait for CI with short polls, a minute apart (`gh pr checks <n>`, or the merge request's `head_pipeline` status), never one long blocking command. Green: ready, so `settle <url>` it (`review-done` could not know CI would pass). Red: fix it, push, review again. |
+| `done`, DONE, `waiting:` that mentions CI, checks or a pipeline at all (even "CI is green") | Wait for CI with short polls, a minute apart (`gh pr checks <n>`, or the merge request's `head_pipeline` status), never one long blocking command. Green: review again, so loop-review reads the head once more and merges it; never `settle` it, which marks it reviewed and leaves it unmerged. Red: fix it, push, review again. |
 | `done`, DONE, `skipped:` | The autopilot skill is missing for the reviewer: stop the run and report it (check 4). |
 | `done`, BLOCKED, by a problem outside this pull request (CI broken on the default branch, a flaky test) | File it (step 6), then escalate this pull request naming the new issue (step 5). |
 | `done`, BLOCKED, on a decision about this change | Escalate (step 5). |
@@ -181,4 +181,4 @@ When `next` is `null`, or every remaining issue needs the user, report:
 | --- | --- | --- | --- |
 | #N title | link | ready, ready but waiting on: …, or draft: the decision needed | `review-<number>` (its reviewer's tab is open only if the reviewer finished), or none if `review` never ran on it |
 
-Then list the issues answered with a finding, the issues escalated without code (with the decision each needs), the issues labeled `blocked` with the pull request each waits for (remove the label from each whose pull request is merged, by loop-review in this run or by a person later), the issues created along the way, and the leftover refs `save-leftovers` made (`git for-each-ref refs/resolve-issues/leftovers`). A pull request's workspace stays until the user removes it in Orca once the pull request merges. Put the decisions waiting on the user first, most urgent first.
+Then list the issues answered with a finding, the issues escalated without code (with the decision each needs), the issues still labeled `blocked` with the pull request each waits for (their pull request is still open: remove the label once a person merges it), the issues created along the way, and the leftover refs `save-leftovers` made (`git for-each-ref refs/resolve-issues/leftovers`). A pull request's workspace stays until the user removes it in Orca once the pull request merges. Put the decisions waiting on the user first, most urgent first.
