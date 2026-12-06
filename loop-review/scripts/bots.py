@@ -60,7 +60,7 @@ REVIEW_BOTS = {
     'cursor[bot]': dict(app='cursor', check='Cursor Bugbot', reviewed_conclusions=('success', 'neutral'),
                         review_title=re.compile(r'^Bugbot Review$'), commands=('bugbot run', 'cursor review')),
 }
-SKIPPED_TITLE = re.compile(r'^\s*(review\s+)?(rate[ -]?limited|skipped|paused|cancell?ed)\b', re.IGNORECASE)
+SKIPPED_TITLE = re.compile(r'\b(rate[ -]?limit\w*|skipped|paused|cancell?ed|no changes)\b', re.IGNORECASE)
 CANCELLED_SUMMARY = re.compile(r'\bcancell?ed\b', re.IGNORECASE)
 RATE_LIMIT_REPLY = re.compile(r'rate[ -]?limit', re.IGNORECASE)
 RETRY_HOURS = re.compile(r'(\d+)\s*(?:hours?|hrs?)\b', re.IGNORECASE)
@@ -194,6 +194,9 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, moment):
     checks = own_checks(bot, check_runs)
     check = latest_check(checks)
     state, detail = check_state(bot, check)
+    earlier_review = next((run for run in checks if run.get('status') == 'completed' and reviewed_commit(bot, run)), None)
+    if state == 'skipped' and earlier_review:
+        state, detail = check_state(bot, earlier_review)
     result = dict(login=login, state=state, detail=detail)
     if state == 'reviewed' and bot.get('approve'):
         approval = approval_state(login, bot, reviews, comments, moment)
@@ -210,7 +213,8 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, moment):
     answered = asked_since_check and reply is not None and answers(reply, ask)
     if asked_since_check and not answered and (moment - parse_time(ask['created_at'])).total_seconds() <= ASK_EXPIRY_SECONDS:
         return {**result, 'state': 'asked'}
-    if len(spent_asks(asks, replies, asks_since(checks, own_checks(bot, previous_checks)))) >= MAX_ASKS_PER_HEAD:
+    since = asks_since(checks, own_checks(bot, previous_checks))
+    if since is not None and len(spent_asks(asks, replies, since)) >= MAX_ASKS_PER_HEAD:
         return result
     return {**result, 'retry': retry_seconds(reply, moment), 'ask': bot['commands'][0]}
 
@@ -219,7 +223,7 @@ def asks_since(head_checks, previous_checks):
     if head_checks:
         return min(check.get('started_at') or '' for check in head_checks)
     previous = latest_check(previous_checks)
-    return (previous or {}).get('started_at') or ''
+    return previous.get('started_at') if previous else None
 
 
 def bot_states(reviews, comments, check_runs, previous_checks, moment):

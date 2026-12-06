@@ -137,7 +137,7 @@ It marks the pull request reviewed only when the report is a clean DONE that is 
 | `done`, DONE, `merged`, or any stop on a pull request the forge shows merged | Merged: the issue closes with it. Nothing left to do. |
 | `done`, DONE, `merge-ready` | Ready. |
 | `done`, DONE, `waiting:` on a person only (an approval, a thread to ask the author about) | Ready for the user. Note what it waits on. |
-| `done`, DONE, `waiting:` that mentions a review bot (CodeRabbit, Bugbot, any bot) | A bot never reviewed the last commit: review again, so loop-review asks it again. When the report says the bot skipped every ask on that commit, it will skip the next run's too: escalate (step 5) instead. |
+| `done`, DONE, `waiting:` that mentions a review bot (CodeRabbit, Bugbot, any bot), whatever else it mentions: this row wins over the CI row below, and such a pull request is never settled on green CI | A bot never reviewed the last commit: review again, so loop-review asks it again. When the report says the bot skipped every ask on that commit, it will skip the next run's too: escalate (step 5) instead. |
 | `done`, DONE, `waiting:` that mentions CI, checks or a pipeline at all (even "CI is green") | Wait for CI with short polls, a minute apart (`gh pr checks <n>`, or the merge request's `head_pipeline` status), never one long blocking command. Green: ready, so `settle <url>` it (`review-done` could not know CI would pass). Red: fix it, push, review again. |
 | `done`, DONE, `skipped:` | The autopilot skill is missing for the reviewer: stop the run and report it (check 4). |
 | `done`, BLOCKED, by a problem outside this pull request (CI broken on the default branch, a flaky test) | File it (step 6), then escalate this pull request naming the new issue (step 5). |

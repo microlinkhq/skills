@@ -200,6 +200,9 @@ test('a review is the conclusion and title of one, never a skip, a limit, a canc
     [coderabbit({ conclusion: 'success', summary: '| Run analysis checks | Skipped |' }), 'coderabbitai[bot]', 'reviewed'],
     [coderabbit({ conclusion: 'success', title: '' }), 'coderabbitai[bot]', 'reviewed'],
     [coderabbit({ conclusion: 'success', title: 'Review skipped' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'success', title: 'Reviews paused' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'success', title: 'Incremental review skipped' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'success', title: 'No changes to review' }), 'coderabbitai[bot]', 'skipped'],
     [coderabbit({ conclusion: 'neutral', title: 'Review rate limited' }), 'coderabbitai[bot]', 'skipped'],
     [coderabbit({ conclusion: 'neutral', title: 'Rate limit exceeded' }), 'coderabbitai[bot]', 'skipped'],
     [coderabbit({ conclusion: 'neutral', title: 'Reviews paused' }), 'coderabbitai[bot]', 'skipped'],
@@ -450,6 +453,21 @@ test('a bot with no check on the head is asked twice since its check on the prev
   assert.doesNotMatch(capped.out, /^(ASK|RETRY)=/m)
   const olderAsks = bots({ reviews: [], comments: [person('bugbot run', '2026-12-06T14:10:00Z'), person('bugbot run', '2026-12-06T14:30:00Z')], checks: [[]], previous, now: '2026-12-06T15:50:00Z' })
   assert.match(olderAsks.out, /^ASK=cursor\[bot\] bugbot run$/m)
+})
+
+test('a head reviewed once stays reviewed when a later run on it skips', () => {
+  const runs = [coderabbit({ started: '2026-12-06T11:00:00Z' }), coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started: '2026-12-06T11:30:00Z' })]
+  const { out } = bots({ reviews: [], checks: [runs] })
+  assert.match(out, /^BOT=coderabbitai\[bot\] STATE=reviewed CHECK=CodeRabbit: Finished$/m)
+  assert.doesNotMatch(out, /^ASK=/m)
+  const asked = bots({ reviews: [], checks: [[...runs, coderabbit({ status: 'in_progress', conclusion: null, started: '2026-12-06T12:00:00Z' })]] })
+  assert.equal(stateOf(asked.out, 'coderabbitai[bot]'), 'running')
+})
+
+test('with no check of the bot to date them by, old asks are not counted against this head', () => {
+  const comments = [botComment('coderabbitai[bot]', 'summary', '2026-12-06T09:00:00Z'), person('@coderabbitai review', '2026-12-06T10:00:00Z'), person('@coderabbitai review', '2026-12-06T11:00:00Z')]
+  const { out } = bots({ reviews: [], comments, checks: [[]], now: '2026-12-06T15:00:00Z' })
+  assert.match(out, /^BOT=coderabbitai\[bot\] STATE=missing\nASK=coderabbitai\[bot\] @coderabbitai review$/m)
 })
 
 test('a closed pull request, a GitLab merge request and bad input', () => {

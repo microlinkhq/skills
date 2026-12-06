@@ -227,7 +227,7 @@ Runs only when Autopilot ends merge-ready, and merges once.
 
    Never pass `--admin`, `--auto`, `--delete-branch` or `--remove-source-branch`: the working tree and its branch stay, as in Exit.
 3. Read the state again: `gh pr view <number> --repo <owner/name> --json state,mergeCommit` on GitHub, `glab mr view <number> -R <group/name> -F json` on GitLab (`state`, and `squash_commit_sha`, or `merge_commit_sha` when that is null). `MERGED` (`merged`) is the end: record the merge commit. A merge queue that accepted the pull request is waited on like CI, inside the head's 60 minutes; a queue that drops it sends the run back to Autopilot.
-4. A refused merge is not retried with more rights. A head that moved goes back to Autopilot. Any other refusal (a ruleset, a required approval, a missing permission) is waiting: paste it.
+4. A refused merge is not retried with more rights. A head that moved goes back to Autopilot. A branch the repository requires to be up to date with its base: merge the base branch in, push, and go back to Autopilot. Any other refusal (a ruleset, a required approval, a missing permission) is waiting: paste it.
 
 ## Report
 
