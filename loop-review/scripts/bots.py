@@ -4,7 +4,7 @@
     bots.py <PR> [--wait <seconds>]
 
 The review bots are the ones in REVIEW_BOTS that commented on the pull request,
-reviewed it, or posted their check on its head. Each one's check run on the head
+reviewed it, or posted their check on its head or on the head's parent. Each one's check run on the head
 decides, not its reviews: a bot's reply in a thread is a review on the head too,
 written without reviewing it. Any other bot that reviewed is listed as untracked.
 
@@ -37,7 +37,7 @@ command that approves (CodeRabbit resolves its threads and approves):
 
 STATUS=reviewed (exit 0) when no known bot is running, asked, approving, skipped
 or missing, and none has an APPROVE to post.
-STATUS=pending (exit 3) otherwise. --wait polls while a bot is running or asked,
+STATUS=pending (exit 3) otherwise. --wait polls while a bot is running, asked or approving,
 and while a bot is missing for the first MISSING_GRACE_SECONDS (a check appears
 seconds after a push), for at most that many seconds.
 STATUS=closed (exit 0) when the pull request is no longer open.
@@ -194,7 +194,7 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, moment):
     checks = own_checks(bot, check_runs)
     check = latest_check(checks)
     state, detail = check_state(bot, check)
-    earlier_review = next((run for run in checks if run.get('status') == 'completed' and reviewed_commit(bot, run)), None)
+    earlier_review = next((candidate for candidate in checks if candidate.get('status') == 'completed' and reviewed_commit(bot, candidate)), None)
     if state == 'skipped' and earlier_review:
         state, detail = check_state(bot, earlier_review)
     result = dict(login=login, state=state, detail=detail)
@@ -236,10 +236,12 @@ def all_pages(path):
 
 
 def read_pull_request(pr):
-    data = json.loads(run(['gh', 'pr', 'view', pr_url(pr), '--json', 'state,headRefOid,commits']))
-    commits = [commit['oid'] for commit in data.get('commits') or []]
-    previous = commits[-2] if len(commits) >= 2 else None
-    return data['state'], data['headRefOid'], previous
+    data = json.loads(run(['gh', 'pr', 'view', pr_url(pr), '--json', 'state,headRefOid']))
+    return data['state'], data['headRefOid']
+
+
+def parent_of(pr, head):
+    return run(['gh', 'api', f"repos/{pr['slug']}/commits/{head}", '--jq', '.parents[0].sha // empty']).strip()
 
 
 def read_states(pr, head, previous):
@@ -303,11 +305,11 @@ def main(argv):
         if pr['kind'] != 'github':
             print('STATUS=unsupported')
             return 0
-        state, head, previous = read_pull_request(pr)
+        state, head = read_pull_request(pr)
         if state != 'OPEN':
             print(f'STATE={state}\nSTATUS=closed')
             return 0
-        text, code = report(head, poll(pr, head, previous, wait_seconds))
+        text, code = report(head, poll(pr, head, parent_of(pr, head), wait_seconds))
         print(text)
         return code
     except Blocked as blocked:

@@ -16,6 +16,7 @@ echo "$*" >> "$FAKE/calls"
 [ -n "\${FAKE_FAIL:-}" ] && { echo "HTTP 502" >&2; exit 1; }
 case "$*" in
   "pr view "*) cat "$FAKE/pr.json" ;;
+  "api repos/"*"/commits/"*" --jq "*) cat "$FAKE/parent" ;;
   "api "*"/pulls/39/reviews"*) cat "$FAKE/reviews.json" ;;
   "api "*"/issues/39/comments"*) cat "$FAKE/comments.json" ;;
   "api "*"/commits/prev000/check-runs"*) cat "$FAKE/previous.json" ;;
@@ -48,7 +49,7 @@ const botComment = (login, body, created) => ({ user: { login, type: 'Bot' }, cr
 const botReview = (login, state, submitted) => ({ user: { login, type: 'Bot' }, state, commit_id: 'b46d471', submitted_at: submitted })
 const checkPages = checks => (checks.pages ?? [checks]).map(runs => ({ check_runs: runs }))
 
-const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], commits = ['prev000', head], reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], args = [PR], now = RUN_ENDED, env = {} } = {}) => {
+const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev000', reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], args = [PR], now = RUN_ENDED, env = {} } = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'loop-review-bots-'))
   const bin = join(root, 'bin')
   const fake = join(root, 'fake')
@@ -56,7 +57,8 @@ const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], commits = ['pre
   mkdirSync(fake)
   writeFileSync(join(bin, 'gh'), FAKE_GH)
   chmodSync(join(bin, 'gh'), 0o755)
-  writeFileSync(join(fake, 'pr.json'), JSON.stringify({ state, headRefOid: head, commits: commits.map(oid => ({ oid })) }))
+  writeFileSync(join(fake, 'pr.json'), JSON.stringify({ state, headRefOid: head }))
+  writeFileSync(join(fake, 'parent'), parent ? `${parent}\n` : '')
   writeFileSync(join(fake, 'previous.json'), JSON.stringify(checkPages(previous)))
   writeFileSync(join(fake, 'reviews.json'), JSON.stringify([reviews]))
   writeFileSync(join(fake, 'comments.json'), JSON.stringify([comments]))
@@ -373,15 +375,16 @@ test('people are not review bots', () => {
 test('it reads the pull request it is given, its head commit, and every page', () => {
   const { calls } = bots({ args: ['microlinkhq/skills#39'] })
   assert.deepEqual(calls, [
-    'pr view https://github.com/microlinkhq/skills/pull/39 --json state,headRefOid,commits',
+    'pr view https://github.com/microlinkhq/skills/pull/39 --json state,headRefOid',
+    'api repos/microlinkhq/skills/commits/b46d471 --jq .parents[0].sha // empty',
     'api --paginate --slurp repos/microlinkhq/skills/pulls/39/reviews?per_page=100',
     'api --paginate --slurp repos/microlinkhq/skills/issues/39/comments?per_page=100',
     'api --paginate --slurp repos/microlinkhq/skills/commits/b46d471/check-runs?per_page=100&filter=all',
     'api --paginate --slurp repos/microlinkhq/skills/commits/prev000/check-runs?per_page=100'
   ])
-  const first = bots({ commits: ['b46d471'], reviews: [] })
+  const first = bots({ parent: null, reviews: [] })
   assert.equal(first.code, 0, first.out)
-  assert.equal(first.calls.length, 4)
+  assert.equal(first.calls.length, 5)
   assert.ok(first.calls.every(call => !call.includes('prev000') && !call.includes('/None/')), first.calls.join('\n'))
   const { out } = bots({ reviews: [], comments: [], checks: [{ pages: [[bugbot()], [coderabbit({ conclusion: 'neutral', title: 'Review rate limited' })]] }] })
   assert.equal(stateOf(out, 'coderabbitai[bot]'), 'skipped')
