@@ -20,6 +20,7 @@ const GIT_ENV = {
 }
 
 const FAKE_GH = `#!/usr/bin/env bash
+[ "$1" = api ] && [[ "$2" =~ ^projects/[0-9]+$ ]] && { cat "$FAKE_PROJECT"; exit; }
 case "$1 $2" in
   "pr view"|"api "*) cat "$FAKE_META" ;;
   "repo clone") git clone -q "$FAKE_CLONE_SRC" "$4" ;;
@@ -38,7 +39,7 @@ grep -q foreign node_modules/.modules.yaml 2>/dev/null && [[ " $* " != *" --conf
 mkdir -p node_modules && echo pnpm > node_modules/.modules.yaml
 `
 
-const repositoryWithFeatureBranch = ({ kind = 'github', slug = 'acme/app', state, fork = false } = {}) => {
+const repositoryWithFeatureBranch = ({ kind = 'github', slug = 'acme/app', state, fork = false, forkOwner = 'someone', maintainerEdits = true } = {}) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'loop-review-')))
   const bin = join(root, 'bin')
   mkdirSync(bin)
@@ -57,13 +58,25 @@ const repositoryWithFeatureBranch = ({ kind = 'github', slug = 'acme/app', state
     HOME: join(root, 'home'),
     NVM_DIR: join(root, 'home', '.nvm'),
     FAKE_META: join(root, 'meta.json'),
+    FAKE_PROJECT: join(root, 'project.json'),
     FAKE_CLONE_SRC: remote,
     FAKE_PNPM_LOG: join(root, 'pnpm.log')
   }
+  const name = slug.split('/').pop()
   const meta = kind === 'github'
-    ? { state: state ?? 'OPEN', title: 'Add feat', headRefName: 'feat', baseRefName: 'main', isCrossRepository: fork }
-    : { state: state ?? 'opened', title: 'Add feat', source_branch: 'feat', target_branch: 'main', source_project_id: 1, target_project_id: fork ? 2 : 1 }
+    ? {
+        state: state ?? 'OPEN',
+        title: 'Add feat',
+        headRefName: 'feat',
+        baseRefName: 'main',
+        isCrossRepository: fork,
+        headRepository: { name },
+        headRepositoryOwner: { login: fork ? forkOwner : slug.split('/')[0] },
+        maintainerCanModify: fork && maintainerEdits
+      }
+    : { state: state ?? 'opened', title: 'Add feat', source_branch: 'feat', target_branch: 'main', source_project_id: fork ? 2 : 1, target_project_id: 1, allow_collaboration: fork && maintainerEdits }
   writeFileSync(env.FAKE_META, JSON.stringify(meta))
+  writeFileSync(env.FAKE_PROJECT, JSON.stringify({ path_with_namespace: `${forkOwner}/${name}` }))
   const git = (cwd, script) => execFileSync('bash', ['-ec', script], { cwd, env, encoding: 'utf8' }).trim()
   git(root, `git init -q --bare -b main "${remote}"
     git clone -q "${remote}" seed && cd seed
@@ -72,6 +85,12 @@ const repositoryWithFeatureBranch = ({ kind = 'github', slug = 'acme/app', state
     git add . && git commit -qm seed && git push -q origin main
     git switch -qc feat && echo feat > feat.txt && git add feat.txt && git commit -qm feat && git push -q origin feat
     git switch -q main`)
+  const forkRemote = join(root, 'remotes', host, forkOwner, `${name}.git`)
+  if (fork) {
+    git(root, `git clone -q --bare "${remote}" "${forkRemote}"
+      git clone -q "${forkRemote}" forked && cd forked && git switch -q feat
+      echo fork > fork.txt && git add fork.txt && git commit -qm fork && git push -q origin feat`)
+  }
   const work = join(root, 'work')
   git(root, `git clone -q "${remote}" work`)
   const url = kind === 'github' ? `https://github.com/${slug}/pull/7` : `https://gitlab.com/${slug}/-/merge_requests/7`
@@ -90,7 +109,7 @@ const repositoryWithFeatureBranch = ({ kind = 'github', slug = 'acme/app', state
   const pnpmArgs = () => lines(`${env.FAKE_PNPM_LOG}.args`)
   const pushRemote = script => git(join(root, 'seed'), `git switch -q feat && ${script} && git push -q origin feat`)
   const review = join(root, 'cache', host, slug, '7')
-  return { root, work, env, git, setup, pnpmRuns, pnpmArgs, pushRemote, review }
+  return { root, work, env, git, setup, pnpmRuns, pnpmArgs, pushRemote, review, remote, forkRemote }
 }
 
 const installed = (f, tree) => f.git(tree, 'mkdir -p node_modules && sleep 1 && echo pnpm > node_modules/.modules.yaml')
@@ -227,16 +246,55 @@ test('a GitLab merge request in a nested group is read through glab', t => {
   assert.equal(out.PR, 'https://gitlab.com/microlink/tools/app/-/merge_requests/7')
 })
 
-test('a closed or forked pull request, or something that is not one, stops before touching any tree', t => {
+test('a closed pull request, one from a fork without maintainer edits, or something that is not one, stops before touching any tree', t => {
   const closed = repositoryWithFeatureBranch({ state: 'MERGED' }).setup()
   assert.match(closed.REASON, /is MERGED, not open/)
-  const fork = repositoryWithFeatureBranch({ fork: true }).setup()
-  assert.match(fork.REASON, /fork/)
+  for (const kind of ['github', 'gitlab']) {
+    const locked = repositoryWithFeatureBranch({ kind, fork: true, maintainerEdits: false })
+    const out = locked.setup()
+    assert.equal(out.STATUS, 'blocked')
+    assert.match(out.REASON, /comes from the fork someone\/app, which does not let maintainers push to feat: ask its author to allow edits by maintainers/)
+    assert.ok(!existsSync(locked.review))
+    assert.equal(locked.git(locked.work, 'git remote'), 'origin', 'no fork remote added')
+  }
   const f = repositoryWithFeatureBranch()
   const bad = spawnSync('python3', [SETUP, 'https://github.com/acme/app'], { cwd: f.work, env: f.env, encoding: 'utf8' })
   assert.equal(bad.status, 2)
   assert.match(bad.stdout, /is not a pull request URL/)
   assert.ok(!existsSync(f.review))
+})
+
+for (const kind of ['github', 'gitlab']) test(`a ${kind} pull request from a fork is reviewed on the fork's branch and pushed back to the fork`, t => {
+  const f = repositoryWithFeatureBranch({ kind, fork: true })
+  f.git(f.work, 'git switch -q feat')
+  const out = f.setup()
+  assert.equal(out.STATUS, 'ready', out.stdout)
+  assert.equal(out.TREE, f.review, 'a local branch that only shares the name is not the feature tree')
+  assert.equal(out.TREE_KIND, 'review')
+  assert.equal(out.BRANCH, 'loop-review/7')
+  assert.equal(out.BASE, 'origin/main')
+  assert.equal(out.PUSH, 'git push someone HEAD:refs/heads/feat')
+  assert.equal(out.PULL, 'git pull --rebase someone feat')
+  assert.ok(existsSync(join(f.review, 'fork.txt')), "the fork's commit is in the review tree")
+  assert.equal(f.git(f.work, 'git remote get-url someone'), f.forkRemote)
+  f.git(f.review, `echo fix > fix.txt && git add fix.txt && git commit -qm fix && ${out.PUSH} -q`)
+  assert.equal(f.git(f.root, `git --git-dir="${f.forkRemote}" log -1 --format=%s feat`), 'fix')
+  assert.equal(f.git(f.root, `git --git-dir="${f.remote}" log -1 --format=%s feat`), 'feat', 'the base repository is untouched')
+  const again = f.setup()
+  assert.equal(again.TREE, f.review)
+  assert.equal(again.UNPUSHED, '0')
+  assert.equal(f.git(f.work, 'git remote').split('\n').sort().join(' '), 'origin someone', 'the fork remote is added once')
+})
+
+test('a fork remote that already exists under another name is used, and a clashing name stops', t => {
+  const named = repositoryWithFeatureBranch({ fork: true })
+  named.git(named.work, `git remote add contributor "${named.forkRemote}"`)
+  assert.equal(named.setup().PUSH, 'git push contributor HEAD:refs/heads/feat')
+  const clash = repositoryWithFeatureBranch({ fork: true })
+  clash.git(clash.work, `git remote add someone "${clash.remote}"`)
+  const out = clash.setup()
+  assert.equal(out.STATUS, 'blocked')
+  assert.match(out.REASON, /has a remote named someone that is not github.com\/someone\/app: rename it/)
 })
 
 test('run.sh prints one line on success and the tail on failure, keeping the exit code', t => {
