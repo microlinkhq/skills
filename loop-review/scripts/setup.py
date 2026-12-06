@@ -98,6 +98,8 @@ def read_meta(pr):
         fields = 'state,title,headRefName,baseRefName,isCrossRepository,headRepository,headRepositoryOwner,maintainerCanModify'
         data = json.loads(run(['gh', 'pr', 'view', pr_url(pr), '--json', fields]))
         fork = data['isCrossRepository']
+        if fork and not data['headRepository']:
+            raise Blocked(f"{pr_url(pr)} comes from a fork that was deleted: there is no branch to review or push to")
         head_slug = f"{data['headRepositoryOwner']['login']}/{data['headRepository']['name']}" if fork else pr['slug']
         return dict(open=data['state'] == 'OPEN', state=data['state'], title=data['title'],
                     head=data['headRefName'], base=data['baseRefName'], fork=fork, head_slug=head_slug,
@@ -133,7 +135,7 @@ def fork_remote(repo, pr, base_remote, head_slug):
         raise Blocked(f"{repo} has a remote named {name} that is not {pr['host']}/{head_slug}: rename it, then run again")
     base_url = git(repo, 'remote', 'get-url', base_remote)
     index = base_url.lower().rfind(pr['slug'].lower())
-    url = base_url[:index] + head_slug + base_url[index + len(pr['slug']):] if index >= 0 else f"https://{pr['host']}/{head_slug}.git"
+    url = base_url[:index] + head_slug + base_url[index + len(pr['slug']):]
     git(repo, 'remote', 'add', name, url)
     return name
 
@@ -185,11 +187,10 @@ def place_tree(pr, meta):
     if not base_remote:
         raise Blocked(f"{repo} has no remote for {pr['host']}/{pr['slug']}")
     remote = fork_remote(repo, pr, base_remote, meta['head_slug']) if meta['fork'] else base_remote
-    if remote == base_remote:
-        git(repo, 'fetch', '--quiet', remote, meta['base'], meta['head'])
-    else:
-        git(repo, 'fetch', '--quiet', base_remote, meta['base'])
-        git(repo, 'fetch', '--quiet', remote, f"+refs/heads/{meta['head']}:refs/remotes/{remote}/{meta['head']}")
+    refspecs = {base_remote: [meta['base']]}
+    refspecs.setdefault(remote, []).append(f"+refs/heads/{meta['head']}:refs/remotes/{remote}/{meta['head']}")
+    for name, specs in refspecs.items():
+        git(repo, 'fetch', '--quiet', name, *specs)
     base, upstream = f"{base_remote}/{meta['base']}", f"{remote}/{meta['head']}"
     branch = f"loop-review/{pr['number']}"
 
@@ -468,6 +469,7 @@ def main(argv):
         f'TREE_KIND={kind}',
         f"BRANCH={git(tree, 'branch', '--show-current')}",
         f'BASE={base}',
+        f"HEAD_REPO={meta['head_slug']}",
         f"PUSH=git push {remote} HEAD:refs/heads/{meta['head']}",
         f"PULL=git pull --rebase {remote} {meta['head']}",
         f'UNPUSHED={ahead}',
