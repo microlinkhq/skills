@@ -120,25 +120,36 @@ def read_meta(pr):
 def remote_for(repo, pr, slug=None):
     """The remote of `repo` that fetches from the pull request's repository, or from `slug` on the same host."""
     return next((name for name in git(repo, 'remote').split()
-                 if points_at(git(repo, 'remote', 'get-url', name), f"{pr['host']}/{slug or pr['slug']}")), None)
+                 if points_at(git(repo, 'remote', 'get-url', name), pr['host'], slug or pr['slug'])), None)
 
 
-def points_at(url, path):
-    """`url` ends in `path`: host/owner/name, or owner/name to accept any spelling of the host, such as an SSH alias."""
+def host_and_path(url):
     url = re.sub(r'\.git$', '', url.rstrip('/')).lower()
     url = re.sub(r'^[a-z+]+://([^@/]+@)?', '', url)
-    url = re.sub(r'^[^/@]+@([^:/]+):', r'\1/', url)
-    return url == path.lower() or url.endswith('/' + path.lower())
+    return re.sub(r'^[^/@]+@([^:/]+):', r'\1/', url)
+
+
+def points_at(url, host, slug):
+    url, wanted = host_and_path(url), f'{host}/{slug}'.lower()
+    return url == wanted or url.endswith('/' + wanted)
+
+
+def pushes_to(url, host, slug):
+    """`url` reaches `slug`, through `host` or another spelling of it such as an SSH alias, whose path is exactly `slug`."""
+    return points_at(url, host, slug) or host_and_path(url).partition('/')[2] == slug.lower()
 
 
 def head_remote(repo, pr, base_remote, head_slug):
-    """The remote for the repository the head branch lives in; a fork's is added the way `gh pr checkout` names it: its owner."""
-    found = remote_for(repo, pr, head_slug)
-    if found:
-        push_url = git(repo, 'remote', 'get-url', '--push', found)
-        if not points_at(push_url, head_slug):
-            raise Blocked(f"{repo} has a remote {found} that fetches from {pr['host']}/{head_slug} but pushes to {push_url}: point its push URL there, then run again")
-        return found
+    """The remote for the repository the head branch lives in, whose every push URL reaches it."""
+    remote = remote_for(repo, pr, head_slug) or add_fork_remote(repo, pr, base_remote, head_slug)
+    for push_url in git(repo, 'remote', 'get-url', '--push', '--all', remote).splitlines():
+        if not pushes_to(push_url, pr['host'], head_slug):
+            raise Blocked(f"{repo} has a remote {remote} for {pr['host']}/{head_slug} that pushes to {push_url}: point its push URL there, then run again")
+    return remote
+
+
+def add_fork_remote(repo, pr, base_remote, head_slug):
+    """A remote for the fork, named after its owner the way `gh pr checkout` names it."""
     name = head_slug.split('/')[0]
     if name in git(repo, 'remote').split():
         raise Blocked(f"{repo} has a remote named {name} that is not {pr['host']}/{head_slug}: rename it, then run again")
@@ -196,7 +207,7 @@ def place_tree(pr, meta):
     if not base_remote:
         raise Blocked(f"{repo} has no remote for {pr['host']}/{pr['slug']}")
     remote = head_remote(repo, pr, base_remote, meta['head_slug'])
-    refspecs = {base_remote: [meta['base']]}
+    refspecs = {base_remote: [f"+refs/heads/{meta['base']}:refs/remotes/{base_remote}/{meta['base']}"]}
     refspecs.setdefault(remote, []).append(f"+refs/heads/{meta['head']}:refs/remotes/{remote}/{meta['head']}")
     for name, specs in refspecs.items():
         git(repo, 'fetch', '--quiet', name, *specs)
