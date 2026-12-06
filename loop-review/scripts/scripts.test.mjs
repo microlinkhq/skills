@@ -308,8 +308,9 @@ for (const kind of ['github', 'gitlab']) test(`a ${kind} pull request from a for
 
 test('a fork remote that already exists under another name, fetching other branches only, is used; a clashing name, or one that pushes elsewhere, stops', t => {
   const named = repositoryWithFeatureBranch({ fork: true })
-  named.git(named.work, `git remote add -t main contributor "${named.forkRemote}"`)
+  named.git(named.work, `git remote add -t main contributor "${named.forkRemote}" && git remote set-url --push origin DISABLE`)
   const reused = named.setup()
+  assert.equal(reused.STATUS, 'ready', 'the base remote is only fetched, so its push URL does not matter')
   assert.equal(reused.PUSH, 'git push contributor HEAD:refs/heads/feat')
   assert.ok(existsSync(join(named.review, 'fork.txt')), "the fork's head is fetched even though the remote does not track it")
   const clash = repositoryWithFeatureBranch({ fork: true })
