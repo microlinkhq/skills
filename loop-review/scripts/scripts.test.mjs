@@ -630,6 +630,15 @@ test('gitlab_pipeline.py follows a merged results pipeline in the project that r
   assert.equal(result.stdout, 'pipeline 42 in project 99: success\n')
 })
 
+test('gitlab_pipeline.py keeps waiting on a pipeline of a commit whose only parent is the head', () => {
+  const result = gitlabApi({
+    [MR]: { sha: 'head', head_pipeline: pipeline('child', 'success') },
+    'projects/1/repository/commits/child': { parent_ids: ['head'] }
+  })(1000)
+  assert.equal(result.signal, 'SIGTERM', 'a commit the head was rewound from is not a merged results commit')
+  assert.equal(result.stdout, '')
+})
+
 test('gitlab_pipeline.py keeps waiting on a merged results pipeline of an older head', () => {
   const result = gitlabApi({
     [MR]: { sha: 'head', head_pipeline: pipeline('merge', 'success') },

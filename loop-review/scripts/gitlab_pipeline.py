@@ -29,7 +29,8 @@ def head_pipeline(project, number):
     if not pipeline or pipeline['sha'] == merge_request['sha']:
         return pipeline
     commit = api(f"projects/{pipeline['project_id']}/repository/commits/{pipeline['sha']}")
-    return pipeline if commit['parent_ids'][-1:] == [merge_request['sha']] else None
+    parents = commit['parent_ids']
+    return pipeline if len(parents) > 1 and parents[-1] == merge_request['sha'] else None
 
 
 def main(project, number):
