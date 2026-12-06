@@ -418,7 +418,7 @@ Any URL product takes these alongside its own keys. `search` does not, except `t
 
 Without the SDK, each product is a `GET` to `api.microlink.io` or `pro.microlink.io`. Names accept `camelCase` and `snake_case`. Nested keys use dots (`screenshot.fullPage`). Encode every value.
 
-The body is JSend. Read the product from `data`. `status` is `success`, `fail`, `error`, or `pending`. `pending` is HTTP `202` while `detach=true` (or `detach.webhook`) is queued or running; `Retry-After` says when to send the same request again. A fetched page also includes `statusCode`, `headers`, and `redirects` on `data`. `embed` replaces the JSON with that field's body. A `fail` body has `code`, `message`, `more`, and field errors on `data`. The id is `x-request-id`.
+The body is JSend. Read the product from `data`. `status` is `success`, `fail`, `error`, or `pending`. `pending` is HTTP `202` while a `detach` request is queued or running. With `detach=true`, `Retry-After` says when to send the same request again. With `detach.webhook`, do not send it again: the outcome is posted to the webhook. A fetched page also includes `statusCode`, `headers`, and `redirects` on `data`. `embed` replaces the JSON with that field's body. A `fail` body has `code`, `message`, `more`, and field errors on `data`. The id is `x-request-id`.
 
 | Product | Query |
 | --- | --- |
@@ -546,7 +546,7 @@ npx microlink.io extract https://microlink.io --data '{"image":{"selector":"meta
 npx microlink.io function https://example.com --file ./fn.js --selector h1
 ```
 
-Shared flags: `--api-key`, `--endpoint`, `--header` / `-H`, `--http.header.<name>`, `--trace`, `--trace-full`, `--detach`. `--detach` is a boolean (`--detach=false` turns it off) and is ignored for `search`. `--detach.webhook=<url>` queues the request once and prints `{ "status": "pending" }`; the result goes to the webhook. `--trace` is not supported for `search` / `function`.
+Shared flags: `--api-key`, `--endpoint`, `--header` / `-H`, `--http.header.<name>`, `--trace`, `--trace-full`, `--detach`. `--detach` is a boolean (`--detach=false` turns it off) and is ignored for `search`. `--detach.webhook=<url>` queues the request once and prints `{ "status": "pending" }`; the result goes to the webhook. A cached result prints as usual, and no webhook follows. `--trace` is not supported for `search` / `function`.
 
 On `429`, the CLI hints to run `microlink buy` or `microlink login`.
 

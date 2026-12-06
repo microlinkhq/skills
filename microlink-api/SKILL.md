@@ -115,7 +115,7 @@ PDF keys (`pdf.<key>`): `format`, `margin`, `scale`, `landscape`, `pageRanges`, 
 
 - `force`: bypass cache
 - `retry`: exponential backoff retries (default `2`)
-- `detach`: queue the request. While it is pending the API answers `202` with `status: "pending"` and `Retry-After` (seconds or an HTTP date). Sending the same request again collects the result: the same parameters, `detach` included, the same `timeout`, and the same API key (or, on the free endpoint, the same IP address). A different one queues a new request. The request gets 5 minutes. HTTP `503` with `EDETACHQUEUE` means the queue is full. `detach.webhook=<https url>` (needs an API key) has the API `POST` the outcome there instead, signed the Standard Webhooks way with the API key, so the request is not repeated. A request that answers `200` at once calls no webhook.
+- `detach`: queue the request. While it is pending the API answers `202` with `status: "pending"` and `Retry-After` (seconds or an HTTP date). Sending the same request again collects the result: the same parameters, `detach` included, the same `timeout`, and the same API key (or, on the free endpoint, the same IP address). A different one queues a new request. The request gets 5 minutes. HTTP `503` with `EDETACHQUEUE` means the queue is full and nothing was queued: send the request again. `detach.webhook=<https url>` (needs an API key) has the API `POST` the outcome there instead, signed the Standard Webhooks way with the API key: once it is answered `202`, do not send it again. A request that answers `200` at once calls no webhook.
 - `ttl`, `staleTtl`, `cacheKey`: Pro cache control
 
 ### Pro-only
