@@ -105,7 +105,7 @@ def read_meta(pr):
         head_slug = f"{data['headRepositoryOwner']['login']}/{data['headRepository']['name']}" if fork else pr['slug']
         return dict(open=True, state=data['state'], title=data['title'],
                     head=data['headRefName'], base=data['baseRefName'], fork=fork, head_slug=head_slug,
-                    can_push=not fork or bool(data.get('maintainerCanModify')))
+                    can_push=not fork or data['maintainerCanModify'])
     project = urllib.parse.quote(pr['slug'], safe='')
     data = json.loads(run(['glab', 'api', f"projects/{project}/merge_requests/{pr['number']}"]))
     if data['state'] != 'opened':
