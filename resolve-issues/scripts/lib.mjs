@@ -360,7 +360,7 @@ export const reviewerState = ({ agents, review, terminalAlive, now }) => {
 }
 
 const WAITS_ON_CI = /\b(ci|pipelines?|checks?)\b/i
-const WAITS_ON_A_REVIEW_BOT = /\b(bots?|code\s*rabbit\w*|bugbot|cursor|rate[ -]?limit\w*|automated review)\b|\[bot\]/i
+const WAITS_ON_A_REVIEW_BOT = /\b(bots?|code\s*rabbit\w*|bugbot|rate[ -]?limit\w*|automated review)\b|\[bot\]/i
 
 const waitingReason = autopilot => autopilot?.match(/^waiting\b:?\s*(.*)$/is)?.[1] ?? null
 

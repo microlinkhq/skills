@@ -15,8 +15,7 @@ const FAKE_GH = `#!/usr/bin/env bash
 echo "$*" >> "$FAKE/calls"
 [ -n "\${FAKE_FAIL:-}" ] && { echo "HTTP 502" >&2; exit 1; }
 case "$*" in
-  "pr view "*) cat "$FAKE/pr.json" ;;
-  "api repos/"*"/commits/"*" --jq "*) cat "$FAKE/parent" ;;
+  "api graphql "*) cat "$FAKE/pr.json" ;;
   "api "*"/pulls/39/reviews"*) cat "$FAKE/reviews.json" ;;
   "api "*"/issues/39/comments"*) cat "$FAKE/comments.json" ;;
   "api "*"/commits/prev000/check-runs"*) cat "$FAKE/previous.json" ;;
@@ -49,7 +48,7 @@ const botComment = (login, body, created) => ({ user: { login, type: 'Bot' }, cr
 const botReview = (login, state, submitted) => ({ user: { login, type: 'Bot' }, state, commit_id: 'b46d471', submitted_at: submitted })
 const checkPages = checks => (checks.pages ?? [checks]).map(runs => ({ check_runs: runs }))
 
-const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev000', reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], args = [PR], now = RUN_ENDED, env = {} } = {}) => {
+const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev000', headDate = '2026-12-06T15:33:57Z', reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], args = [PR], now = RUN_ENDED, env = {} } = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'loop-review-bots-'))
   const bin = join(root, 'bin')
   const fake = join(root, 'fake')
@@ -57,8 +56,8 @@ const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev0
   mkdirSync(fake)
   writeFileSync(join(bin, 'gh'), FAKE_GH)
   chmodSync(join(bin, 'gh'), 0o755)
-  writeFileSync(join(fake, 'pr.json'), JSON.stringify({ state, headRefOid: head }))
-  writeFileSync(join(fake, 'parent'), parent ? `${parent}\n` : '')
+  const commits = [...(parent ? [{ commit: { oid: parent, committedDate: '2026-12-06T14:00:00Z' } }] : []), { commit: { oid: head, committedDate: headDate } }]
+  writeFileSync(join(fake, 'pr.json'), JSON.stringify({ data: { repository: { pullRequest: { state, headRefOid: head, commits: { nodes: commits } } } } }))
   writeFileSync(join(fake, 'previous.json'), JSON.stringify(checkPages(previous)))
   writeFileSync(join(fake, 'reviews.json'), JSON.stringify([reviews]))
   writeFileSync(join(fake, 'comments.json'), JSON.stringify([comments]))
@@ -374,9 +373,8 @@ test('people are not review bots', () => {
 
 test('it reads the pull request it is given, its head commit, and every page', () => {
   const { calls } = bots({ args: ['microlinkhq/skills#39'] })
-  assert.deepEqual(calls, [
-    'pr view https://github.com/microlinkhq/skills/pull/39 --json state,headRefOid',
-    'api repos/microlinkhq/skills/commits/b46d471 --jq .parents[0].sha // empty',
+  assert.match(calls[0], /^api graphql -f query=.*pullRequest\(number:\$number\).*commits\(last:2\).* -F owner=microlinkhq -F name=skills -F number=39$/)
+  assert.deepEqual(calls.slice(1), [
     'api --paginate --slurp repos/microlinkhq/skills/pulls/39/reviews?per_page=100',
     'api --paginate --slurp repos/microlinkhq/skills/issues/39/comments?per_page=100',
     'api --paginate --slurp repos/microlinkhq/skills/commits/b46d471/check-runs?per_page=100&filter=all',
@@ -384,7 +382,7 @@ test('it reads the pull request it is given, its head commit, and every page', (
   ])
   const first = bots({ parent: null, reviews: [] })
   assert.equal(first.code, 0, first.out)
-  assert.equal(first.calls.length, 5)
+  assert.equal(first.calls.length, 4)
   assert.ok(first.calls.every(call => !call.includes('prev000') && !call.includes('/None/')), first.calls.join('\n'))
   const { out } = bots({ reviews: [], comments: [], checks: [{ pages: [[bugbot()], [coderabbit({ conclusion: 'neutral', title: 'Review rate limited' })]] }] })
   assert.equal(stateOf(out, 'coderabbitai[bot]'), 'skipped')
@@ -447,15 +445,28 @@ test('a bot with a check on the previous commit is waited for before its check o
   assert.equal(stateOf(waited.out, 'cursor[bot]'), 'reviewed')
 })
 
-test('a bot with no check on the head is asked twice since its check on the previous commit, then left to a person', () => {
+test('a bot with no check on the head is asked twice after the head commit, then left to a person', () => {
   const previous = [bugbot({ started: '2026-12-06T15:00:00Z' })]
   const asks = [person('bugbot run', '2026-12-06T15:10:00Z'), person('bugbot run', '2026-12-06T15:30:00Z')]
-  const capped = bots({ reviews: [], comments: asks, checks: [[]], previous, now: '2026-12-06T15:50:00Z' })
+  const capped = bots({ reviews: [], comments: asks, checks: [[]], previous, headDate: '2026-12-06T15:05:00Z', now: '2026-12-06T15:50:00Z' })
   assert.equal(capped.code, 3)
   assert.equal(stateOf(capped.out, 'cursor[bot]'), 'missing')
   assert.doesNotMatch(capped.out, /^(ASK|RETRY)=/m)
-  const olderAsks = bots({ reviews: [], comments: [person('bugbot run', '2026-12-06T14:10:00Z'), person('bugbot run', '2026-12-06T14:30:00Z')], checks: [[]], previous, now: '2026-12-06T15:50:00Z' })
+  const olderAsks = bots({ reviews: [], comments: [person('bugbot run', '2026-12-06T14:10:00Z'), person('bugbot run', '2026-12-06T14:30:00Z')], checks: [[]], previous, headDate: '2026-12-06T15:05:00Z', now: '2026-12-06T15:50:00Z' })
   assert.match(olderAsks.out, /^ASK=cursor\[bot\] bugbot run$/m)
+})
+
+test('an ask on an earlier head is not an ask on a new head with no check yet', () => {
+  const previous = [bugbot({ started: '2026-12-06T15:00:00Z' })]
+  const { code, out } = bots({ reviews: [], comments: [person('bugbot run', '2026-12-06T15:55:00Z')], checks: [[]], previous, headDate: '2026-12-06T16:00:00Z', now: '2026-12-06T16:01:00Z' })
+  assert.equal(code, 3)
+  assert.match(out, /^BOT=cursor\[bot\] STATE=missing\nASK=cursor\[bot\] bugbot run$/m)
+})
+
+test('a one-commit pull request takes no previous commit from its base', () => {
+  const { out, calls } = bots({ parent: null, reviews: [], comments: [], checks: [[]] })
+  assert.deepEqual(lines(out), ['HEAD=b46d471', 'STATUS=reviewed'])
+  assert.equal(calls.filter(call => call.includes('/check-runs')).length, 1)
 })
 
 test('a head reviewed once stays reviewed when a later run on it skips', () => {
@@ -467,9 +478,9 @@ test('a head reviewed once stays reviewed when a later run on it skips', () => {
   assert.equal(stateOf(asked.out, 'coderabbitai[bot]'), 'running')
 })
 
-test('with no check of the bot to date them by, old asks are not counted against this head', () => {
+test('asks older than the head commit are not counted against it', () => {
   const comments = [botComment('coderabbitai[bot]', 'summary', '2026-12-06T09:00:00Z'), person('@coderabbitai review', '2026-12-06T10:00:00Z'), person('@coderabbitai review', '2026-12-06T11:00:00Z')]
-  const { out } = bots({ reviews: [], comments, checks: [[]], now: '2026-12-06T15:00:00Z' })
+  const { out } = bots({ reviews: [], comments, checks: [[]], now: '2026-12-06T15:40:00Z' })
   assert.match(out, /^BOT=coderabbitai\[bot\] STATE=missing\nASK=coderabbitai\[bot\] @coderabbitai review$/m)
 })
 
@@ -490,5 +501,5 @@ test('a closed pull request, a GitLab merge request and bad input', () => {
   }
   const failed = bots({ env: { FAKE_FAIL: '1' } })
   assert.equal(failed.code, 2)
-  assert.match(failed.out, /^STATUS=blocked\nREASON=`gh pr view .*` failed: HTTP 502$/m)
+  assert.match(failed.out, /^STATUS=blocked\nREASON=`gh api graphql .*` failed: HTTP 502$/m)
 })

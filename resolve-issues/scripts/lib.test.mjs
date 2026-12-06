@@ -438,6 +438,8 @@ test('reviewFinished needs a clean DONE that merged, or waits on nothing but a p
   }
   assert.equal(done('waiting: approval from @kiko, then robots.txt review'), true)
   assert.equal(done('waiting: approval from a required reviewer'), true)
+  assert.equal(done('waiting: the author to confirm the cursor pagination contract'), true)
+  assert.equal(done('waiting: cursor[bot] skipped the head'), false)
   assert.equal(done('skipped: autopilot missing'), false)
   assert.equal(done(null), false)
   assert.equal(reviewFinished({ forced: true, status: 'DONE', autopilot: 'merge-ready' }), false)

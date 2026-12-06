@@ -4,7 +4,8 @@
     bots.py <PR> [--wait <seconds>]
 
 The review bots are the ones in REVIEW_BOTS that commented on the pull request,
-reviewed it, or posted their check on its head or on the head's parent. Each one's check run on the head
+reviewed it, or posted their check on its head or on the commit of the pull request
+before it. Each one's check run on the head
 decides, not its reviews: a bot's reply in a thread is a review on the head too,
 written without reviewing it. Any other bot that reviewed is listed as untracked.
 
@@ -12,8 +13,8 @@ States, one BOT line each:
 
   reviewed   its check on the head completed and reviewed the commit
   running    its check on the head is queued or in progress
-  asked      a person posted its request command after its last check, and it
-             has not answered with a rate limit
+  asked      a person posted its request command after its last check and after
+             the head commit, and it has not answered with a rate limit
   skipped    its check completed without the conclusion and title of a review
              (rate limited, skipped, paused, cancelled, failed, a usage limit),
              or it answered an ask with a rate limit
@@ -52,7 +53,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from setup import Blocked, parse_ref, pr_url, run
+from setup import Blocked, parse_ref, run
 
 REVIEW_BOTS = {
     'coderabbitai[bot]': dict(app='coderabbitai', check='CodeRabbit', reviewed_conclusions=('success',), review_title=None,
@@ -75,6 +76,8 @@ DEFAULT_RETRY_SECONDS = 300
 ASK_EXPIRY_SECONDS = 900
 MISSING_GRACE_SECONDS = float(os.environ.get('LOOP_REVIEW_MISSING_GRACE_SECONDS') or 120)
 POLL_SECONDS = float(os.environ.get('LOOP_REVIEW_POLL_SECONDS') or 30)
+PULL_REQUEST_QUERY = ('query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number)'
+                      '{state headRefOid commits(last:2){nodes{commit{oid committedDate}}}}}}')
 EXIT_PENDING = 3
 EXIT_BLOCKED = 2
 
@@ -187,7 +190,7 @@ def approval_state(login, bot, reviews, comments, moment):
     return 'approving'
 
 
-def bot_state(login, reviews, comments, check_runs, previous_checks, moment):
+def bot_state(login, reviews, comments, check_runs, previous_checks, head_date, moment):
     if login not in REVIEW_BOTS:
         return dict(login=login, state='untracked', detail='')
     bot = REVIEW_BOTS[login]
@@ -209,25 +212,21 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, moment):
     ask = latest(asks, 'created_at')
     replies = rate_limit_replies(login, comments, asks)
     reply = latest(replies, 'created_at')
-    asked_since_check = ask is not None and ask['created_at'] > ((check or {}).get('started_at') or '')
+    asked_since_check = ask is not None and ask['created_at'] > max((check or {}).get('started_at') or '', head_date)
     answered = asked_since_check and reply is not None and answers(reply, ask)
     if asked_since_check and not answered and (moment - parse_time(ask['created_at'])).total_seconds() <= ASK_EXPIRY_SECONDS:
         return {**result, 'state': 'asked'}
-    since = asks_since(checks, own_checks(bot, previous_checks))
-    if since is not None and len(spent_asks(asks, replies, since)) >= MAX_ASKS_PER_HEAD:
+    if len(spent_asks(asks, replies, asks_since(checks, head_date))) >= MAX_ASKS_PER_HEAD:
         return result
     return {**result, 'retry': retry_seconds(reply, moment), 'ask': bot['commands'][0]}
 
 
-def asks_since(head_checks, previous_checks):
-    if head_checks:
-        return min(check.get('started_at') or '' for check in head_checks)
-    previous = latest_check(previous_checks)
-    return previous.get('started_at') if previous else None
+def asks_since(head_checks, head_date):
+    return min((check.get('started_at') or head_date for check in head_checks), default=head_date)
 
 
-def bot_states(reviews, comments, check_runs, previous_checks, moment):
-    return [bot_state(login, reviews, comments, check_runs, previous_checks, moment) for login in review_bots(reviews, comments, check_runs, previous_checks)]
+def bot_states(reviews, comments, check_runs, previous_checks, head_date, moment):
+    return [bot_state(login, reviews, comments, check_runs, previous_checks, head_date, moment) for login in review_bots(reviews, comments, check_runs, previous_checks)]
 
 
 def all_pages(path):
@@ -236,21 +235,23 @@ def all_pages(path):
 
 
 def read_pull_request(pr):
-    data = json.loads(run(['gh', 'pr', 'view', pr_url(pr), '--json', 'state,headRefOid']))
-    return data['state'], data['headRefOid']
+    owner, name = pr['slug'].split('/', 1)
+    data = json.loads(run(['gh', 'api', 'graphql', '-f', f'query={PULL_REQUEST_QUERY}',
+                           '-F', f'owner={owner}', '-F', f'name={name}', '-F', f"number={pr['number']}"]))
+    pull = data['data']['repository']['pullRequest']
+    commits = [node['commit'] for node in pull['commits']['nodes']]
+    return dict(state=pull['state'], head=pull['headRefOid'], head_date=commits[-1]['committedDate'],
+                previous=commits[-2]['oid'] if len(commits) == 2 else None)
 
 
-def parent_of(pr, head):
-    return run(['gh', 'api', f"repos/{pr['slug']}/commits/{head}", '--jq', '.parents[0].sha // empty']).strip()
-
-
-def read_states(pr, head, previous):
+def read_states(pr, pull):
+    head, previous = pull['head'], pull['previous']
     repo, number = f"repos/{pr['slug']}", pr['number']
     reviews = all_pages(f'{repo}/pulls/{number}/reviews?per_page=100')
     comments = all_pages(f'{repo}/issues/{number}/comments?per_page=100')
     check_runs = all_pages(f'{repo}/commits/{head}/check-runs?per_page=100&filter=all')
     previous_checks = all_pages(f'{repo}/commits/{previous}/check-runs?per_page=100') if previous else []
-    return bot_states(reviews, comments, check_runs, previous_checks, now())
+    return bot_states(reviews, comments, check_runs, previous_checks, pull['head_date'], now())
 
 
 def worth_waiting(states, waited):
@@ -258,14 +259,14 @@ def worth_waiting(states, waited):
                for bot in states)
 
 
-def poll(pr, head, previous, wait_seconds):
+def poll(pr, pull, wait_seconds):
     start = time.monotonic()
-    states = read_states(pr, head, previous)
+    states = read_states(pr, pull)
     failures = 0
     while worth_waiting(states, time.monotonic() - start) and time.monotonic() - start < wait_seconds:
         time.sleep(min(POLL_SECONDS, max(0, wait_seconds - (time.monotonic() - start))))
         try:
-            states, failures = read_states(pr, head, previous), 0
+            states, failures = read_states(pr, pull), 0
         except Blocked:
             failures += 1
             if failures >= READ_ATTEMPTS:
@@ -305,11 +306,11 @@ def main(argv):
         if pr['kind'] != 'github':
             print('STATUS=unsupported')
             return 0
-        state, head = read_pull_request(pr)
-        if state != 'OPEN':
-            print(f'STATE={state}\nSTATUS=closed')
+        pull = read_pull_request(pr)
+        if pull['state'] != 'OPEN':
+            print(f"STATE={pull['state']}\nSTATUS=closed")
             return 0
-        text, code = report(head, poll(pr, head, parent_of(pr, head), wait_seconds))
+        text, code = report(pull['head'], poll(pr, pull, wait_seconds))
         print(text)
         return code
     except Blocked as blocked:
