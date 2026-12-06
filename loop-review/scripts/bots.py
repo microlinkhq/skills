@@ -194,7 +194,7 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, moment):
     checks = own_checks(bot, check_runs)
     check = latest_check(checks)
     state, detail = check_state(bot, check)
-    earlier_review = next((candidate for candidate in checks if candidate.get('status') == 'completed' and reviewed_commit(bot, candidate)), None)
+    earlier_review = next((candidate for candidate in checks if reviewed_commit(bot, candidate)), None)
     if state == 'skipped' and earlier_review:
         state, detail = check_state(bot, earlier_review)
     result = dict(login=login, state=state, detail=detail)

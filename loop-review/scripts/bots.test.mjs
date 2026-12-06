@@ -346,7 +346,7 @@ test('CodeRabbit reviewed the head but still requests changes: say how to approv
   })
   assert.equal(approvedLater.code, 0, approvedLater.out)
   assert.equal(stateOf(approvedLater.out, 'coderabbitai[bot]'), 'reviewed')
-  const askedBeforeTheVerdict = bots({ checks: [checksOf('b46d471')], comments: [...commentsBefore(RUN_ENDED), person('@coderabbitai approve', '2026-12-06T15:00:00Z')] })
+  const askedBeforeTheVerdict = bots({ checks: [checksOf('b46d471')], comments: [...commentsBefore(RUN_ENDED), person('@coderabbitai approve', '2026-12-06T15:20:00Z')], now: '2026-12-06T15:30:00Z' })
   assert.match(askedBeforeTheVerdict.out, /^APPROVE=/m)
   for (const verdict of ['APPROVED', 'DISMISSED']) {
     const settled = bots({ checks: [checksOf('b46d471')], reviews: [...REVIEWS, botReview('coderabbitai[bot]', verdict, '2026-12-06T19:08:16Z')] })
@@ -471,6 +471,11 @@ test('with no check of the bot to date them by, old asks are not counted against
   const comments = [botComment('coderabbitai[bot]', 'summary', '2026-12-06T09:00:00Z'), person('@coderabbitai review', '2026-12-06T10:00:00Z'), person('@coderabbitai review', '2026-12-06T11:00:00Z')]
   const { out } = bots({ reviews: [], comments, checks: [[]], now: '2026-12-06T15:00:00Z' })
   assert.match(out, /^BOT=coderabbitai\[bot\] STATE=missing\nASK=coderabbitai\[bot\] @coderabbitai review$/m)
+})
+
+test('another check from a bot app is not its review check', () => {
+  const { out } = bots({ reviews: [], comments: [], checks: [[coderabbit(), check('cursor', 'Cursor Agent', { title: 'Bugbot Review' })]] })
+  assert.deepEqual(lines(out), ['HEAD=b46d471', 'BOT=coderabbitai[bot] STATE=reviewed CHECK=CodeRabbit: Finished', 'STATUS=reviewed'])
 })
 
 test('a closed pull request, a GitLab merge request and bad input', () => {
