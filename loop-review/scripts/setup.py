@@ -118,21 +118,26 @@ def read_meta(pr):
 
 
 def remote_for(repo, pr, slug=None):
-    """The remote of `repo` that points at the pull request's repository, or at `slug` on the same host."""
-    wanted = f"{pr['host']}/{slug or pr['slug']}".lower()
-    for name in git(repo, 'remote').split():
-        url = re.sub(r'\.git$', '', git(repo, 'remote', 'get-url', name).rstrip('/')).lower()
-        url = re.sub(r'^[a-z+]+://([^@/]+@)?', '', url)
-        url = re.sub(r'^[^/@]+@([^:/]+):', r'\1/', url)
-        if url == wanted or url.endswith('/' + wanted):
-            return name
-    return None
+    """The remote of `repo` that fetches from the pull request's repository, or from `slug` on the same host."""
+    return next((name for name in git(repo, 'remote').split()
+                 if points_at(git(repo, 'remote', 'get-url', name), pr['host'], slug or pr['slug'])), None)
+
+
+def points_at(url, host, slug):
+    url = re.sub(r'\.git$', '', url.rstrip('/')).lower()
+    url = re.sub(r'^[a-z+]+://([^@/]+@)?', '', url)
+    url = re.sub(r'^[^/@]+@([^:/]+):', r'\1/', url)
+    wanted = f'{host}/{slug}'.lower()
+    return url == wanted or url.endswith('/' + wanted)
 
 
 def head_remote(repo, pr, base_remote, head_slug):
     """The remote for the repository the head branch lives in; a fork's is added the way `gh pr checkout` names it: its owner."""
     found = remote_for(repo, pr, head_slug)
     if found:
+        push_url = git(repo, 'remote', 'get-url', '--push', found)
+        if not points_at(push_url, pr['host'], head_slug):
+            raise Blocked(f"{repo} has a remote {found} that fetches from {pr['host']}/{head_slug} but pushes to {push_url}: point its push URL there, then run again")
         return found
     name = head_slug.split('/')[0]
     if name in git(repo, 'remote').split():

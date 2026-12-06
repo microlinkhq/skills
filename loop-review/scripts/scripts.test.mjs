@@ -306,7 +306,7 @@ for (const kind of ['github', 'gitlab']) test(`a ${kind} pull request from a for
   assert.equal(f.git(f.work, 'git remote').split('\n').sort().join(' '), 'origin someone', 'the fork remote is added once')
 })
 
-test('a fork remote that already exists under another name, fetching other branches only, is used, and a clashing name stops', t => {
+test('a fork remote that already exists under another name, fetching other branches only, is used; a clashing name, or one that pushes elsewhere, stops', t => {
   const named = repositoryWithFeatureBranch({ fork: true })
   named.git(named.work, `git remote add -t main contributor "${named.forkRemote}"`)
   const reused = named.setup()
@@ -317,6 +317,15 @@ test('a fork remote that already exists under another name, fetching other branc
   const out = clash.setup()
   assert.equal(out.STATUS, 'blocked')
   assert.match(out.REASON, /has a remote named someone that is not github.com\/someone\/app: rename it/)
+  const pushesToBase = repositoryWithFeatureBranch({ fork: true })
+  pushesToBase.git(pushesToBase.work, `git remote add contributor "${pushesToBase.forkRemote}" && git remote set-url --push contributor "${pushesToBase.remote}"`)
+  const misrouted = pushesToBase.setup()
+  assert.equal(misrouted.STATUS, 'blocked')
+  assert.match(misrouted.REASON, /has a remote contributor that fetches from github.com\/someone\/app but pushes to .*acme\/app.git: point its push URL there/)
+  assert.equal(pushesToBase.git(pushesToBase.root, `git --git-dir="${pushesToBase.remote}" log -1 --format=%s feat`), 'feat')
+  const disabled = repositoryWithFeatureBranch()
+  disabled.git(disabled.work, 'git remote set-url --push origin DISABLE')
+  assert.match(disabled.setup().REASON, /has a remote origin that fetches from github.com\/acme\/app but pushes to DISABLE/)
 })
 
 test('run.sh prints one line on success and the tail on failure, keeping the exit code', t => {
