@@ -129,8 +129,8 @@ def remote_for(repo, pr, slug=None):
     return None
 
 
-def fork_remote(repo, pr, base_remote, head_slug):
-    """The remote for the fork the head branch lives in, added the way `gh pr checkout` names it: its owner."""
+def head_remote(repo, pr, base_remote, head_slug):
+    """The remote for the repository the head branch lives in; a fork's is added the way `gh pr checkout` names it: its owner."""
     found = remote_for(repo, pr, head_slug)
     if found:
         return found
@@ -190,7 +190,7 @@ def place_tree(pr, meta):
     base_remote = remote_for(repo, pr)
     if not base_remote:
         raise Blocked(f"{repo} has no remote for {pr['host']}/{pr['slug']}")
-    remote = fork_remote(repo, pr, base_remote, meta['head_slug']) if meta['fork'] else base_remote
+    remote = head_remote(repo, pr, base_remote, meta['head_slug'])
     refspecs = {base_remote: [meta['base']]}
     refspecs.setdefault(remote, []).append(f"+refs/heads/{meta['head']}:refs/remotes/{remote}/{meta['head']}")
     for name, specs in refspecs.items():
