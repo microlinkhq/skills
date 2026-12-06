@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""gitlab_pipeline.py <group/name> <number>
+
+Waits for the merge request's pipeline on its head commit to finish, prints
+one line with its status, and exits 0 only when it succeeded. That pipeline
+can run in the fork or in the main project, and a merged results pipeline
+runs on a merge commit whose last parent is the head. The head is read again
+on every poll, so a push while waiting moves the wait to the new head.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.parse
+
+FINISHED = {'success', 'failed', 'canceled', 'skipped', 'manual'}
+POLL_SECONDS = float(os.environ.get('LOOP_REVIEW_POLL_SECONDS', 30))
+
+
+def api(path):
+    return json.loads(subprocess.run(['glab', 'api', path], check=True, capture_output=True, text=True).stdout)
+
+
+def head_pipeline(project, number):
+    """The merge request's pipeline when it ran on the head commit, or on a merge of it; otherwise None."""
+    merge_request = api(f"projects/{urllib.parse.quote(project, safe='')}/merge_requests/{number}")
+    pipeline = merge_request.get('head_pipeline')
+    if not pipeline or pipeline['sha'] == merge_request['sha']:
+        return pipeline
+    commit = api(f"projects/{pipeline['project_id']}/repository/commits/{pipeline['sha']}")
+    parents = commit['parent_ids']
+    return pipeline if len(parents) > 1 and parents[-1] == merge_request['sha'] else None
+
+
+def main(project, number):
+    while True:
+        pipeline = head_pipeline(project, number)
+        if pipeline and pipeline['status'] in FINISHED:
+            print(f"pipeline {pipeline['id']} in project {pipeline['project_id']}: {pipeline['status']}")
+            return 0 if pipeline['status'] == 'success' else 1
+        time.sleep(POLL_SECONDS)
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 3:
+        sys.exit('usage: gitlab_pipeline.py <group/name> <number>')
+    sys.exit(main(*sys.argv[1:]))

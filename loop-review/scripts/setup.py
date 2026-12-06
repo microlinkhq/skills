@@ -13,9 +13,14 @@ The tree is, in order:
      Its unpushed commits are fixes a BLOCKED run committed; the next push sends them;
   2. the worktree that has the head branch checked out (the tree the feature was
      written in), when its tracked files are clean and it has no unpushed commits.
-     It is fast-forwarded and reviewed in place;
+     It is fast-forwarded and reviewed in place. Never for a pull request from a
+     fork, whose branch name a local branch only shares by chance;
   3. a new review tree on loop-review/<number> from the remote head, under
      ~/.cache/loop-review (or $LOOP_REVIEW_CACHE).
+
+A pull request from a fork is read from, and pushed to, the fork: a remote named
+after its owner is added when no remote points at it, like `gh pr checkout`. It
+needs the author to allow edits by maintainers, or it stops before any tree.
 
 Trees are never deleted. Dependencies are installed only when a package.json or
 lockfile changed since the last install in that tree; a new tree first copies
@@ -45,6 +50,7 @@ NODE_BIN_FILE = 'node-bin'
 NODE_MAJOR_PIN = re.compile(r'^\s*[\^~=]?v?(\d+)(?:\.(?:x|\*|0))*\s*$')
 NODE_VERSION_TIMEOUT = 10
 DIFFSTAT_LINES = 30
+NETWORK_URL = re.compile(r'^(?!file://)[^/:]+:', re.IGNORECASE)
 LOG_TAIL_LINES = 30
 
 
@@ -88,27 +94,76 @@ def pr_url(pr):
 
 
 def read_meta(pr):
+    """The pull request's state, branches and, for one from a fork, the fork and whether its author lets us push."""
     if pr['kind'] == 'github':
-        data = json.loads(run(['gh', 'pr', 'view', pr_url(pr), '--json', 'state,title,headRefName,baseRefName,isCrossRepository']))
-        return dict(open=data['state'] == 'OPEN', state=data['state'], title=data['title'],
-                    head=data['headRefName'], base=data['baseRefName'], fork=data['isCrossRepository'])
+        fields = 'state,title,headRefName,baseRefName,isCrossRepository,headRepository,headRepositoryOwner,maintainerCanModify'
+        data = json.loads(run(['gh', 'pr', 'view', pr_url(pr), '--json', fields]))
+        if data['state'] != 'OPEN':
+            return dict(open=False, state=data['state'])
+        fork = data['isCrossRepository']
+        if not data['headRepository']:
+            raise Blocked(f"{pr_url(pr)} comes from a fork that was deleted: there is no branch to review or push to")
+        head_slug = f"{data['headRepositoryOwner']['login']}/{data['headRepository']['name']}" if fork else pr['slug']
+        return dict(open=True, state=data['state'], title=data['title'],
+                    head=data['headRefName'], base=data['baseRefName'], fork=fork, head_slug=head_slug,
+                    can_push=not fork or data['maintainerCanModify'])
     project = urllib.parse.quote(pr['slug'], safe='')
     data = json.loads(run(['glab', 'api', f"projects/{project}/merge_requests/{pr['number']}"]))
-    return dict(open=data['state'] == 'opened', state=data['state'], title=data['title'],
-                head=data['source_branch'], base=data['target_branch'],
-                fork=data['source_project_id'] != data['target_project_id'])
+    if data['state'] != 'opened':
+        return dict(open=False, state=data['state'])
+    fork = data['source_project_id'] != data['target_project_id']
+    head_slug = json.loads(run(['glab', 'api', f"projects/{data['source_project_id']}"]))['path_with_namespace'] if fork else pr['slug']
+    return dict(open=True, state=data['state'], title=data['title'],
+                head=data['source_branch'], base=data['target_branch'], fork=fork, head_slug=head_slug,
+                can_push=not fork or bool(data.get('allow_collaboration')))
 
 
-def remote_for(repo, pr):
-    """The remote of `repo` that points at the pull request's repository."""
-    wanted = f"{pr['host']}/{pr['slug']}".lower()
-    for name in git(repo, 'remote').split():
-        url = re.sub(r'\.git$', '', git(repo, 'remote', 'get-url', name).rstrip('/')).lower()
-        url = re.sub(r'^[a-z+]+://([^@/]+@)?', '', url)
-        url = re.sub(r'^[^/@]+@([^:/]+):', r'\1/', url)
-        if url == wanted or url.endswith('/' + wanted):
-            return name
-    return None
+def remote_for(repo, pr, slug=None):
+    """The remote of `repo` that fetches from the pull request's repository, or from `slug` on the same host."""
+    return next((name for name in git(repo, 'remote').split()
+                 if points_at(git(repo, 'remote', 'get-url', name), pr['host'], slug or pr['slug'])), None)
+
+
+def host_and_path(url):
+    url = re.sub(r'\.git$', '', url.rstrip('/')).lower()
+    if '://' in url:
+        return re.sub(r'^[a-z+]+://([^@/]+@)?', '', url)
+    return re.sub(r'^([^/@:]+@)?([^/:]+):', r'\2/', url)
+
+
+def is_network(url):
+    return bool(NETWORK_URL.match(url))
+
+
+def points_at(url, host, slug):
+    path, wanted = host_and_path(url), f'{host}/{slug}'.lower()
+    return path == wanted if is_network(url) else path.endswith('/' + wanted)
+
+
+def pushes_to(url, host, slug):
+    """`url` reaches `slug`, through `host` or another spelling of it such as an SSH alias, whose path is exactly `slug`."""
+    return host_and_path(url).partition('/')[2] == slug.lower() if is_network(url) else points_at(url, host, slug)
+
+
+def head_remote(repo, pr, base_remote, head_slug):
+    """The remote for the repository the head branch lives in, whose every push URL reaches it."""
+    remote = remote_for(repo, pr, head_slug) or add_fork_remote(repo, pr, base_remote, head_slug)
+    for push_url in git(repo, 'remote', 'get-url', '--push', '--all', remote).splitlines():
+        if not pushes_to(push_url, pr['host'], head_slug):
+            raise Blocked(f"{repo} has a remote {remote} for {pr['host']}/{head_slug} that pushes to {push_url}: point its push URL there, then run again")
+    return remote
+
+
+def add_fork_remote(repo, pr, base_remote, head_slug):
+    """A remote for the fork, named after its owner the way `gh pr checkout` names it."""
+    name = head_slug.split('/')[0]
+    if name in git(repo, 'remote').split():
+        raise Blocked(f"{repo} has a remote named {name} that is not {pr['host']}/{head_slug}: rename it, then run again")
+    base_url = git(repo, 'remote', 'get-url', base_remote)
+    index = base_url.lower().rfind(pr['slug'].lower())
+    url = base_url[:index] + head_slug + base_url[index + len(pr['slug']):]
+    git(repo, 'remote', 'add', name, url)
+    return name
 
 
 def find_clone(pr):
@@ -152,17 +207,21 @@ def ahead_behind(tree, upstream):
 
 
 def place_tree(pr, meta):
-    """Returns (tree, kind, remote, base)."""
+    """Returns (tree, kind, remote, base). `remote` holds the head branch: the fork's for a pull request from a fork."""
     repo = find_clone(pr)
-    remote = remote_for(repo, pr)
-    if not remote:
+    base_remote = remote_for(repo, pr)
+    if not base_remote:
         raise Blocked(f"{repo} has no remote for {pr['host']}/{pr['slug']}")
-    git(repo, 'fetch', '--quiet', remote, meta['base'], meta['head'])
-    base, upstream = f"{remote}/{meta['base']}", f"{remote}/{meta['head']}"
+    remote = head_remote(repo, pr, base_remote, meta['head_slug'])
+    refspecs = {base_remote: [f"+refs/heads/{meta['base']}:refs/remotes/{base_remote}/{meta['base']}"]}
+    refspecs.setdefault(remote, []).append(f"+refs/heads/{meta['head']}:refs/remotes/{remote}/{meta['head']}")
+    for name, specs in refspecs.items():
+        git(repo, 'fetch', '--quiet', name, *specs)
+    base, upstream = f"{base_remote}/{meta['base']}", f"{remote}/{meta['head']}"
     branch = f"loop-review/{pr['number']}"
 
     review = tree_on(repo, branch)
-    feature = tree_on(repo, meta['head'])
+    feature = None if meta['fork'] else tree_on(repo, meta['head'])
     if not review and feature and not dirty(feature) and not in_progress(feature):
         ahead, behind = ahead_behind(feature, upstream)
         if not ahead:
@@ -411,8 +470,8 @@ def main(argv):
         meta = read_meta(pr)
         if not meta['open']:
             raise Blocked(f"{pr_url(pr)} is {meta['state']}, not open")
-        if meta['fork']:
-            raise Blocked('pull requests from a fork are not supported: check one out by hand')
+        if not meta['can_push']:
+            raise Blocked(f"{pr_url(pr)} comes from the fork {meta['head_slug']}, which does not let maintainers push to {meta['head']}: ask its author to allow edits by maintainers, then run again")
         tree, kind, remote, base = place_tree(pr, meta)
         logs = git(tree, 'rev-parse', '--path-format=absolute', '--git-path', 'loop-review')
         os.makedirs(logs, exist_ok=True)

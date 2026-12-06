@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,6 +20,7 @@ const GIT_ENV = {
 }
 
 const FAKE_GH = `#!/usr/bin/env bash
+[ "$1" = api ] && [[ "$2" =~ ^projects/[0-9]+$ ]] && { cat "$FAKE_PROJECT"; exit; }
 case "$1 $2" in
   "pr view"|"api "*) cat "$FAKE_META" ;;
   "repo clone") git clone -q "$FAKE_CLONE_SRC" "$4" ;;
@@ -38,7 +39,7 @@ grep -q foreign node_modules/.modules.yaml 2>/dev/null && [[ " $* " != *" --conf
 mkdir -p node_modules && echo pnpm > node_modules/.modules.yaml
 `
 
-const repositoryWithFeatureBranch = ({ kind = 'github', slug = 'acme/app', state, fork = false } = {}) => {
+const repositoryWithFeatureBranch = ({ kind = 'github', slug = 'acme/app', state, fork = false, forkOwner = 'someone', maintainerEdits = true } = {}) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'loop-review-')))
   const bin = join(root, 'bin')
   mkdirSync(bin)
@@ -57,14 +58,29 @@ const repositoryWithFeatureBranch = ({ kind = 'github', slug = 'acme/app', state
     HOME: join(root, 'home'),
     NVM_DIR: join(root, 'home', '.nvm'),
     FAKE_META: join(root, 'meta.json'),
+    FAKE_PROJECT: join(root, 'project.json'),
     FAKE_CLONE_SRC: remote,
     FAKE_PNPM_LOG: join(root, 'pnpm.log')
   }
+  const name = slug.split('/').pop()
   const meta = kind === 'github'
-    ? { state: state ?? 'OPEN', title: 'Add feat', headRefName: 'feat', baseRefName: 'main', isCrossRepository: fork }
-    : { state: state ?? 'opened', title: 'Add feat', source_branch: 'feat', target_branch: 'main', source_project_id: 1, target_project_id: fork ? 2 : 1 }
+    ? {
+        state: state ?? 'OPEN',
+        title: 'Add feat',
+        headRefName: 'feat',
+        baseRefName: 'main',
+        isCrossRepository: fork,
+        headRepository: { name },
+        headRepositoryOwner: { login: fork ? forkOwner : slug.split('/')[0] },
+        maintainerCanModify: fork && maintainerEdits
+      }
+    : { state: state ?? 'opened', title: 'Add feat', source_branch: 'feat', target_branch: 'main', source_project_id: fork ? 2 : 1, target_project_id: 1, allow_collaboration: fork && maintainerEdits }
   writeFileSync(env.FAKE_META, JSON.stringify(meta))
-  const git = (cwd, script) => execFileSync('bash', ['-ec', script], { cwd, env, encoding: 'utf8' }).trim()
+  writeFileSync(env.FAKE_PROJECT, JSON.stringify({ path_with_namespace: `${forkOwner}/${name}` }))
+  const git = (cwd, script) => {
+    assert.ok(cwd, 'a fixture command needs its directory, or it runs in the repository under test')
+    return execFileSync('bash', ['-ec', script], { cwd, env, encoding: 'utf8' }).trim()
+  }
   git(root, `git init -q --bare -b main "${remote}"
     git clone -q "${remote}" seed && cd seed
     echo '{"name":"app","packageManager":"pnpm@9.0.0"}' > package.json
@@ -72,6 +88,12 @@ const repositoryWithFeatureBranch = ({ kind = 'github', slug = 'acme/app', state
     git add . && git commit -qm seed && git push -q origin main
     git switch -qc feat && echo feat > feat.txt && git add feat.txt && git commit -qm feat && git push -q origin feat
     git switch -q main`)
+  const forkRemote = join(root, 'remotes', host, forkOwner, `${name}.git`)
+  if (fork) {
+    git(root, `git clone -q --bare "${remote}" "${forkRemote}"
+      git clone -q "${forkRemote}" forked && cd forked && git switch -q feat
+      echo fork > fork.txt && git add fork.txt && git commit -qm fork && git push -q origin feat`)
+  }
   const work = join(root, 'work')
   git(root, `git clone -q "${remote}" work`)
   const url = kind === 'github' ? `https://github.com/${slug}/pull/7` : `https://gitlab.com/${slug}/-/merge_requests/7`
@@ -90,7 +112,7 @@ const repositoryWithFeatureBranch = ({ kind = 'github', slug = 'acme/app', state
   const pnpmArgs = () => lines(`${env.FAKE_PNPM_LOG}.args`)
   const pushRemote = script => git(join(root, 'seed'), `git switch -q feat && ${script} && git push -q origin feat`)
   const review = join(root, 'cache', host, slug, '7')
-  return { root, work, env, git, setup, pnpmRuns, pnpmArgs, pushRemote, review }
+  return { root, work, env, git, setup, pnpmRuns, pnpmArgs, pushRemote, review, remote, forkRemote }
 }
 
 const installed = (f, tree) => f.git(tree, 'mkdir -p node_modules && sleep 1 && echo pnpm > node_modules/.modules.yaml')
@@ -153,6 +175,7 @@ test('a second run reuses the review tree, keeps its unpushed fixes and does not
   const f = repositoryWithFeatureBranch()
   f.git(f.work, 'git switch -q feat && echo wip >> feat.txt')
   const first = f.setup()
+  assert.equal(first.STATUS, 'ready', first.stdout)
   f.git(first.TREE, 'echo fix > fix.txt && git add fix.txt && git commit -qm fix')
   f.pushRemote('true')
   const second = f.setup()
@@ -227,16 +250,129 @@ test('a GitLab merge request in a nested group is read through glab', t => {
   assert.equal(out.PR, 'https://gitlab.com/microlink/tools/app/-/merge_requests/7')
 })
 
-test('a closed or forked pull request, or something that is not one, stops before touching any tree', t => {
+test('a closed pull request, one from a fork without maintainer edits, or something that is not one, stops before touching any tree', t => {
   const closed = repositoryWithFeatureBranch({ state: 'MERGED' }).setup()
   assert.match(closed.REASON, /is MERGED, not open/)
-  const fork = repositoryWithFeatureBranch({ fork: true }).setup()
-  assert.match(fork.REASON, /fork/)
+  const mergedFromDeletedFork = repositoryWithFeatureBranch({ state: 'MERGED', fork: true })
+  const merged = JSON.parse(readFileSync(mergedFromDeletedFork.env.FAKE_META, 'utf8'))
+  writeFileSync(mergedFromDeletedFork.env.FAKE_META, JSON.stringify({ ...merged, headRepository: null, headRepositoryOwner: null }))
+  assert.match(mergedFromDeletedFork.setup().REASON, /is MERGED, not open/)
+  const closedFromDeletedFork = repositoryWithFeatureBranch({ kind: 'gitlab', state: 'closed', fork: true })
+  rmSync(closedFromDeletedFork.env.FAKE_PROJECT)
+  assert.match(closedFromDeletedFork.setup().REASON, /is closed, not open/)
+  for (const kind of ['github', 'gitlab']) {
+    const locked = repositoryWithFeatureBranch({ kind, fork: true, maintainerEdits: false })
+    const out = locked.setup()
+    assert.equal(out.STATUS, 'blocked')
+    assert.match(out.REASON, /comes from the fork someone\/app, which does not let maintainers push to feat: ask its author to allow edits by maintainers/)
+    assert.ok(!existsSync(locked.review))
+    assert.equal(locked.git(locked.work, 'git remote'), 'origin', 'no fork remote added')
+  }
+  const deleted = repositoryWithFeatureBranch({ fork: true })
+  const meta = JSON.parse(readFileSync(deleted.env.FAKE_META, 'utf8'))
+  writeFileSync(deleted.env.FAKE_META, JSON.stringify({ ...meta, headRepository: null, headRepositoryOwner: null }))
+  const gone = deleted.setup()
+  assert.equal(gone.STATUS, 'blocked')
+  assert.match(gone.REASON, /comes from a fork that was deleted/)
+  assert.ok(!existsSync(deleted.review))
   const f = repositoryWithFeatureBranch()
   const bad = spawnSync('python3', [SETUP, 'https://github.com/acme/app'], { cwd: f.work, env: f.env, encoding: 'utf8' })
   assert.equal(bad.status, 2)
   assert.match(bad.stdout, /is not a pull request URL/)
   assert.ok(!existsSync(f.review))
+})
+
+for (const kind of ['github', 'gitlab']) test(`a ${kind} pull request from a fork is reviewed on the fork's branch and pushed back to the fork`, t => {
+  const f = repositoryWithFeatureBranch({ kind, fork: true })
+  f.git(f.work, 'git switch -q feat')
+  const out = f.setup()
+  assert.equal(out.STATUS, 'ready', out.stdout)
+  assert.equal(out.TREE, f.review, 'a local branch that only shares the name is not the feature tree')
+  assert.equal(out.TREE_KIND, 'review')
+  assert.equal(out.BRANCH, 'loop-review/7')
+  assert.equal(out.BASE, 'origin/main')
+  assert.equal(out.PUSH, 'git push someone HEAD:refs/heads/feat')
+  assert.equal(out.PULL, 'git pull --rebase someone feat')
+  assert.ok(existsSync(join(f.review, 'fork.txt')), "the fork's commit is in the review tree")
+  assert.equal(f.git(f.work, 'git remote get-url someone'), f.forkRemote)
+  f.git(f.review, `echo fix > fix.txt && git add fix.txt && git commit -qm fix && ${out.PUSH} -q`)
+  assert.equal(f.git(f.root, `git --git-dir="${f.forkRemote}" log -1 --format=%s feat`), 'fix')
+  assert.equal(f.git(f.root, `git --git-dir="${f.remote}" log -1 --format=%s feat`), 'feat', 'the base repository is untouched')
+  const again = f.setup()
+  assert.equal(again.TREE, f.review)
+  assert.equal(again.UNPUSHED, '0')
+  assert.equal(f.git(f.work, 'git remote').split('\n').sort().join(' '), 'origin someone', 'the fork remote is added once')
+})
+
+test('a fork remote that already exists under another name, fetching other branches only or pushing through an SSH alias, is used; a clashing name, or one that pushes elsewhere, stops', t => {
+  const named = repositoryWithFeatureBranch({ fork: true })
+  named.git(named.work, `git remote add -t main contributor "${named.forkRemote}" && git remote set-url --push origin DISABLE`)
+  const reused = named.setup()
+  assert.equal(reused.STATUS, 'ready', 'the base remote is only fetched, so its push URL does not matter')
+  assert.equal(reused.PUSH, 'git push contributor HEAD:refs/heads/feat')
+  assert.ok(existsSync(join(named.review, 'fork.txt')), "the fork's head is fetched even though the remote does not track it")
+  const clash = repositoryWithFeatureBranch({ fork: true })
+  clash.git(clash.work, `git remote add someone "${clash.remote}"`)
+  const out = clash.setup()
+  assert.equal(out.STATUS, 'blocked')
+  assert.match(out.REASON, /has a remote named someone that is not github.com\/someone\/app: rename it/)
+  const pushesToBase = repositoryWithFeatureBranch({ fork: true })
+  pushesToBase.git(pushesToBase.work, `git remote add contributor "${pushesToBase.forkRemote}" && git remote set-url --push contributor "${pushesToBase.remote}"`)
+  const misrouted = pushesToBase.setup()
+  assert.equal(misrouted.STATUS, 'blocked')
+  assert.match(misrouted.REASON, /has a remote contributor for github.com\/someone\/app that pushes to .*acme\/app.git: point its push URL there/)
+  assert.equal(pushesToBase.git(pushesToBase.root, `git --git-dir="${pushesToBase.remote}" log -1 --format=%s feat`), 'feat')
+  const alias = repositoryWithFeatureBranch({ fork: true })
+  const fakeSsh = join(alias.root, 'bin', 'fake-ssh')
+  writeFileSync(fakeSsh, `#!/usr/bin/env bash\ncd "${join(alias.root, 'remotes', 'github.com')}" && shift && exec sh -c "$(printf %s "$*" | sed "s#'/#'#")"\n`)
+  chmodSync(fakeSsh, 0o755)
+  alias.git(alias.work, `git remote add contributor "${alias.forkRemote}" && git remote set-url --push contributor git@github.com-work:someone/app.git`)
+  const sshEnv = { GIT_SSH_COMMAND: fakeSsh, GIT_SSH_VARIANT: 'simple' }
+  const viaAlias = alias.setup(alias.work, sshEnv)
+  assert.equal(viaAlias.STATUS, 'ready', viaAlias.stdout)
+  alias.git(alias.review, `echo fix > fix.txt && git add fix.txt && git commit -qm fix && GIT_SSH_COMMAND="${fakeSsh}" GIT_SSH_VARIANT=simple ${viaAlias.PUSH} -q`)
+  assert.equal(alias.git(alias.root, `git --git-dir="${alias.forkRemote}" log -1 --format=%s feat`), 'fix', 'a push URL through an SSH host alias reaches the fork')
+  alias.git(alias.work, 'git remote set-url --push contributor github.com-work:someone/app.git')
+  const userless = alias.setup(alias.work, sshEnv)
+  assert.equal(userless.STATUS, 'ready', `an scp URL with no user reaches the fork too: ${userless.stdout}`)
+  alias.git(alias.work, 'git remote set-url --push contributor ssh://git@github.com-work/someone/app.git')
+  const sshUrl = alias.setup(alias.work, sshEnv)
+  assert.equal(sshUrl.STATUS, 'ready', `an ssh:// URL through the alias reaches the fork too: ${sshUrl.stdout}`)
+  const lookalike = repositoryWithFeatureBranch({ fork: true })
+  lookalike.git(lookalike.work, `git remote add contributor "${lookalike.forkRemote}" && git remote set-url --push contributor git@github.com:notsomeone/app.git`)
+  assert.match(lookalike.setup().REASON, /has a remote contributor for github.com\/someone\/app that pushes to git@github.com:notsomeone\/app.git/)
+  const nested = repositoryWithFeatureBranch({ fork: true })
+  nested.git(nested.work, `git remote add contributor "${nested.forkRemote}" && git remote set-url --push contributor git@github.com-work:group/someone/app.git`)
+  assert.match(nested.setup().REASON, /pushes to git@github.com-work:group\/someone\/app.git/, 'another namespace is another repository, whatever the host spelling')
+  const underHost = repositoryWithFeatureBranch({ fork: true })
+  underHost.git(underHost.work, `git remote add contributor "${underHost.forkRemote}" && git remote set-url --push contributor git@github.com:group/github.com/someone/app.git`)
+  assert.match(underHost.setup().REASON, /pushes to git@github.com:group\/github.com\/someone\/app.git/, 'a network path that only ends with the host and the fork is another repository')
+  const second = repositoryWithFeatureBranch({ fork: true })
+  second.git(second.work, `git remote add contributor "${second.forkRemote}" && git remote set-url --add --push contributor "${second.forkRemote}" && git remote set-url --add --push contributor "${second.remote}"`)
+  assert.match(second.setup().REASON, /has a remote contributor for github.com\/someone\/app that pushes to .*acme\/app.git/, 'every push URL is checked, not the first')
+  const rewritten = repositoryWithFeatureBranch({ fork: true })
+  rewritten.git(rewritten.work, `git config url."${rewritten.remote}".pushInsteadOf "${rewritten.forkRemote}"`)
+  const added = rewritten.setup()
+  assert.match(added.REASON, /has a remote someone for github.com\/someone\/app that pushes to .*acme\/app.git/, 'a remote setup adds is checked too, after pushInsteadOf')
+  assert.equal(rewritten.git(rewritten.root, `git --git-dir="${rewritten.remote}" log -1 --format=%s feat`), 'feat')
+  const fileUrl = repositoryWithFeatureBranch({ fork: true })
+  fileUrl.git(fileUrl.work, `git remote add contributor "file://${fileUrl.forkRemote}"`)
+  assert.equal(fileUrl.setup().PUSH, 'git push contributor HEAD:refs/heads/feat', 'a file:// URL is a path, matched by its end')
+  const otherHost = repositoryWithFeatureBranch({ fork: true })
+  otherHost.git(otherHost.work, 'git remote add mirror https://gitlab.com/someone/app.git && git remote add lookalike https://notgithub.com/someone/app.git && git remote add nested https://github.com/group/github.com/someone/app.git')
+  assert.equal(otherHost.setup().PUSH, 'git push someone HEAD:refs/heads/feat', 'a remote on another host, one whose host only ends the same, or one whose path only ends the same, is not the fork')
+  const disabled = repositoryWithFeatureBranch()
+  disabled.git(disabled.work, 'git remote set-url --push origin DISABLE')
+  assert.match(disabled.setup().REASON, /has a remote origin for github.com\/acme\/app that pushes to DISABLE/)
+})
+
+test('a base branch the remote does not track is fetched to its remote-tracking ref', t => {
+  const f = repositoryWithFeatureBranch()
+  f.git(f.work, 'git config remote.origin.fetch +refs/heads/feat:refs/remotes/origin/feat && git update-ref -d refs/remotes/origin/main')
+  const out = f.setup()
+  assert.equal(out.STATUS, 'ready', out.stdout)
+  assert.equal(out.BASE, 'origin/main')
+  assert.ok(f.git(f.work, 'git rev-parse --verify --quiet refs/remotes/origin/main'))
 })
 
 test('run.sh prints one line on success and the tail on failure, keeping the exit code', t => {
@@ -430,4 +566,84 @@ test('a linked node_modules is not reused while a pinned node other than PATH\'s
   assert.doesNotMatch(out.INSTALL, /^linked/)
   assert.ok(!lstatSync(join(feature, 'node_modules')).isSymbolicLink())
   assert.equal(f.setup(f.work, env).INSTALL, 'reused', 'its own install stays')
+})
+
+const PIPELINE = join(SCRIPTS, 'gitlab_pipeline.py')
+const FAKE_GLAB_API = `#!/usr/bin/env bash
+[ "$1" = api ] || exit 64
+f="$FAKE_API/$(printf %s "$2" | tr / _)"
+n=$(( $(cat "$f.count" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$f.count"
+if [ -f "$f.$n" ]; then cat "$f.$n"; elif [ -f "$f" ]; then cat "$f"; else echo "404 $2" >&2; exit 1; fi
+`
+
+const gitlabApi = responses => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'loop-review-pipeline-')))
+  mkdirSync(join(root, 'bin'))
+  writeFileSync(join(root, 'bin', 'glab'), FAKE_GLAB_API)
+  chmodSync(join(root, 'bin', 'glab'), 0o755)
+  for (const [path, body] of Object.entries(responses)) writeFileSync(join(root, path.replaceAll('/', '_')), JSON.stringify(body))
+  return (timeout = 5000) => spawnSync('python3', [PIPELINE, 'group/sub/app', '7'], {
+    env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, FAKE_API: root, LOOP_REVIEW_POLL_SECONDS: '0.05' },
+    encoding: 'utf8',
+    timeout
+  })
+}
+
+const MR = 'projects/group%2Fsub%2Fapp/merge_requests/7'
+const pipeline = (sha, status, project_id = 1) => ({ id: 42, project_id, sha, status })
+
+test('gitlab_pipeline.py passes on a successful pipeline on the head commit', () => {
+  const result = gitlabApi({ [MR]: { sha: 'head', head_pipeline: pipeline('head', 'success') } })()
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout, 'pipeline 42 in project 1: success\n')
+})
+
+test('gitlab_pipeline.py fails on a finished pipeline that did not succeed', () => {
+  for (const status of ['failed', 'canceled', 'skipped', 'manual']) {
+    const result = gitlabApi({ [MR]: { sha: 'head', head_pipeline: pipeline('head', status) } })()
+    assert.equal(result.status, 1, status)
+    assert.equal(result.stdout, `pipeline 42 in project 1: ${status}\n`)
+  }
+})
+
+test('gitlab_pipeline.py waits while the pipeline runs, and reads the head again on every poll', () => {
+  const result = gitlabApi({
+    [`${MR}.1`]: { sha: 'old', head_pipeline: pipeline('old', 'running') },
+    [`${MR}.2`]: { sha: 'head', head_pipeline: pipeline('old', 'success') },
+    [`${MR}.3`]: { sha: 'head', head_pipeline: null },
+    [`${MR}.4`]: { sha: 'head', head_pipeline: pipeline('head', 'pending') },
+    [`${MR}.5`]: { sha: 'head', head_pipeline: pipeline('head', 'running') },
+    [MR]: { sha: 'head', head_pipeline: pipeline('head', 'failed') },
+    'projects/1/repository/commits/old': { parent_ids: ['base', 'older'] }
+  })()
+  assert.equal(result.status, 1, result.stderr)
+  assert.equal(result.stdout, 'pipeline 42 in project 1: failed\n', 'a finished pipeline on a commit the head replaced, no pipeline, and a running one are all waited on')
+})
+
+test('gitlab_pipeline.py follows a merged results pipeline in the project that ran it', () => {
+  const result = gitlabApi({
+    [MR]: { sha: 'head', head_pipeline: pipeline('merge', 'success', 99) },
+    'projects/99/repository/commits/merge': { parent_ids: ['base', 'head'] }
+  })()
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout, 'pipeline 42 in project 99: success\n')
+})
+
+test('gitlab_pipeline.py keeps waiting on a pipeline of a commit whose only parent is the head', () => {
+  const result = gitlabApi({
+    [MR]: { sha: 'head', head_pipeline: pipeline('child', 'success') },
+    'projects/1/repository/commits/child': { parent_ids: ['head'] }
+  })(1000)
+  assert.equal(result.signal, 'SIGTERM', 'a commit the head was rewound from is not a merged results commit')
+  assert.equal(result.stdout, '')
+})
+
+test('gitlab_pipeline.py keeps waiting on a merged results pipeline of an older head', () => {
+  const result = gitlabApi({
+    [MR]: { sha: 'head', head_pipeline: pipeline('merge', 'success') },
+    'projects/1/repository/commits/merge': { parent_ids: ['head', 'older'] }
+  })(1000)
+  assert.equal(result.signal, 'SIGTERM', 'a merge commit whose last parent is not the head is not this head\'s pipeline')
+  assert.equal(result.stdout, '')
 })
