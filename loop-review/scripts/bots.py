@@ -14,7 +14,8 @@ States, one BOT line each:
   reviewed   its check on the head completed and reviewed the commit
   running    its check on the head is queued or in progress
   asked      a person posted its request command after its last check and after
-             the head commit, and it has not answered with a rate limit
+             the head was pushed (its first check suite, else its commit time),
+             and it has not answered with a rate limit
   skipped    its check completed without the conclusion and title of a review
              (rate limited, skipped, paused, cancelled, failed, a usage limit),
              or it answered an ask with a rate limit
@@ -190,7 +191,7 @@ def approval_state(login, bot, reviews, comments, moment):
     return 'approving'
 
 
-def bot_state(login, reviews, comments, check_runs, previous_checks, head_date, moment):
+def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, moment):
     if login not in REVIEW_BOTS:
         return dict(login=login, state='untracked', detail='')
     bot = REVIEW_BOTS[login]
@@ -212,21 +213,21 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, head_date, 
     ask = latest(asks, 'created_at')
     replies = rate_limit_replies(login, comments, asks)
     reply = latest(replies, 'created_at')
-    asked_since_check = ask is not None and ask['created_at'] > max((check or {}).get('started_at') or '', head_date)
+    asked_since_check = ask is not None and ask['created_at'] > max((check or {}).get('started_at') or '', pushed_at)
     answered = asked_since_check and reply is not None and answers(reply, ask)
     if asked_since_check and not answered and (moment - parse_time(ask['created_at'])).total_seconds() <= ASK_EXPIRY_SECONDS:
         return {**result, 'state': 'asked'}
-    if len(spent_asks(asks, replies, asks_since(checks, head_date))) >= MAX_ASKS_PER_HEAD:
+    if len(spent_asks(asks, replies, asks_since(checks, pushed_at))) >= MAX_ASKS_PER_HEAD:
         return result
     return {**result, 'retry': retry_seconds(reply, moment), 'ask': bot['commands'][0]}
 
 
-def asks_since(head_checks, head_date):
-    return min((check.get('started_at') or head_date for check in head_checks), default=head_date)
+def asks_since(head_checks, pushed_at):
+    return min((check['started_at'] for check in head_checks), default=pushed_at)
 
 
-def bot_states(reviews, comments, check_runs, previous_checks, head_date, moment):
-    return [bot_state(login, reviews, comments, check_runs, previous_checks, head_date, moment) for login in review_bots(reviews, comments, check_runs, previous_checks)]
+def bot_states(reviews, comments, check_runs, previous_checks, pushed_at, moment):
+    return [bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, moment) for login in review_bots(reviews, comments, check_runs, previous_checks)]
 
 
 def all_pages(path):
@@ -240,8 +241,13 @@ def read_pull_request(pr):
                            '-F', f'owner={owner}', '-F', f'name={name}', '-F', f"number={pr['number']}"]))
     pull = data['data']['repository']['pullRequest']
     commits = [node['commit'] for node in pull['commits']['nodes']]
-    return dict(state=pull['state'], head=pull['headRefOid'], head_date=commits[-1]['committedDate'],
-                previous=commits[-2]['oid'] if len(commits) == 2 else None)
+    return dict(state=pull['state'], head=pull['headRefOid'], previous=commits[-2]['oid'] if len(commits) == 2 else None,
+                committed_at=commits[-1]['committedDate'])
+
+
+def first_check_suite(pr, head):
+    return run(['gh', 'api', f"repos/{pr['slug']}/commits/{head}/check-suites?per_page=100",
+                '--jq', '[.check_suites[].created_at] | min // empty']).strip()
 
 
 def read_states(pr, pull):
@@ -251,7 +257,7 @@ def read_states(pr, pull):
     comments = all_pages(f'{repo}/issues/{number}/comments?per_page=100')
     check_runs = all_pages(f'{repo}/commits/{head}/check-runs?per_page=100&filter=all')
     previous_checks = all_pages(f'{repo}/commits/{previous}/check-runs?per_page=100') if previous else []
-    return bot_states(reviews, comments, check_runs, previous_checks, pull['head_date'], now())
+    return bot_states(reviews, comments, check_runs, previous_checks, pull['pushed_at'], now())
 
 
 def worth_waiting(states, waited):
@@ -310,6 +316,7 @@ def main(argv):
         if pull['state'] != 'OPEN':
             print(f"STATE={pull['state']}\nSTATUS=closed")
             return 0
+        pull = {**pull, 'pushed_at': first_check_suite(pr, pull['head']) or pull['committed_at']}
         text, code = report(pull['head'], poll(pr, pull, wait_seconds))
         print(text)
         return code
