@@ -97,18 +97,22 @@ def read_meta(pr):
     if pr['kind'] == 'github':
         fields = 'state,title,headRefName,baseRefName,isCrossRepository,headRepository,headRepositoryOwner,maintainerCanModify'
         data = json.loads(run(['gh', 'pr', 'view', pr_url(pr), '--json', fields]))
+        if data['state'] != 'OPEN':
+            return dict(open=False, state=data['state'])
         fork = data['isCrossRepository']
-        if fork and not data['headRepository']:
+        if not data['headRepository']:
             raise Blocked(f"{pr_url(pr)} comes from a fork that was deleted: there is no branch to review or push to")
         head_slug = f"{data['headRepositoryOwner']['login']}/{data['headRepository']['name']}" if fork else pr['slug']
-        return dict(open=data['state'] == 'OPEN', state=data['state'], title=data['title'],
+        return dict(open=True, state=data['state'], title=data['title'],
                     head=data['headRefName'], base=data['baseRefName'], fork=fork, head_slug=head_slug,
                     can_push=not fork or bool(data.get('maintainerCanModify')))
     project = urllib.parse.quote(pr['slug'], safe='')
     data = json.loads(run(['glab', 'api', f"projects/{project}/merge_requests/{pr['number']}"]))
+    if data['state'] != 'opened':
+        return dict(open=False, state=data['state'])
     fork = data['source_project_id'] != data['target_project_id']
     head_slug = json.loads(run(['glab', 'api', f"projects/{data['source_project_id']}"]))['path_with_namespace'] if fork else pr['slug']
-    return dict(open=data['state'] == 'opened', state=data['state'], title=data['title'],
+    return dict(open=True, state=data['state'], title=data['title'],
                 head=data['source_branch'], base=data['target_branch'], fork=fork, head_slug=head_slug,
                 can_push=not fork or bool(data.get('allow_collaboration')))
 

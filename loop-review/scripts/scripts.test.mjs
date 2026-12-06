@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -250,6 +250,13 @@ test('a GitLab merge request in a nested group is read through glab', t => {
 test('a closed pull request, one from a fork without maintainer edits, or something that is not one, stops before touching any tree', t => {
   const closed = repositoryWithFeatureBranch({ state: 'MERGED' }).setup()
   assert.match(closed.REASON, /is MERGED, not open/)
+  const mergedFromDeletedFork = repositoryWithFeatureBranch({ state: 'MERGED', fork: true })
+  const merged = JSON.parse(readFileSync(mergedFromDeletedFork.env.FAKE_META, 'utf8'))
+  writeFileSync(mergedFromDeletedFork.env.FAKE_META, JSON.stringify({ ...merged, headRepository: null, headRepositoryOwner: null }))
+  assert.match(mergedFromDeletedFork.setup().REASON, /is MERGED, not open/)
+  const closedFromDeletedFork = repositoryWithFeatureBranch({ kind: 'gitlab', state: 'closed', fork: true })
+  rmSync(closedFromDeletedFork.env.FAKE_PROJECT)
+  assert.match(closedFromDeletedFork.setup().REASON, /is closed, not open/)
   for (const kind of ['github', 'gitlab']) {
     const locked = repositoryWithFeatureBranch({ kind, fork: true, maintainerEdits: false })
     const out = locked.setup()
