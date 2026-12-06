@@ -77,7 +77,10 @@ const repositoryWithFeatureBranch = ({ kind = 'github', slug = 'acme/app', state
     : { state: state ?? 'opened', title: 'Add feat', source_branch: 'feat', target_branch: 'main', source_project_id: fork ? 2 : 1, target_project_id: 1, allow_collaboration: fork && maintainerEdits }
   writeFileSync(env.FAKE_META, JSON.stringify(meta))
   writeFileSync(env.FAKE_PROJECT, JSON.stringify({ path_with_namespace: `${forkOwner}/${name}` }))
-  const git = (cwd, script) => execFileSync('bash', ['-ec', script], { cwd, env, encoding: 'utf8' }).trim()
+  const git = (cwd, script) => {
+    assert.ok(cwd, 'a fixture command needs its directory, or it runs in the repository under test')
+    return execFileSync('bash', ['-ec', script], { cwd, env, encoding: 'utf8' }).trim()
+  }
   git(root, `git init -q --bare -b main "${remote}"
     git clone -q "${remote}" seed && cd seed
     echo '{"name":"app","packageManager":"pnpm@9.0.0"}' > package.json
@@ -173,6 +176,7 @@ test('a second run reuses the review tree, keeps its unpushed fixes and does not
   const f = repositoryWithFeatureBranch()
   f.git(f.work, 'git switch -q feat && echo wip >> feat.txt')
   const first = f.setup()
+  assert.equal(first.STATUS, 'ready', first.stdout)
   f.git(first.TREE, 'echo fix > fix.txt && git add fix.txt && git commit -qm fix')
   f.pushRemote('true')
   const second = f.setup()
