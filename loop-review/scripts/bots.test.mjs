@@ -112,6 +112,7 @@ test('pull request 39 after the second ask: CodeRabbit accepted, so wait for its
 
 test('--wait polls an asked bot until its new check lands, then the head is reviewed', () => {
   const { code, out, checkReads } = bots({
+    reviews: [],
     checks: [checksOf('b46d471-when-the-run-ended'), checksOf('b46d471-when-the-run-ended'), checksOf('b46d471')],
     comments: commentsBefore(SECOND_ASK_REPLIED),
     now: SECOND_ASK_REPLIED,
@@ -321,7 +322,8 @@ test('a bot reply on the head is not a review when its check skipped the head', 
 
 test('CodeRabbit reviewed the head but still requests changes: say how to approve once its threads are addressed', () => {
   const { code, out } = bots({ checks: [checksOf('b46d471')] })
-  assert.equal(code, 0, out)
+  assert.equal(code, 3, out)
+  assert.deepEqual(lines(out).slice(-1), ['STATUS=pending'])
   assert.match(out, /^BOT=coderabbitai\[bot\] STATE=reviewed CHECK=CodeRabbit: Finished\nAPPROVE=coderabbitai\[bot\] @coderabbitai approve$/m)
   const replied = bots({ checks: [checksOf('b46d471')], reviews: [...REVIEWS, botReview('coderabbitai[bot]', 'COMMENTED', '2026-12-06T19:03:23Z')] })
   assert.match(replied.out, /^APPROVE=/m)
@@ -374,7 +376,7 @@ test('it reads the pull request it is given, its head commit, and every page', (
     'api --paginate --slurp repos/microlinkhq/skills/commits/b46d471/check-runs?per_page=100&filter=all',
     'api --paginate --slurp repos/microlinkhq/skills/commits/prev000/check-runs?per_page=100'
   ])
-  const first = bots({ commits: ['b46d471'] })
+  const first = bots({ commits: ['b46d471'], reviews: [] })
   assert.equal(first.code, 0, first.out)
   assert.equal(first.calls.length, 4)
   assert.ok(first.calls.every(call => !call.includes('prev000') && !call.includes('/None/')), first.calls.join('\n'))
@@ -437,6 +439,17 @@ test('a bot with a check on the previous commit is waited for before its check o
   const waited = bots({ reviews: [], comments: [], checks: [[], [bugbot({ status: 'queued', conclusion: null })], [bugbot()]], previous: [bugbot()], args: [PR, '--wait', '30'] })
   assert.equal(waited.code, 0, waited.out)
   assert.equal(stateOf(waited.out, 'cursor[bot]'), 'reviewed')
+})
+
+test('a bot with no check on the head is asked twice since its check on the previous commit, then left to a person', () => {
+  const previous = [bugbot({ started: '2026-12-06T15:00:00Z' })]
+  const asks = [person('bugbot run', '2026-12-06T15:10:00Z'), person('bugbot run', '2026-12-06T15:30:00Z')]
+  const capped = bots({ reviews: [], comments: asks, checks: [[]], previous, now: '2026-12-06T15:50:00Z' })
+  assert.equal(capped.code, 3)
+  assert.equal(stateOf(capped.out, 'cursor[bot]'), 'missing')
+  assert.doesNotMatch(capped.out, /^(ASK|RETRY)=/m)
+  const olderAsks = bots({ reviews: [], comments: [person('bugbot run', '2026-12-06T14:10:00Z'), person('bugbot run', '2026-12-06T14:30:00Z')], checks: [[]], previous, now: '2026-12-06T15:50:00Z' })
+  assert.match(olderAsks.out, /^ASK=cursor\[bot\] bugbot run$/m)
 })
 
 test('a closed pull request, a GitLab merge request and bad input', () => {

@@ -583,7 +583,7 @@ test('review-wait gives up once Orca has failed for five minutes, or past the ti
   const { resolve, setState } = setup(t)
   setState({ review: { ...RUNNING, startedAt: Date.now(), failingSince: Date.now() - 5 * 60 * 1000 } })
   assert.deepEqual(resolve(['review-wait'], ORCA_DOWN).json.final, true)
-  setState({ review: { ...RUNNING, startedAt: Date.now() - 3 * 60 * 60 * 1000 - 1000 } })
+  setState({ review: { ...RUNNING, startedAt: Date.now() - 8 * 60 * 60 * 1000 - 1000 } })
   assert.deepEqual(resolve(['review-wait'], ORCA_DOWN).json.final, true)
 })
 
@@ -654,7 +654,7 @@ test('review-stop counts a finished review as not forced, and a vanished reviewe
 
 test('a stuck reviewer is stopped by closing its tab', t => {
   const { resolve, setState, calls } = setup(t)
-  setState({ review: { ...RUNNING, startedAt: Date.now() - 3 * 60 * 60 * 1000 - 1000 } })
+  setState({ review: { ...RUNNING, startedAt: Date.now() - 8 * 60 * 60 * 1000 - 1000 } })
   const stopped = resolve(['review-stop'], {
     'orca agent list': reviewer('working'),
     'orca terminal show': ALIVE,
@@ -1475,7 +1475,7 @@ test('a prompt Orca did not deliver keeps the reviewer on record when its tab wi
 
 test('review-stop records a reviewer stopped at the time limit as timedOut', t => {
   const { resolve, setState } = setup(t)
-  setState({ review: { ...RUNNING, startedAt: Date.now() - 3 * 60 * 60 * 1000 - 5000 } })
+  setState({ review: { ...RUNNING, startedAt: Date.now() - 8 * 60 * 60 * 1000 - 5000 } })
   const { json } = resolve(['review-stop'], {
     'orca agent list': reviewer('working'),
     'orca terminal show': ALIVE,
@@ -1562,7 +1562,7 @@ test('review-stop falls back to the stored handle when Orca cannot list terminal
 
 test('review-stop keeps a waiting reviewer as waiting past the time limit, so its question is escalated', t => {
   const { resolve, setState } = setup(t)
-  setState({ review: { ...RUNNING, startedAt: Date.now() - 3 * 60 * 60 * 1000 - 5000 } })
+  setState({ review: { ...RUNNING, startedAt: Date.now() - 8 * 60 * 60 * 1000 - 5000 } })
   const { json } = resolve(['review-stop'], {
     'orca agent list': reviewer('waiting', 'Allow git push?'),
     'orca terminal show': ALIVE,

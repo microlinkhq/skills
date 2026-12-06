@@ -45,7 +45,7 @@ const REVIEW_AUTOPILOT = /\*\*Autopilot:\*\*\s*([^\n]+)/
 const LIVE_AGENT_STATES = new Set(['working', 'waiting', 'blocked'])
 
 export const MAX_REVIEWS_PER_PULL_REQUEST = 3
-export const REVIEW_CAP_SECONDS = 3 * 60 * 60
+export const REVIEW_CAP_SECONDS = 8 * 60 * 60
 export const STUCK_STARTING_SECONDS = 3 * 60
 export const STALLED_IDLE_SECONDS = 75 * 60
 export const UNREACHABLE_SECONDS = 5 * 60

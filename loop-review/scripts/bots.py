@@ -35,7 +35,8 @@ command that approves (CodeRabbit resolves its threads and approves):
   APPROVE=<login> <command>   post it once every one of its threads is addressed;
                               it shows again when the bot has not approved in 15 minutes
 
-STATUS=reviewed (exit 0) when no known bot is running, asked, skipped or missing.
+STATUS=reviewed (exit 0) when no known bot is running, asked, approving, skipped
+or missing, and none has an APPROVE to post.
 STATUS=pending (exit 3) otherwise. --wait polls while a bot is running or asked,
 and while a bot is missing for the first MISSING_GRACE_SECONDS (a check appears
 seconds after a push), for at most that many seconds.
@@ -186,7 +187,7 @@ def approval_state(login, bot, reviews, comments, moment):
     return 'approving'
 
 
-def bot_state(login, reviews, comments, check_runs, moment):
+def bot_state(login, reviews, comments, check_runs, previous_checks, moment):
     if login not in REVIEW_BOTS:
         return dict(login=login, state='untracked', detail='')
     bot = REVIEW_BOTS[login]
@@ -209,14 +210,20 @@ def bot_state(login, reviews, comments, check_runs, moment):
     answered = asked_since_check and reply is not None and answers(reply, ask)
     if asked_since_check and not answered and (moment - parse_time(ask['created_at'])).total_seconds() <= ASK_EXPIRY_SECONDS:
         return {**result, 'state': 'asked'}
-    first_check = min((check.get('started_at') or '' for check in checks), default=None)
-    if first_check is not None and len(spent_asks(asks, replies, first_check)) >= MAX_ASKS_PER_HEAD:
+    if len(spent_asks(asks, replies, asks_since(checks, own_checks(bot, previous_checks)))) >= MAX_ASKS_PER_HEAD:
         return result
     return {**result, 'retry': retry_seconds(reply, moment), 'ask': bot['commands'][0]}
 
 
+def asks_since(head_checks, previous_checks):
+    if head_checks:
+        return min(check.get('started_at') or '' for check in head_checks)
+    previous = latest_check(previous_checks)
+    return (previous or {}).get('started_at') or ''
+
+
 def bot_states(reviews, comments, check_runs, previous_checks, moment):
-    return [bot_state(login, reviews, comments, check_runs, moment) for login in review_bots(reviews, comments, check_runs, previous_checks)]
+    return [bot_state(login, reviews, comments, check_runs, previous_checks, moment) for login in review_bots(reviews, comments, check_runs, previous_checks)]
 
 
 def all_pages(path):
@@ -272,7 +279,7 @@ def bot_lines(bot):
 
 def report(head, states):
     lines = [f'HEAD={head}', *(line for bot in states for line in bot_lines(bot))]
-    pending = any(bot['state'] in GATING_STATES for bot in states)
+    pending = any(bot['state'] in GATING_STATES or bot.get('approve') for bot in states)
     lines.append(f"STATUS={'pending' if pending else 'reviewed'}")
     return '\n'.join(lines), EXIT_PENDING if pending else 0
 
