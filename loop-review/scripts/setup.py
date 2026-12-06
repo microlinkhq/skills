@@ -120,15 +120,15 @@ def read_meta(pr):
 def remote_for(repo, pr, slug=None):
     """The remote of `repo` that fetches from the pull request's repository, or from `slug` on the same host."""
     return next((name for name in git(repo, 'remote').split()
-                 if points_at(git(repo, 'remote', 'get-url', name), pr['host'], slug or pr['slug'])), None)
+                 if points_at(git(repo, 'remote', 'get-url', name), f"{pr['host']}/{slug or pr['slug']}")), None)
 
 
-def points_at(url, host, slug):
+def points_at(url, path):
+    """`url` ends in `path`: host/owner/name, or owner/name to accept any spelling of the host, such as an SSH alias."""
     url = re.sub(r'\.git$', '', url.rstrip('/')).lower()
     url = re.sub(r'^[a-z+]+://([^@/]+@)?', '', url)
     url = re.sub(r'^[^/@]+@([^:/]+):', r'\1/', url)
-    wanted = f'{host}/{slug}'.lower()
-    return url == wanted or url.endswith('/' + wanted)
+    return url == path.lower() or url.endswith('/' + path.lower())
 
 
 def head_remote(repo, pr, base_remote, head_slug):
@@ -136,7 +136,7 @@ def head_remote(repo, pr, base_remote, head_slug):
     found = remote_for(repo, pr, head_slug)
     if found:
         push_url = git(repo, 'remote', 'get-url', '--push', found)
-        if not points_at(push_url, pr['host'], head_slug):
+        if not points_at(push_url, head_slug):
             raise Blocked(f"{repo} has a remote {found} that fetches from {pr['host']}/{head_slug} but pushes to {push_url}: point its push URL there, then run again")
         return found
     name = head_slug.split('/')[0]

@@ -306,7 +306,7 @@ for (const kind of ['github', 'gitlab']) test(`a ${kind} pull request from a for
   assert.equal(f.git(f.work, 'git remote').split('\n').sort().join(' '), 'origin someone', 'the fork remote is added once')
 })
 
-test('a fork remote that already exists under another name, fetching other branches only, is used; a clashing name, or one that pushes elsewhere, stops', t => {
+test('a fork remote that already exists under another name, fetching other branches only or pushing through an SSH alias, is used; a clashing name, or one that pushes elsewhere, stops', t => {
   const named = repositoryWithFeatureBranch({ fork: true })
   named.git(named.work, `git remote add -t main contributor "${named.forkRemote}" && git remote set-url --push origin DISABLE`)
   const reused = named.setup()
@@ -324,6 +324,16 @@ test('a fork remote that already exists under another name, fetching other branc
   assert.equal(misrouted.STATUS, 'blocked')
   assert.match(misrouted.REASON, /has a remote contributor that fetches from github.com\/someone\/app but pushes to .*acme\/app.git: point its push URL there/)
   assert.equal(pushesToBase.git(pushesToBase.root, `git --git-dir="${pushesToBase.remote}" log -1 --format=%s feat`), 'feat')
+  const alias = repositoryWithFeatureBranch({ fork: true })
+  const fakeSsh = join(alias.root, 'bin', 'fake-ssh')
+  writeFileSync(fakeSsh, `#!/usr/bin/env bash\ncd "${join(alias.root, 'remotes', 'github.com')}" && shift && exec sh -c "$*"\n`)
+  chmodSync(fakeSsh, 0o755)
+  alias.git(alias.work, `git remote add contributor "${alias.forkRemote}" && git remote set-url --push contributor git@github.com-work:someone/app.git`)
+  const sshEnv = { GIT_SSH_COMMAND: fakeSsh, GIT_SSH_VARIANT: 'simple' }
+  const viaAlias = alias.setup(alias.work, sshEnv)
+  assert.equal(viaAlias.STATUS, 'ready', viaAlias.stdout)
+  alias.git(alias.review, `echo fix > fix.txt && git add fix.txt && git commit -qm fix && GIT_SSH_COMMAND="${fakeSsh}" GIT_SSH_VARIANT=simple ${viaAlias.PUSH} -q`)
+  assert.equal(alias.git(alias.root, `git --git-dir="${alias.forkRemote}" log -1 --format=%s feat`), 'fix', 'a push URL through an SSH host alias reaches the fork')
   const disabled = repositoryWithFeatureBranch()
   disabled.git(disabled.work, 'git remote set-url --push origin DISABLE')
   assert.match(disabled.setup().REASON, /has a remote origin that fetches from github.com\/acme\/app but pushes to DISABLE/)
