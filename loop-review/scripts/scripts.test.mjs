@@ -128,7 +128,6 @@ test('the worktree the feature was written in is reviewed in place, with no clon
   assert.equal(out.TREE, feature)
   assert.equal(out.TREE_KIND, 'feature')
   assert.equal(out.BRANCH, 'feat')
-  assert.equal(out.HEAD_REPO, 'acme/app')
   assert.equal(out.PUSH, 'git push origin HEAD:refs/heads/feat')
   assert.equal(out.PULL, 'git pull --rebase origin feat')
   assert.equal(out.UNPUSHED, '0')
@@ -292,7 +291,6 @@ for (const kind of ['github', 'gitlab']) test(`a ${kind} pull request from a for
   assert.equal(out.TREE_KIND, 'review')
   assert.equal(out.BRANCH, 'loop-review/7')
   assert.equal(out.BASE, 'origin/main')
-  assert.equal(out.HEAD_REPO, 'someone/app')
   assert.equal(out.PUSH, 'git push someone HEAD:refs/heads/feat')
   assert.equal(out.PULL, 'git pull --rebase someone feat')
   assert.ok(existsSync(join(f.review, 'fork.txt')), "the fork's commit is in the review tree")
@@ -326,7 +324,7 @@ test('a fork remote that already exists under another name, fetching other branc
   assert.equal(pushesToBase.git(pushesToBase.root, `git --git-dir="${pushesToBase.remote}" log -1 --format=%s feat`), 'feat')
   const alias = repositoryWithFeatureBranch({ fork: true })
   const fakeSsh = join(alias.root, 'bin', 'fake-ssh')
-  writeFileSync(fakeSsh, `#!/usr/bin/env bash\ncd "${join(alias.root, 'remotes', 'github.com')}" && shift && exec sh -c "$*"\n`)
+  writeFileSync(fakeSsh, `#!/usr/bin/env bash\ncd "${join(alias.root, 'remotes', 'github.com')}" && shift && exec sh -c "$(printf %s "$*" | sed "s#'/#'#")"\n`)
   chmodSync(fakeSsh, 0o755)
   alias.git(alias.work, `git remote add contributor "${alias.forkRemote}" && git remote set-url --push contributor git@github.com-work:someone/app.git`)
   const sshEnv = { GIT_SSH_COMMAND: fakeSsh, GIT_SSH_VARIANT: 'simple' }
@@ -334,12 +332,21 @@ test('a fork remote that already exists under another name, fetching other branc
   assert.equal(viaAlias.STATUS, 'ready', viaAlias.stdout)
   alias.git(alias.review, `echo fix > fix.txt && git add fix.txt && git commit -qm fix && GIT_SSH_COMMAND="${fakeSsh}" GIT_SSH_VARIANT=simple ${viaAlias.PUSH} -q`)
   assert.equal(alias.git(alias.root, `git --git-dir="${alias.forkRemote}" log -1 --format=%s feat`), 'fix', 'a push URL through an SSH host alias reaches the fork')
+  alias.git(alias.work, 'git remote set-url --push contributor github.com-work:someone/app.git')
+  const userless = alias.setup(alias.work, sshEnv)
+  assert.equal(userless.STATUS, 'ready', `an scp URL with no user reaches the fork too: ${userless.stdout}`)
+  alias.git(alias.work, 'git remote set-url --push contributor ssh://git@github.com-work/someone/app.git')
+  const sshUrl = alias.setup(alias.work, sshEnv)
+  assert.equal(sshUrl.STATUS, 'ready', `an ssh:// URL through the alias reaches the fork too: ${sshUrl.stdout}`)
   const lookalike = repositoryWithFeatureBranch({ fork: true })
   lookalike.git(lookalike.work, `git remote add contributor "${lookalike.forkRemote}" && git remote set-url --push contributor git@github.com:notsomeone/app.git`)
   assert.match(lookalike.setup().REASON, /has a remote contributor for github.com\/someone\/app that pushes to git@github.com:notsomeone\/app.git/)
   const nested = repositoryWithFeatureBranch({ fork: true })
   nested.git(nested.work, `git remote add contributor "${nested.forkRemote}" && git remote set-url --push contributor git@github.com-work:group/someone/app.git`)
   assert.match(nested.setup().REASON, /pushes to git@github.com-work:group\/someone\/app.git/, 'another namespace is another repository, whatever the host spelling')
+  const underHost = repositoryWithFeatureBranch({ fork: true })
+  underHost.git(underHost.work, `git remote add contributor "${underHost.forkRemote}" && git remote set-url --push contributor git@github.com:group/github.com/someone/app.git`)
+  assert.match(underHost.setup().REASON, /pushes to git@github.com:group\/github.com\/someone\/app.git/, 'a network path that only ends with the host and the fork is another repository')
   const second = repositoryWithFeatureBranch({ fork: true })
   second.git(second.work, `git remote add contributor "${second.forkRemote}" && git remote set-url --add --push contributor "${second.forkRemote}" && git remote set-url --add --push contributor "${second.remote}"`)
   assert.match(second.setup().REASON, /has a remote contributor for github.com\/someone\/app that pushes to .*acme\/app.git/, 'every push URL is checked, not the first')
@@ -348,9 +355,12 @@ test('a fork remote that already exists under another name, fetching other branc
   const added = rewritten.setup()
   assert.match(added.REASON, /has a remote someone for github.com\/someone\/app that pushes to .*acme\/app.git/, 'a remote setup adds is checked too, after pushInsteadOf')
   assert.equal(rewritten.git(rewritten.root, `git --git-dir="${rewritten.remote}" log -1 --format=%s feat`), 'feat')
+  const fileUrl = repositoryWithFeatureBranch({ fork: true })
+  fileUrl.git(fileUrl.work, `git remote add contributor "file://${fileUrl.forkRemote}"`)
+  assert.equal(fileUrl.setup().PUSH, 'git push contributor HEAD:refs/heads/feat', 'a file:// URL is a path, matched by its end')
   const otherHost = repositoryWithFeatureBranch({ fork: true })
-  otherHost.git(otherHost.work, 'git remote add mirror https://gitlab.com/someone/app.git && git remote add lookalike https://notgithub.com/someone/app.git')
-  assert.equal(otherHost.setup().PUSH, 'git push someone HEAD:refs/heads/feat', 'a remote on another host, or one whose host only ends the same, is not the fork')
+  otherHost.git(otherHost.work, 'git remote add mirror https://gitlab.com/someone/app.git && git remote add lookalike https://notgithub.com/someone/app.git && git remote add nested https://github.com/group/github.com/someone/app.git')
+  assert.equal(otherHost.setup().PUSH, 'git push someone HEAD:refs/heads/feat', 'a remote on another host, one whose host only ends the same, or one whose path only ends the same, is not the fork')
   const disabled = repositoryWithFeatureBranch()
   disabled.git(disabled.work, 'git remote set-url --push origin DISABLE')
   assert.match(disabled.setup().REASON, /has a remote origin for github.com\/acme\/app that pushes to DISABLE/)
@@ -556,4 +566,75 @@ test('a linked node_modules is not reused while a pinned node other than PATH\'s
   assert.doesNotMatch(out.INSTALL, /^linked/)
   assert.ok(!lstatSync(join(feature, 'node_modules')).isSymbolicLink())
   assert.equal(f.setup(f.work, env).INSTALL, 'reused', 'its own install stays')
+})
+
+const PIPELINE = join(SCRIPTS, 'gitlab_pipeline.py')
+const FAKE_GLAB_API = `#!/usr/bin/env bash
+[ "$1" = api ] || exit 64
+f="$FAKE_API/$(printf %s "$2" | tr / _)"
+n=$(( $(cat "$f.count" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$f.count"
+if [ -f "$f.$n" ]; then cat "$f.$n"; elif [ -f "$f" ]; then cat "$f"; else echo "404 $2" >&2; exit 1; fi
+`
+
+const gitlabApi = responses => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'loop-review-pipeline-')))
+  mkdirSync(join(root, 'bin'))
+  writeFileSync(join(root, 'bin', 'glab'), FAKE_GLAB_API)
+  chmodSync(join(root, 'bin', 'glab'), 0o755)
+  for (const [path, body] of Object.entries(responses)) writeFileSync(join(root, path.replaceAll('/', '_')), JSON.stringify(body))
+  return (timeout = 5000) => spawnSync('python3', [PIPELINE, 'group/sub/app', '7'], {
+    env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, FAKE_API: root, LOOP_REVIEW_POLL_SECONDS: '0.05' },
+    encoding: 'utf8',
+    timeout
+  })
+}
+
+const MR = 'projects/group%2Fsub%2Fapp/merge_requests/7'
+const pipeline = (sha, status, project_id = 1) => ({ id: 42, project_id, sha, status })
+
+test('gitlab_pipeline.py passes on a successful pipeline on the head commit', () => {
+  const result = gitlabApi({ [MR]: { sha: 'head', head_pipeline: pipeline('head', 'success') } })()
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout, 'pipeline 42 in project 1: success\n')
+})
+
+test('gitlab_pipeline.py fails on a finished pipeline that did not succeed', () => {
+  for (const status of ['failed', 'canceled', 'skipped', 'manual']) {
+    const result = gitlabApi({ [MR]: { sha: 'head', head_pipeline: pipeline('head', status) } })()
+    assert.equal(result.status, 1, status)
+    assert.equal(result.stdout, `pipeline 42 in project 1: ${status}\n`)
+  }
+})
+
+test('gitlab_pipeline.py waits while the pipeline runs, and reads the head again on every poll', () => {
+  const result = gitlabApi({
+    [`${MR}.1`]: { sha: 'old', head_pipeline: pipeline('old', 'running') },
+    [`${MR}.2`]: { sha: 'head', head_pipeline: pipeline('old', 'success') },
+    [`${MR}.3`]: { sha: 'head', head_pipeline: null },
+    [`${MR}.4`]: { sha: 'head', head_pipeline: pipeline('head', 'pending') },
+    [`${MR}.5`]: { sha: 'head', head_pipeline: pipeline('head', 'running') },
+    [MR]: { sha: 'head', head_pipeline: pipeline('head', 'failed') },
+    'projects/1/repository/commits/old': { parent_ids: ['base', 'older'] }
+  })()
+  assert.equal(result.status, 1, result.stderr)
+  assert.equal(result.stdout, 'pipeline 42 in project 1: failed\n', 'a finished pipeline on a commit the head replaced, no pipeline, and a running one are all waited on')
+})
+
+test('gitlab_pipeline.py follows a merged results pipeline in the project that ran it', () => {
+  const result = gitlabApi({
+    [MR]: { sha: 'head', head_pipeline: pipeline('merge', 'success', 99) },
+    'projects/99/repository/commits/merge': { parent_ids: ['base', 'head'] }
+  })()
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout, 'pipeline 42 in project 99: success\n')
+})
+
+test('gitlab_pipeline.py keeps waiting on a merged results pipeline of an older head', () => {
+  const result = gitlabApi({
+    [MR]: { sha: 'head', head_pipeline: pipeline('merge', 'success') },
+    'projects/1/repository/commits/merge': { parent_ids: ['head', 'older'] }
+  })(1000)
+  assert.equal(result.signal, 'SIGTERM', 'a merge commit whose last parent is not the head is not this head\'s pipeline')
+  assert.equal(result.stdout, '')
 })

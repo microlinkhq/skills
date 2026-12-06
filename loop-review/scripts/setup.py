@@ -50,6 +50,7 @@ NODE_BIN_FILE = 'node-bin'
 NODE_MAJOR_PIN = re.compile(r'^\s*[\^~=]?v?(\d+)(?:\.(?:x|\*|0))*\s*$')
 NODE_VERSION_TIMEOUT = 10
 DIFFSTAT_LINES = 30
+NETWORK_URL = re.compile(r'^(?!file://)[^/:]+:', re.IGNORECASE)
 LOG_TAIL_LINES = 30
 
 
@@ -125,18 +126,23 @@ def remote_for(repo, pr, slug=None):
 
 def host_and_path(url):
     url = re.sub(r'\.git$', '', url.rstrip('/')).lower()
-    url = re.sub(r'^[a-z+]+://([^@/]+@)?', '', url)
-    return re.sub(r'^[^/@]+@([^:/]+):', r'\1/', url)
+    if '://' in url:
+        return re.sub(r'^[a-z+]+://([^@/]+@)?', '', url)
+    return re.sub(r'^([^/@:]+@)?([^/:]+):', r'\2/', url)
+
+
+def is_network(url):
+    return bool(NETWORK_URL.match(url))
 
 
 def points_at(url, host, slug):
-    url, wanted = host_and_path(url), f'{host}/{slug}'.lower()
-    return url == wanted or url.endswith('/' + wanted)
+    path, wanted = host_and_path(url), f'{host}/{slug}'.lower()
+    return path == wanted if is_network(url) else path.endswith('/' + wanted)
 
 
 def pushes_to(url, host, slug):
     """`url` reaches `slug`, through `host` or another spelling of it such as an SSH alias, whose path is exactly `slug`."""
-    return points_at(url, host, slug) or host_and_path(url).partition('/')[2] == slug.lower()
+    return host_and_path(url).partition('/')[2] == slug.lower() if is_network(url) else points_at(url, host, slug)
 
 
 def head_remote(repo, pr, base_remote, head_slug):
@@ -489,7 +495,6 @@ def main(argv):
         f'TREE_KIND={kind}',
         f"BRANCH={git(tree, 'branch', '--show-current')}",
         f'BASE={base}',
-        f"HEAD_REPO={meta['head_slug']}",
         f"PUSH=git push {remote} HEAD:refs/heads/{meta['head']}",
         f"PULL=git pull --rebase {remote} {meta['head']}",
         f'UNPUSHED={ahead}',
