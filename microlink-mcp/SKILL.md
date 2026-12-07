@@ -80,7 +80,7 @@ Local checkout:
 | `microlink_get_checkout_session` | dashboard Checkout API | `open` / `paid` / `ready` / `expired` |
 | `microlink_metadata` | `metadata(url)` | title, description, image, logo, … |
 | `microlink_logo` | `logo(url)` | logo asset or `null`; `square` prefers icon variant |
-| `microlink_markdown` / `_html` / `_text` | `markdown` / `html` / `text` | page content string or `null` |
+| `microlink_markdown` / `_html` / `_text` | `markdown` / `html` / `text` | page content string or `null`; `microlink_markdown` with `chunk` (`true` or `{ tokens, overlap }`) → `{ text, tokens, headings }[]` |
 | `microlink_screenshot` | `screenshot(url)` | asset (`url`, `type`, `width`, `height`, `size`) |
 | `microlink_pdf` | `pdf(url)` | PDF asset |
 | `microlink_embed` | `embed(url)` | `{ html, scripts }` |
@@ -137,7 +137,7 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 
 Success: library result under `structuredContent.data` (and pretty-printed JSON text).
 
-- `microlink_markdown` → `{ data: "# Title\n..." }`
+- `microlink_markdown` → `{ data: "# Title\n..." }`, or with `chunk` → `{ data: [{ text, tokens, headings }, ...] }`
 - `microlink_screenshot` → `{ data: { url, type, width, height, size } }`
 - `microlink_links` → `{ data: ["https://...", ...] }`
 - `microlink_docs` → `{ data: "# markdown…" }`

@@ -101,6 +101,16 @@ const html = await microlink.html('https://app.example.com', {
 })
 ```
 
+`markdown` with `chunk` resolves to `{ text, tokens, headings }[]` ready to embed, instead of one string. `chunk: true` is 512 tokens with 64 of overlap. Pass `{ tokens, overlap }` to change them: `tokens` from 256 to 8192, and `overlap` from 0 to 1024 and at most half of `tokens`. A chunk never spans two headings. `tokens` is the exact `o200k_base` count, and `headings` is the path of headings above the chunk. `toc: true` with `chunk` is `EINVALDATA`. `create({ chunk })` chunks every call until a call sets `chunk: false`. On the CLI, use `--chunk`, `--chunk.tokens` and `--chunk.overlap`.
+
+```js
+const chunks = await microlink.markdown('https://docs.stripe.com/api', {
+  selector: 'main',
+  chunk: { tokens: 1024, overlap: 128 }
+})
+// [{ text: 'The Stripe API is organized around…', tokens: 278, headings: [] }, …]
+```
+
 These three are `extract` rules with `attr: 'markdown' | 'html' | 'text'`. Use `extract` when one call must return Markdown plus other fields.
 
 ### screenshot(url, options)
