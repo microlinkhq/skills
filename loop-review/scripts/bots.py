@@ -44,7 +44,8 @@ and while a bot is missing for the first MISSING_GRACE_SECONDS (a check appears
 seconds after a push), for at most that many seconds.
 STATUS=closed (exit 0) when the pull request is no longer open.
 STATUS=unsupported (exit 0) on GitLab, whose review bots post no checks.
-STATUS=blocked (exit 2) with a REASON when a command fails.
+STATUS=blocked (exit 2) with a REASON when a command fails, or gets no answer in
+READ_TIMEOUT_SECONDS: a read that hangs never holds the run past --wait.
 """
 
 import json
@@ -77,6 +78,7 @@ DEFAULT_RETRY_SECONDS = 300
 ASK_EXPIRY_SECONDS = 900
 MISSING_GRACE_SECONDS = float(os.environ.get('LOOP_REVIEW_MISSING_GRACE_SECONDS') or 120)
 POLL_SECONDS = float(os.environ.get('LOOP_REVIEW_POLL_SECONDS') or 30)
+READ_TIMEOUT_SECONDS = float(os.environ.get('LOOP_REVIEW_READ_TIMEOUT_SECONDS') or 30)
 PULL_REQUEST_QUERY = ('query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number)'
                       '{state headRefOid commits(last:2){nodes{commit{oid committedDate}}}}}}')
 EXIT_PENDING = 3
@@ -230,15 +232,19 @@ def bot_states(reviews, comments, check_runs, previous_checks, pushed_at, moment
     return [bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, moment) for login in review_bots(reviews, comments, check_runs, previous_checks)]
 
 
+def gh(*args):
+    return run(['gh', *args], timeout=READ_TIMEOUT_SECONDS)
+
+
 def all_pages(path):
-    pages = json.loads(run(['gh', 'api', '--paginate', '--slurp', path]))
+    pages = json.loads(gh('api', '--paginate', '--slurp', path))
     return [item for page in pages for item in (page['check_runs'] if isinstance(page, dict) else page)]
 
 
 def read_pull_request(pr):
     owner, name = pr['slug'].split('/', 1)
-    data = json.loads(run(['gh', 'api', 'graphql', '-f', f'query={PULL_REQUEST_QUERY}',
-                           '-F', f'owner={owner}', '-F', f'name={name}', '-F', f"number={pr['number']}"]))
+    data = json.loads(gh('api', 'graphql', '-f', f'query={PULL_REQUEST_QUERY}',
+                         '-F', f'owner={owner}', '-F', f'name={name}', '-F', f"number={pr['number']}"))
     pull = data['data']['repository']['pullRequest']
     commits = [node['commit'] for node in pull['commits']['nodes']]
     return dict(state=pull['state'], head=pull['headRefOid'], previous=commits[-2]['oid'] if len(commits) == 2 else None,
@@ -246,8 +252,8 @@ def read_pull_request(pr):
 
 
 def first_check_suite(pr, head):
-    return run(['gh', 'api', f"repos/{pr['slug']}/commits/{head}/check-suites?per_page=100",
-                '--jq', '[.check_suites[].created_at] | min // empty']).strip()
+    return gh('api', f"repos/{pr['slug']}/commits/{head}/check-suites?per_page=100",
+              '--jq', '[.check_suites[].created_at] | min // empty').strip()
 
 
 def read_states(pr, pull):

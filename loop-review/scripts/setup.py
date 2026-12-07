@@ -60,8 +60,11 @@ class Blocked(Exception):
         self.detail = detail
 
 
-def run(args, cwd=None, check=True):
-    proc = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+def run(args, cwd=None, check=True, timeout=None):
+    try:
+        proc = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise Blocked(f"`{' '.join(args)}` timed out after {timeout:g} seconds")
     if check and proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip().splitlines()[-5:]
         raise Blocked(f"`{' '.join(args)}` failed: {' | '.join(detail)}")

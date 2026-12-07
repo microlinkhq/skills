@@ -14,6 +14,7 @@ const PR = 'https://github.com/microlinkhq/skills/pull/39'
 const FAKE_GH = `#!/usr/bin/env bash
 echo "$*" >> "$FAKE/calls"
 [ -n "\${FAKE_FAIL:-}" ] && { echo "HTTP 502" >&2; exit 1; }
+[[ " \${FAKE_HANG:-} " == *" $(wc -l < "$FAKE/calls" | tr -d ' ') "* ]] && exec sleep 30
 case "$*" in
   "api graphql "*) cat "$FAKE/pr.json" ;;
   "api repos/"*"/check-suites"*) cat "$FAKE/pushed" ;;
@@ -498,6 +499,21 @@ test('asks older than the head commit are not counted against it', () => {
 test('another check from a bot app is not its review check', () => {
   const { out } = bots({ reviews: [], comments: [], checks: [[coderabbit(), check('cursor', 'Cursor Agent', { title: 'Bugbot Review' })]] })
   assert.deepEqual(lines(out), ['HEAD=b46d471', 'BOT=coderabbitai[bot] STATE=reviewed CHECK=CodeRabbit: Finished', 'STATUS=reviewed'])
+})
+
+test('a read that hangs is cut off, retried while polling, and blocked when it never answers', () => {
+  const started = Date.now()
+  const hung = bots({ env: { FAKE_HANG: '1', LOOP_REVIEW_READ_TIMEOUT_SECONDS: '1' } })
+  assert.equal(hung.code, 2, hung.out)
+  assert.match(hung.out, /^STATUS=blocked\nREASON=`gh api graphql .*` timed out after 1 seconds$/m)
+  assert.ok(Date.now() - started < 10000, 'a hung read held the run')
+  const recovered = bots({
+    args: [PR, '--wait', '5'],
+    checks: [checksOf('b46d471-when-the-run-ended'), checksOf('b46d471-when-the-run-ended'), checksOf('b46d471')],
+    reviews: [],
+    env: { FAKE_HANG: '8', LOOP_REVIEW_READ_TIMEOUT_SECONDS: '1' }
+  })
+  assert.notEqual(recovered.code, 2, recovered.out)
 })
 
 test('a closed pull request, a GitLab merge request and bad input', () => {
