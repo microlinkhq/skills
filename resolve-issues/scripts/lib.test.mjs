@@ -431,6 +431,7 @@ test('reviewFinished needs a clean DONE that merged, or waits on nothing but a p
   assert.equal(done('waiting: approval from a maintainer'), true)
   assert.equal(done('waiting: CI pipeline'), false)
   assert.equal(done('waiting: merge queue still running'), false)
+  assert.equal(done("waiting: a person, the base's queue is set to MERGE, not squash"), true)
   assert.equal(done('waiting: required checks'), false)
   for (const unsure of ['approval from a maintainer; CI is green', 'review from @kiko, checks pass', 'approval; CI still running', 'approval, then the pipeline', 'checks have not passed', 'CI not green yet', 'CI to pass']) {
     assert.equal(done(`waiting: ${unsure}`), false, unsure)
