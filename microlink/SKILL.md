@@ -116,7 +116,7 @@ Asset hosted on the Microlink CDN. The same call returns the same `url` until `t
 | `omitBackground` | boolean, default `false` | Transparent background |
 | `overlay` | object | `{ browser?: 'light' \| 'dark', background?: string }` |
 | `codeScheme` | string, default `'atom-dark'` | Prism theme or remote CSS URL for JSON/text responses |
-| `animated` | boolean, default `false` | Record a short MP4/WebM instead of a still |
+| `animated` | boolean, default `false` | Record a short MP4 instead of a still |
 | `palette` | boolean | Color fields on the screenshot asset |
 | `optimizeForSpeed` | boolean, default `false` | Favor capture speed over size and fidelity |
 

@@ -72,7 +72,7 @@ Sub-parameters:
 - `screenshot.overlay.background` (string): Hex color, CSS gradient, or image URL
 - `screenshot.codeScheme` (string, default `'atom-dark'`): Syntax highlighting for JSON/HTML content. Accepts prism-themes identifier or remote CSS URL
 - `screenshot.optimizeForSpeed` (boolean): Faster encode, larger file
-- `screenshot.animated` (boolean): GIF/MP4 instead of a still
+- `screenshot.animated` (boolean): MP4 instead of a still
 - `screenshot.palette` (boolean): Dominant colors for this capture
 - `screenshot.quality` (number): JPEG quality
 
