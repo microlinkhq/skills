@@ -173,13 +173,11 @@ def announced_wait(body):
     return sum(int(match.group(1)) * seconds for unit, seconds in RETRY_UNITS if (match := unit.search(line)))
 
 
-def is_limit_notice(comment):
-    notice = REVIEW_BOTS.get(login_of(comment), {}).get('limit_notice')
-    return bool(notice) and bool(notice.search(comment.get('body') or ''))
-
-
-def limit_notices(login, comments):
-    return [comment for comment in comments if login_of(comment) == login and is_limit_notice(comment)]
+def limit_notices(login, bot, comments):
+    marker = bot.get('limit_notice')
+    if marker is None:
+        return []
+    return [comment for comment in comments if login_of(comment) == login and marker.search(comment.get('body') or '')]
 
 
 def bot_edited_at(comment, edits):
@@ -255,7 +253,7 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, 
         return {**result, 'state': 'asked'}
     if len(spent_asks(asks, replies, asks_since(checks, pushed_at))) >= MAX_ASKS_PER_HEAD:
         return result
-    limit = latest_limit(reply, [date_notice(notice) for notice in limit_notices(login, comments)])
+    limit = latest_limit(reply, [date_notice(notice) for notice in limit_notices(login, bot, comments)])
     return {**result, 'retry': retry_seconds(limit, moment), 'ask': bot['commands'][0]}
 
 
