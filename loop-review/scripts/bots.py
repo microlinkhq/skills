@@ -31,8 +31,10 @@ After a skipped or missing bot, one of:
                               bot keeps skipping it, so it is waiting on a person)
   RETRY=<login> <seconds>     it is rate limited: wait that long, then run again. The
                               limit is the latest of its answers to an ask and its own
-                              limit notice (limit_notice), posted unasked and dated by
-                              its last edit, since the bot edits it in place
+                              limit notice (limit_notice), posted unasked and edited in
+                              place: dated by the newest of its last EDITS_READ edits
+                              not made by someone else (a person ticking a box in it),
+                              else by the comment's last update
 
 After a reviewed bot whose latest verdict still requests changes, when it has a
 command that approves (CodeRabbit resolves its threads and approves):
@@ -87,6 +89,8 @@ POLL_SECONDS = float(os.environ.get('LOOP_REVIEW_POLL_SECONDS') or 30)
 READ_TIMEOUT_SECONDS = float(os.environ.get('LOOP_REVIEW_READ_TIMEOUT_SECONDS') or 30)
 PULL_REQUEST_QUERY = ('query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number)'
                       '{state headRefOid commits(last:2){nodes{commit{oid committedDate}}}}}}')
+EDITS_READ = 20
+EDITS_QUERY = f'query($id:ID!){{node(id:$id){{... on IssueComment{{userContentEdits(first:{EDITS_READ}){{nodes{{editedAt editor{{login}}}}}}}}}}}}'
 EXIT_PENDING = 3
 EXIT_BLOCKED = 2
 
@@ -169,14 +173,26 @@ def announced_wait(body):
     return sum(int(match.group(1)) * seconds for unit, seconds in RETRY_UNITS if (match := unit.search(line)))
 
 
-def limit_notices(login, bot, comments):
-    notice = bot.get('limit_notice')
-    return [comment for comment in comments
-            if notice and login_of(comment) == login and notice.search(comment.get('body') or '')]
+def is_limit_notice(comment):
+    notice = REVIEW_BOTS.get(login_of(comment), {}).get('limit_notice')
+    return bool(notice) and bool(notice.search(comment.get('body') or ''))
+
+
+def limit_notices(login, comments):
+    return [comment for comment in comments if login_of(comment) == login and is_limit_notice(comment)]
+
+
+def bot_edited_at(comment, edits):
+    bot = login_of(comment).removesuffix('[bot]')
+    return next((edit['editedAt'] for edit in edits if (edit.get('editor') or {}).get('login', bot) == bot), None)
+
+
+def announced_at(notice):
+    return notice.get('announced_at') or notice.get('updated_at') or notice['created_at']
 
 
 def latest_limit(reply, notices):
-    announcements = [dict(at=notice.get('updated_at') or notice['created_at'], body=notice.get('body') or '') for notice in notices]
+    announcements = [dict(at=announced_at(notice), body=notice.get('body') or '') for notice in notices]
     if reply is not None:
         announcements.append(dict(at=reply['created_at'], body=reply.get('body') or ''))
     return latest(announcements, 'at')
@@ -211,7 +227,7 @@ def approval_state(login, bot, reviews, comments, moment):
     return 'approving'
 
 
-def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, moment):
+def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, moment, date_notice):
     if login not in REVIEW_BOTS:
         return dict(login=login, state='untracked', detail='')
     bot = REVIEW_BOTS[login]
@@ -239,7 +255,7 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, 
         return {**result, 'state': 'asked'}
     if len(spent_asks(asks, replies, asks_since(checks, pushed_at))) >= MAX_ASKS_PER_HEAD:
         return result
-    limit = latest_limit(reply, limit_notices(login, bot, comments))
+    limit = latest_limit(reply, [date_notice(notice) for notice in limit_notices(login, comments)])
     return {**result, 'retry': retry_seconds(limit, moment), 'ask': bot['commands'][0]}
 
 
@@ -247,8 +263,9 @@ def asks_since(head_checks, pushed_at):
     return min((check['started_at'] for check in head_checks), default=pushed_at)
 
 
-def bot_states(reviews, comments, check_runs, previous_checks, pushed_at, moment):
-    return [bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, moment) for login in review_bots(reviews, comments, check_runs, previous_checks)]
+def bot_states(reviews, comments, check_runs, previous_checks, pushed_at, moment, date_notice):
+    return [bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, moment, date_notice)
+            for login in review_bots(reviews, comments, check_runs, previous_checks)]
 
 
 def gh(*args):
@@ -270,6 +287,20 @@ def read_pull_request(pr):
                 committed_at=commits[-1]['committedDate'])
 
 
+def read_edits(comment):
+    if not comment.get('node_id'):
+        return []
+    try:
+        data = json.loads(gh('api', 'graphql', '-f', f'query={EDITS_QUERY}', '-f', f"id={comment['node_id']}"))
+    except Blocked:
+        return []
+    return (((data.get('data') or {}).get('node') or {}).get('userContentEdits') or {}).get('nodes') or []
+
+
+def dated(notice):
+    return {**notice, 'announced_at': bot_edited_at(notice, read_edits(notice))}
+
+
 def first_check_suite(pr, head):
     return gh('api', f"repos/{pr['slug']}/commits/{head}/check-suites?per_page=100",
               '--jq', '[.check_suites[].created_at] | min // empty').strip()
@@ -282,7 +313,7 @@ def read_states(pr, pull):
     comments = all_pages(f'{repo}/issues/{number}/comments?per_page=100')
     check_runs = all_pages(f'{repo}/commits/{head}/check-runs?per_page=100&filter=all')
     previous_checks = all_pages(f'{repo}/commits/{previous}/check-runs?per_page=100') if previous else []
-    return bot_states(reviews, comments, check_runs, previous_checks, pull['pushed_at'], now())
+    return bot_states(reviews, comments, check_runs, previous_checks, pull['pushed_at'], now(), dated)
 
 
 def worth_waiting(states, waited):

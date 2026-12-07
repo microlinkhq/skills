@@ -16,6 +16,7 @@ echo "$*" >> "$FAKE/calls"
 [ -n "\${FAKE_FAIL:-}" ] && { echo "HTTP 502" >&2; exit 1; }
 [[ " \${FAKE_HANG:-} " == *" $(wc -l < "$FAKE/calls" | tr -d ' ') "* ]] && exec sleep 30
 case "$*" in
+  "api graphql "*userContentEdits*) [ -n "\${FAKE_FAIL_EDITS:-}" ] && { echo "HTTP 502" >&2; exit 1; }; cat "$FAKE/edits.json" ;;
   "api graphql "*) cat "$FAKE/pr.json" ;;
   "api repos/"*"/check-suites"*) cat "$FAKE/pushed" ;;
   "api "*"/pulls/39/reviews"*) cat "$FAKE/reviews.json" ;;
@@ -50,7 +51,7 @@ const botComment = (login, body, created) => ({ user: { login, type: 'Bot' }, cr
 const botReview = (login, state, submitted) => ({ user: { login, type: 'Bot' }, state, commit_id: 'b46d471', submitted_at: submitted })
 const checkPages = checks => (checks.pages ?? [checks]).map(runs => ({ check_runs: runs }))
 
-const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev000', headDate = '2026-12-06T15:33:57Z', pushedAt = '', reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], args = [PR], now = RUN_ENDED, env = {} } = {}) => {
+const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev000', headDate = '2026-12-06T15:33:57Z', pushedAt = '', reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], edits = [], args = [PR], now = RUN_ENDED, env = {} } = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'loop-review-bots-'))
   const bin = join(root, 'bin')
   const fake = join(root, 'fake')
@@ -64,6 +65,7 @@ const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev0
   writeFileSync(join(fake, 'previous.json'), JSON.stringify(checkPages(previous)))
   writeFileSync(join(fake, 'reviews.json'), JSON.stringify([reviews]))
   writeFileSync(join(fake, 'comments.json'), JSON.stringify([comments]))
+  writeFileSync(join(fake, 'edits.json'), JSON.stringify({ data: { node: { userContentEdits: { nodes: edits } } } }))
   checks.forEach((runs, index) => writeFileSync(join(fake, `checks.${index + 1}.json`), JSON.stringify(checkPages(runs))))
   const proc = spawnSync('python3', [BOTS, ...args], {
     encoding: 'utf8',
@@ -472,6 +474,49 @@ test('a limit notice counts from its last edit, whichever head it was posted on,
   const over = pullRequest45({ comments: noticeAt('2026-12-07T13:00:00Z', '2026-12-07T13:00:00Z'), now: '2026-12-07T13:37:55Z' })
   assert.match(over.out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
   assert.doesNotMatch(over.out, /^RETRY=/m)
+})
+
+const edit = (editedAt, login) => ({ editedAt, editor: login ? { login } : null })
+
+test('a limit notice is dated by the bot\'s own last edit, not by a person ticking a box in it', () => {
+  const ticked = [{ ...NOTICE_45[0], updated_at: '2026-12-07T13:55:00Z' }]
+  const tickedByAPerson = pullRequest45({ comments: ticked, edits: [edit('2026-12-07T13:55:00Z', 'Kikobeats'), edit('2026-12-07T13:35:24Z', 'coderabbitai')], now: '2026-12-07T13:56:00Z' })
+  assert.match(tickedByAPerson.out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  assert.doesNotMatch(tickedByAPerson.out, /^RETRY=/m)
+  const stillLimited = pullRequest45({ comments: ticked, edits: [edit('2026-12-07T13:40:00Z', 'Kikobeats'), edit('2026-12-07T13:35:24Z', 'coderabbitai')], now: '2026-12-07T13:41:00Z' })
+  assert.match(stillLimited.out, /^RETRY=coderabbitai\[bot\] 504$/m)
+  const reannounced = pullRequest45({ comments: ticked, edits: [edit('2026-12-07T13:55:00Z', 'coderabbitai'), edit('2026-12-07T13:35:24Z', 'coderabbitai')], now: '2026-12-07T13:56:00Z' })
+  assert.match(reannounced.out, /^RETRY=coderabbitai\[bot\] 780$/m)
+})
+
+test('a limit notice whose history has no edit of the bot\'s, or cannot be read, is dated by its last update', () => {
+  const ticked = [{ ...NOTICE_45[0], updated_at: '2026-12-07T13:55:00Z' }]
+  for (const options of [{ edits: [] }, { edits: [edit('2026-12-07T13:55:00Z', 'Kikobeats')] }, { env: { FAKE_FAIL_EDITS: '1' } }, { comments: [{ ...ticked[0], node_id: undefined }] }]) {
+    const { code, out } = pullRequest45({ comments: ticked, now: '2026-12-07T13:56:00Z', ...options })
+    assert.equal(code, 3, JSON.stringify(options))
+    assert.match(out, /^RETRY=coderabbitai\[bot\] 780$/m, JSON.stringify(options))
+  }
+})
+
+test('an edit by an unknown editor may be the bot\'s, so it dates the notice rather than asking inside a limit', () => {
+  const edits = [edit('2026-12-07T13:40:00Z', null), edit('2026-12-07T13:35:24Z', 'coderabbitai')]
+  const { out } = pullRequest45({ comments: [{ ...NOTICE_45[0], updated_at: '2026-12-07T13:40:00Z' }], edits, now: '2026-12-07T13:41:00Z' })
+  assert.match(out, /^RETRY=coderabbitai\[bot\] 780$/m)
+})
+
+test('the edit history is read only while working out a wait, not while the bot runs or after it reviewed', () => {
+  for (const coderabbitCheck of [coderabbit({ status: 'in_progress', conclusion: null }), coderabbit()]) {
+    const { calls } = pullRequest45({ checks: [[coderabbitCheck, bugbot()]], now: '2026-12-07T13:37:55Z' })
+    assert.equal(calls.filter(call => call.includes('userContentEdits')).length, 0, JSON.stringify(coderabbitCheck))
+  }
+})
+
+test('the edit history is read only for a limit notice, by its node id, newest edits first', () => {
+  const { calls } = pullRequest45({ now: '2026-12-07T13:37:55Z' })
+  const edits = calls.filter(call => call.includes('userContentEdits'))
+  assert.equal(edits.length, 1)
+  assert.match(edits[0], /^api graphql -f query=.*userContentEdits\(first:\d+\)\{nodes\{editedAt editor\{login\}\}\}.* -f id=IC_kwDORAS7kM8AAAABvhBtAw$/)
+  assert.equal(bots({}).calls.filter(call => call.includes('userContentEdits')).length, 0)
 })
 
 test('the wait is the first line of the limit that names one, not a later number in the comment', () => {
