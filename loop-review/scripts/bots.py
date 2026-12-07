@@ -30,11 +30,13 @@ After a skipped or missing bot, one of:
                               (none after MAX_ASKS_PER_HEAD asks this head spent: the
                               bot keeps skipping it, so it is waiting on a person)
   RETRY=<login> <seconds>     it is rate limited: wait that long, then run again. The
-                              limit is the latest of its answers to an ask and its own
-                              limit notice (limit_notice), posted unasked and edited in
-                              place: dated by the newest of its last EDITS_READ edits
-                              not made by someone else (a person ticking a box in it),
-                              else by the comment's last update
+                              wait is the longest still running of its answer to an ask
+                              and its own limit notices (limit_notice), posted unasked
+                              and edited in place. A notice is read again with its edit
+                              history in one query, so its body and date match: dated by
+                              the newest of its last EDITS_READ edits not made by
+                              someone else (a person ticking a box in it), else by its
+                              last update
 
 After a reviewed bot whose latest verdict still requests changes, when it has a
 command that approves (CodeRabbit resolves its threads and approves):
@@ -90,7 +92,8 @@ READ_TIMEOUT_SECONDS = float(os.environ.get('LOOP_REVIEW_READ_TIMEOUT_SECONDS') 
 PULL_REQUEST_QUERY = ('query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number)'
                       '{state headRefOid commits(last:2){nodes{commit{oid committedDate}}}}}}')
 EDITS_READ = 20
-EDITS_QUERY = f'query($id:ID!){{node(id:$id){{... on IssueComment{{userContentEdits(first:{EDITS_READ}){{nodes{{editedAt editor{{login}}}}}}}}}}}}'
+NOTICE_QUERY = (f'query($id:ID!){{node(id:$id){{... on IssueComment{{body updatedAt '
+                f'userContentEdits(first:{EDITS_READ}){{nodes{{editedAt editor{{login}}}}}}}}}}}}')
 EXIT_PENDING = 3
 EXIT_BLOCKED = 2
 
@@ -189,18 +192,15 @@ def announced_at(notice):
     return notice.get('announced_at') or notice['updated_at']
 
 
-def latest_limit(reply, notices):
-    announcements = [dict(at=announced_at(notice), body=notice.get('body') or '') for notice in notices]
+def remaining_wait(body, announced, moment):
+    return max(0, int(announced_wait(body) - (moment - parse_time(announced)).total_seconds()))
+
+
+def retry_seconds(reply, notices, moment):
+    waits = [remaining_wait(notice.get('body') or '', announced_at(notice), moment) for notice in notices]
     if reply is not None:
-        announcements.append(dict(at=reply['created_at'], body=reply.get('body') or ''))
-    return latest(announcements, 'at')
-
-
-def retry_seconds(limit, moment):
-    if limit is None:
-        return 0
-    elapsed = (moment - parse_time(limit['at'])).total_seconds()
-    return max(0, int(announced_wait(limit['body']) - elapsed))
+        waits.append(remaining_wait(reply.get('body') or '', reply['created_at'], moment))
+    return max(waits, default=0)
 
 
 def check_state(bot, check):
@@ -253,8 +253,8 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, 
         return {**result, 'state': 'asked'}
     if len(spent_asks(asks, replies, asks_since(checks, pushed_at))) >= MAX_ASKS_PER_HEAD:
         return result
-    limit = latest_limit(reply, [date_notice(notice) for notice in limit_notices(login, bot, comments)])
-    return {**result, 'retry': retry_seconds(limit, moment), 'ask': bot['commands'][0]}
+    notices = limit_notices(login, bot, [date_notice(notice) for notice in limit_notices(login, bot, comments)])
+    return {**result, 'retry': retry_seconds(reply, notices, moment), 'ask': bot['commands'][0]}
 
 
 def asks_since(head_checks, pushed_at):
@@ -285,18 +285,21 @@ def read_pull_request(pr):
                 committed_at=commits[-1]['committedDate'])
 
 
-def read_edits(comment):
+def read_notice(comment):
     if not comment.get('node_id'):
-        return []
+        return None
     try:
-        data = json.loads(gh('api', 'graphql', '-f', f'query={EDITS_QUERY}', '-f', f"id={comment['node_id']}"))
+        return json.loads(gh('api', 'graphql', '-f', f'query={NOTICE_QUERY}', '-f', f"id={comment['node_id']}"))['data']['node']
     except Blocked:
-        return []
-    return (((data.get('data') or {}).get('node') or {}).get('userContentEdits') or {}).get('nodes') or []
+        return None
 
 
 def dated(notice):
-    return {**notice, 'announced_at': bot_edited_at(notice, read_edits(notice))}
+    current = read_notice(notice)
+    if current is None:
+        return notice
+    return {**notice, 'body': current['body'], 'updated_at': current['updatedAt'],
+            'announced_at': bot_edited_at(notice, current['userContentEdits']['nodes'])}
 
 
 def first_check_suite(pr, head):

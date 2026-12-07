@@ -51,7 +51,7 @@ const botComment = (login, body, created) => ({ user: { login, type: 'Bot' }, cr
 const botReview = (login, state, submitted) => ({ user: { login, type: 'Bot' }, state, commit_id: 'b46d471', submitted_at: submitted })
 const checkPages = checks => (checks.pages ?? [checks]).map(runs => ({ check_runs: runs }))
 
-const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev000', headDate = '2026-12-06T15:33:57Z', pushedAt = '', reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], edits = [], args = [PR], now = RUN_ENDED, env = {} } = {}) => {
+const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev000', headDate = '2026-12-06T15:33:57Z', pushedAt = '', reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], edits = [], current = {}, args = [PR], now = RUN_ENDED, env = {} } = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'loop-review-bots-'))
   const bin = join(root, 'bin')
   const fake = join(root, 'fake')
@@ -65,7 +65,9 @@ const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev0
   writeFileSync(join(fake, 'previous.json'), JSON.stringify(checkPages(previous)))
   writeFileSync(join(fake, 'reviews.json'), JSON.stringify([reviews]))
   writeFileSync(join(fake, 'comments.json'), JSON.stringify([comments]))
-  writeFileSync(join(fake, 'edits.json'), JSON.stringify({ data: { node: { userContentEdits: { nodes: edits } } } }))
+  const notice = comments.find(comment => comment.node_id) ?? {}
+  const node = { body: notice.body, updatedAt: notice.updated_at, ...current, userContentEdits: { nodes: edits } }
+  writeFileSync(join(fake, 'edits.json'), JSON.stringify({ data: { node } }))
   checks.forEach((runs, index) => writeFileSync(join(fake, `checks.${index + 1}.json`), JSON.stringify(checkPages(runs))))
   const proc = spawnSync('python3', [BOTS, ...args], {
     encoding: 'utf8',
@@ -549,11 +551,29 @@ test('a limit notice holds only the bot that posted it, and only a bot with a no
   assert.doesNotMatch(out, /^RETRY=/m)
 })
 
-test('the latest rate limit decides, a reply to an ask or a notice', () => {
+test('the longest rate limit still running decides, a reply to an ask or a notice', () => {
   const askedAfterTheNotice = [...NOTICE_45, person('@coderabbitai review', '2026-12-07T13:50:00Z'), botComment('coderabbitai[bot]', 'Review rate limited. Available in 20 minutes.', '2026-12-07T13:50:04Z')]
   assert.match(pullRequest45({ comments: askedAfterTheNotice, now: '2026-12-07T13:51:04Z' }).out, /^RETRY=coderabbitai\[bot\] 1140$/m)
   const repliedBeforeTheNotice = [person('@coderabbitai review', '2026-12-07T13:32:00Z'), botComment('coderabbitai[bot]', 'Review rate limited. Available in 1 minute.', '2026-12-07T13:32:04Z'), ...NOTICE_45]
   assert.match(pullRequest45({ comments: repliedBeforeTheNotice, now: '2026-12-07T13:37:55Z' }).out, /^RETRY=coderabbitai\[bot\] 689$/m)
+  const tickedAfterALongerReply = [{ ...NOTICE_45[0], updated_at: '2026-12-07T13:50:00Z' }, person('@coderabbitai review', '2026-12-07T13:45:00Z'), botComment('coderabbitai[bot]', 'Review rate limited. Available in 60 minutes.', '2026-12-07T13:45:04Z')]
+  for (const env of [{}, { FAKE_FAIL_EDITS: '1' }]) {
+    const { out } = pullRequest45({ comments: tickedAfterALongerReply, edits: [edit('2026-12-07T13:50:00Z', 'Kikobeats')], env, now: '2026-12-07T14:10:00Z' })
+    assert.match(out, /^RETRY=coderabbitai\[bot\] 2104$/m, JSON.stringify(env))
+  }
+})
+
+test('a limit notice is read again with its edit history, so its wait and its date come from the same version', () => {
+  const readEarlier = [{ ...NOTICE_45[0], body: NOTICE_45[0].body.replace('14 minutes', '60 minutes') }]
+  const shortenedSince = { body: NOTICE_45[0].body.replace('14 minutes', '1 minute'), updatedAt: '2026-12-07T13:40:00Z' }
+  const edits = [edit('2026-12-07T13:40:00Z', 'coderabbitai'), edit('2026-12-07T13:35:24Z', 'coderabbitai')]
+  assert.match(pullRequest45({ comments: readEarlier, current: shortenedSince, edits, now: '2026-12-07T13:40:30Z' }).out, /^RETRY=coderabbitai\[bot\] 30$/m)
+  const tickedSince = { updatedAt: '2026-12-07T13:45:00Z' }
+  assert.match(pullRequest45({ current: tickedSince, now: '2026-12-07T13:46:00Z' }).out, /^RETRY=coderabbitai\[bot\] 780$/m)
+  const reviewedSince = { body: '<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\nWalkthrough: this change waits 30 minutes.', updatedAt: '2026-12-07T13:40:00Z' }
+  const { out } = pullRequest45({ current: reviewedSince, edits: [edit('2026-12-07T13:40:00Z', 'coderabbitai')], now: '2026-12-07T13:40:30Z' })
+  assert.match(out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  assert.doesNotMatch(out, /^RETRY=/m)
 })
 
 test('a bot with a check on the previous commit is waited for before its check on the head appears', () => {
