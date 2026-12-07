@@ -253,7 +253,8 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, 
         return {**result, 'state': 'asked'}
     if len(spent_asks(asks, replies, asks_since(checks, pushed_at))) >= MAX_ASKS_PER_HEAD:
         return result
-    notices = limit_notices(login, bot, [date_notice(notice) for notice in limit_notices(login, bot, comments)])
+    reread_notices = [date_notice(notice) for notice in limit_notices(login, bot, comments)]
+    notices = limit_notices(login, bot, reread_notices)
     return {**result, 'retry': retry_seconds(reply, notices, moment), 'ask': bot['commands'][0]}
 
 
