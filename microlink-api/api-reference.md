@@ -66,15 +66,15 @@ Sub-parameters:
 
 - `screenshot.element` (string): CSS selector to capture specific DOM element
 - `screenshot.fullPage` (boolean, default `false`): Full scrollable page capture
-- `screenshot.type` (string, default `'png'`): `'jpeg'` or `'png'`
-- `screenshot.omitBackground` (boolean, default `false`): Transparent background
+- `screenshot.type` (string, default `'png'`): `'png'`, `'jpeg'` or `'webp'`
+- `screenshot.omitBackground` (boolean, default `false`): Transparent background (png, webp)
 - `screenshot.overlay.browser` (string): `'light'` or `'dark'` browser chrome overlay
 - `screenshot.overlay.background` (string): Hex color, CSS gradient, or image URL
 - `screenshot.codeScheme` (string, default `'atom-dark'`): Syntax highlighting for JSON/HTML content. Accepts prism-themes identifier or remote CSS URL
 - `screenshot.optimizeForSpeed` (boolean): Faster encode, larger file
 - `screenshot.animated` (boolean): MP4 instead of a still
 - `screenshot.palette` (boolean): Dominant colors for this capture
-- `screenshot.quality` (number): JPEG quality
+- `screenshot.quality` (number, `0`–`100`): JPEG or WebP quality
 
 ## pdf
 

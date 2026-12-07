@@ -110,10 +110,10 @@ Asset hosted on the Microlink CDN. The same call returns the same `url` until `t
 | Key | | |
 | --- | --- | --- |
 | `fullPage` | boolean, default `false` | Entire scrollable page, not the viewport |
-| `type` | `'png'` (default) or `'jpeg'` | Image format |
-| `quality` | number, `0`–`100` | JPEG quality |
+| `type` | `'png'` (default), `'jpeg'` or `'webp'` | Image format |
+| `quality` | number, `0`–`100` | JPEG or WebP quality |
 | `element` | string | CSS selector. Capture that element once it is visible |
-| `omitBackground` | boolean, default `false` | Transparent background |
+| `omitBackground` | boolean, default `false` | Transparent background (png, webp) |
 | `overlay` | object | `{ browser?: 'light' \| 'dark', background?: string }` |
 | `codeScheme` | string, default `'atom-dark'` | Prism theme or remote CSS URL for JSON/text responses |
 | `animated` | boolean, default `false` | Record a short MP4 instead of a still |

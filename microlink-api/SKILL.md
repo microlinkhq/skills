@@ -100,7 +100,7 @@ Copy-paste requests: [common-workflows](https://raw.githubusercontent.com/microl
 - `insights.technologies`, `insights.lighthouse`: turn one on and the other off. Lighthouse keys: `onlyCategories`, `onlyAudits`, `skipAudits`, `output` (`insights.lighthouse.onlyCategories`).
 - `palette`: per-image colors
 
-Screenshot keys (`screenshot.<key>`): `fullPage`, `type` (`png`/`jpeg`), `overlay`, `element`, `omitBackground`, `optimizeForSpeed`, `codeScheme`, `animated`, `palette`, `quality`.
+Screenshot keys (`screenshot.<key>`): `fullPage`, `type` (`png`/`jpeg`/`webp`), `overlay`, `element`, `omitBackground`, `optimizeForSpeed`, `codeScheme`, `animated`, `palette`, `quality`.
 
 PDF keys (`pdf.<key>`): `format`, `margin`, `scale`, `landscape`, `pageRanges`, `width`, `height`, `printBackground`. Default `mediaType` becomes `print`.
 
