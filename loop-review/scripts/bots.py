@@ -56,6 +56,7 @@ READ_TIMEOUT_SECONDS: a read that hangs never holds the run past --wait.
 """
 
 import json
+import math
 import os
 import re
 import sys
@@ -193,7 +194,7 @@ def announced_at(notice):
 
 
 def remaining_wait(body, announced, moment):
-    return max(0, int(announced_wait(body) - (moment - parse_time(announced)).total_seconds()))
+    return max(0, math.ceil(announced_wait(body) - (moment - parse_time(announced)).total_seconds()))
 
 
 def retry_seconds(reply, notices, moment):
@@ -295,12 +296,17 @@ def read_notice(comment):
         return None
 
 
+def edits_of(current):
+    history = current['userContentEdits'] or {}
+    return [edit for edit in history.get('nodes') or [] if edit is not None]
+
+
 def dated(notice):
     current = read_notice(notice)
     if current is None:
         return notice
     return {**notice, 'body': current['body'], 'updated_at': current['updatedAt'],
-            'announced_at': bot_edited_at(notice, current['userContentEdits']['nodes'])}
+            'announced_at': bot_edited_at(notice, edits_of(current))}
 
 
 def first_check_suite(pr, head):

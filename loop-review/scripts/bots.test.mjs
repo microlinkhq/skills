@@ -66,7 +66,7 @@ const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev0
   writeFileSync(join(fake, 'reviews.json'), JSON.stringify([reviews]))
   writeFileSync(join(fake, 'comments.json'), JSON.stringify([comments]))
   const notice = comments.find(comment => comment.node_id) ?? {}
-  const node = { body: notice.body, updatedAt: notice.updated_at, ...current, userContentEdits: { nodes: edits } }
+  const node = { body: notice.body, updatedAt: notice.updated_at, userContentEdits: { nodes: edits }, ...current }
   writeFileSync(join(fake, 'edits.json'), JSON.stringify({ data: { node } }))
   checks.forEach((runs, index) => writeFileSync(join(fake, `checks.${index + 1}.json`), JSON.stringify(checkPages(runs))))
   const proc = spawnSync('python3', [BOTS, ...args], {
@@ -500,6 +500,23 @@ test('a limit notice whose history has no edit of the bot\'s, or cannot be read,
     assert.equal(code, 3, JSON.stringify(options))
     assert.match(out, /^RETRY=coderabbitai\[bot\] 780$/m, JSON.stringify(options))
   }
+})
+
+test('an edit history the API returns as null, or with null edits, is read as the edits it has', () => {
+  const ticked = { updatedAt: '2026-12-07T13:45:00Z' }
+  for (const current of [{ ...ticked, userContentEdits: null }, { ...ticked, userContentEdits: { nodes: null } }, { ...ticked, userContentEdits: { nodes: [null] } }]) {
+    const { code, out } = pullRequest45({ current, now: '2026-12-07T13:46:00Z' })
+    assert.equal(code, 3, JSON.stringify(current))
+    assert.match(out, /^RETRY=coderabbitai\[bot\] 780$/m, JSON.stringify(current))
+  }
+  const afterANull = { ...ticked, userContentEdits: { nodes: [null, edit('2026-12-07T13:35:24Z', 'coderabbitai')] } }
+  assert.match(pullRequest45({ current: afterANull, now: '2026-12-07T13:46:00Z' }).out, /^RETRY=coderabbitai\[bot\] 204$/m)
+})
+
+test('a wait with part of a second left is still a wait', () => {
+  const { out } = pullRequest45({ now: '2026-12-07T13:49:23.500Z' })
+  assert.match(out, /^RETRY=coderabbitai\[bot\] 1$/m)
+  assert.doesNotMatch(out, /^ASK=/m)
 })
 
 test('an edit by an unknown editor may be the bot\'s, so it dates the notice rather than asking inside a limit', () => {
