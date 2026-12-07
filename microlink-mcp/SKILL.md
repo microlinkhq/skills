@@ -80,7 +80,7 @@ Local checkout:
 | `microlink_get_checkout_session` | dashboard Checkout API | `open` / `paid` / `ready` / `expired` |
 | `microlink_metadata` | `metadata(url)` | title, description, image, logo, … |
 | `microlink_logo` | `logo(url)` | logo asset or `null`; `square` prefers icon variant |
-| `microlink_markdown` / `_html` / `_text` | `markdown` / `html` / `text` | page content string or `null`; `microlink_markdown` with `chunk` (`true` or `{ tokens, overlap }`) → `{ text, tokens, headings }[]` |
+| `microlink_markdown` / `_html` / `_text` | `markdown` / `html` / `text` | page content string or `null`; `microlink_markdown` with `chunk` (`true` or `{ tokens, overlap }`) → `{ text, tokens, headings }[]`, and refuses `toc: true` |
 | `microlink_screenshot` | `screenshot(url)` | asset (`url`, `type`, `width`, `height`, `size`) |
 | `microlink_pdf` | `pdf(url)` | PDF asset |
 | `microlink_embed` | `embed(url)` | `{ html, scripts }` |
