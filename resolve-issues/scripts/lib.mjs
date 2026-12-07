@@ -359,7 +359,7 @@ export const reviewerState = ({ agents, review, terminalAlive, now }) => {
   return { state: idle > STALLED_IDLE_SECONDS ? 'stalled' : 'idle', report, ...parsed, ...timing }
 }
 
-const WAITS_ON_CI = /\b(ci|pipelines?|checks?)\b/i
+const WAITS_ON_CI = /\b(ci|pipelines?|checks?|merge\s+queue)\b/i
 const WAITS_ON_A_REVIEW_BOT = /\b(bots?|code\s*rabbit\w*|bugbot|review\w*\s+rate[ -]?limit\w*|rate[ -]?limit\w*\s+review\w*|automated review)\b|\[bot\]/i
 
 const waitingReason = autopilot => autopilot?.match(/^waiting\b:?\s*(.*)$/is)?.[1] ?? null

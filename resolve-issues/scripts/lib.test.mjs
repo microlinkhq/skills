@@ -416,6 +416,7 @@ test('a wait on a review bot is never a CI wait, even when it names its check', 
     assert.equal(ciWaitOf(stopped(`waiting: ${bot}`)), undefined, bot)
   }
   assert.equal(ciWaitOf(stopped('waiting: CI pipeline running')), 'waiting: CI pipeline running')
+  assert.equal(ciWaitOf(stopped('waiting: merge queue')), 'waiting: merge queue')
 })
 
 test('reviewFinished needs a clean DONE that merged, or waits on nothing but a person', () => {
@@ -429,6 +430,7 @@ test('reviewFinished needs a clean DONE that merged, or waits on nothing but a p
   assert.equal(done('not merged: ruleset'), false)
   assert.equal(done('waiting: approval from a maintainer'), true)
   assert.equal(done('waiting: CI pipeline'), false)
+  assert.equal(done('waiting: merge queue still running'), false)
   assert.equal(done('waiting: required checks'), false)
   for (const unsure of ['approval from a maintainer; CI is green', 'review from @kiko, checks pass', 'approval; CI still running', 'approval, then the pipeline', 'checks have not passed', 'CI not green yet', 'CI to pass']) {
     assert.equal(done(`waiting: ${unsure}`), false, unsure)
