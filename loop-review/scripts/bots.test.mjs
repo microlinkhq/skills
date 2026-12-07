@@ -543,6 +543,10 @@ test('a limit notice holds only the bot that posted it, and only a bot with a no
     assert.match(out, /^ASK=cursor\[bot\] bugbot run$/m, comments[0].user.login)
     assert.doesNotMatch(out, /^RETRY=cursor\[bot\]/m, comments[0].user.login)
   }
+  const quotedByAPerson = [{ ...NOTICE_45[0], user: { login: 'Kikobeats', type: 'User' } }]
+  const { out } = pullRequest45({ comments: quotedByAPerson, now: '2026-12-07T13:37:55Z' })
+  assert.match(out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  assert.doesNotMatch(out, /^RETRY=/m)
 })
 
 test('the latest rate limit decides, a reply to an ask or a notice', () => {
