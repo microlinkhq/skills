@@ -29,7 +29,10 @@ After a skipped or missing bot, one of:
   ASK=<login> <command>       post the command as a comment of its own, then run again
                               (none after MAX_ASKS_PER_HEAD asks this head spent: the
                               bot keeps skipping it, so it is waiting on a person)
-  RETRY=<login> <seconds>     it is rate limited: wait that long, then run again
+  RETRY=<login> <seconds>     it is rate limited: wait that long, then run again. The
+                              limit is the latest of its answers to an ask and its own
+                              limit notice (limit_notice), posted unasked and dated by
+                              its last edit, since the bot edits it in place
 
 After a reviewed bot whose latest verdict still requests changes, when it has a
 command that approves (CodeRabbit resolves its threads and approves):
@@ -59,7 +62,8 @@ from setup import Blocked, parse_ref, run
 
 REVIEW_BOTS = {
     'coderabbitai[bot]': dict(app='coderabbitai', check='CodeRabbit', reviewed_conclusions=('success',), review_title=None,
-                              commands=('@coderabbitai review', '@coderabbitai full review'), approve='@coderabbitai approve'),
+                              commands=('@coderabbitai review', '@coderabbitai full review'), approve='@coderabbitai approve',
+                              limit_notice=re.compile(r'<!-- This is an auto-generated comment: rate limited by coderabbit\.ai -->')),
     'cursor[bot]': dict(app='cursor', check='Cursor Bugbot', reviewed_conclusions=('success', 'neutral'),
                         review_title=re.compile(r'^Bugbot Review$'), commands=('bugbot run', 'cursor review')),
 }
@@ -157,18 +161,31 @@ def spent_asks(asks, replies, since):
 
 
 def announced_wait(body):
-    hours, minutes = RETRY_HOURS.search(body), RETRY_MINUTES.search(body)
-    if not hours and not minutes:
+    line = next((line for line in body.splitlines() if RETRY_HOURS.search(line) or RETRY_MINUTES.search(line)), None)
+    if line is None:
         return DEFAULT_RETRY_SECONDS
+    hours, minutes = RETRY_HOURS.search(line), RETRY_MINUTES.search(line)
     return (int(hours.group(1)) * 3600 if hours else 0) + (int(minutes.group(1)) * 60 if minutes else 0)
 
 
-def retry_seconds(reply, moment):
-    if reply is None:
+def limit_notices(login, bot, comments):
+    notice = bot.get('limit_notice')
+    return [comment for comment in comments
+            if notice and login_of(comment) == login and notice.search(comment.get('body') or '')]
+
+
+def latest_limit(reply, notices):
+    announcements = [dict(at=notice.get('updated_at') or notice['created_at'], body=notice.get('body') or '') for notice in notices]
+    if reply is not None:
+        announcements.append(dict(at=reply['created_at'], body=reply.get('body') or ''))
+    return latest(announcements, 'at')
+
+
+def retry_seconds(limit, moment):
+    if limit is None:
         return 0
-    wait = announced_wait(reply.get('body') or '')
-    elapsed = (moment - parse_time(reply['created_at'])).total_seconds()
-    return max(0, int(wait - elapsed))
+    elapsed = (moment - parse_time(limit['at'])).total_seconds()
+    return max(0, int(announced_wait(limit['body']) - elapsed))
 
 
 def check_state(bot, check):
@@ -221,7 +238,8 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, 
         return {**result, 'state': 'asked'}
     if len(spent_asks(asks, replies, asks_since(checks, pushed_at))) >= MAX_ASKS_PER_HEAD:
         return result
-    return {**result, 'retry': retry_seconds(reply, moment), 'ask': bot['commands'][0]}
+    limit = latest_limit(reply, limit_notices(login, bot, comments))
+    return {**result, 'retry': retry_seconds(limit, moment), 'ask': bot['commands'][0]}
 
 
 def asks_since(head_checks, pushed_at):

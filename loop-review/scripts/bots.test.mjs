@@ -440,6 +440,54 @@ test('a bot comment that is not a reply to an ask never holds the next ask', () 
   assert.doesNotMatch(out, /^RETRY=/m)
 })
 
+const PUSHED_45 = '2026-12-07T13:35:05Z'
+const NOTICE_45 = fixture('comments-ba37f62-at-the-push.json')[0]
+const limitedAtThePush45 = [coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started: '2026-12-07T13:35:25Z' }), bugbot({ status: 'in_progress', conclusion: null, started: '2026-12-07T13:35:22Z' })]
+const pullRequest45 = options => bots({ head: 'ba37f62', reviews: [], comments: NOTICE_45, checks: [limitedAtThePush45], pushedAt: PUSHED_45, headDate: '2026-12-07T13:34:59Z', ...options })
+
+test('pull request 45 after the push: CodeRabbit posted its limit unasked, so wait it out before asking', () => {
+  const { code, out } = pullRequest45({ now: '2026-12-07T13:37:55Z' })
+  assert.equal(code, 3)
+  assert.deepEqual(lines(out), [
+    'HEAD=ba37f62',
+    'BOT=coderabbitai[bot] STATE=skipped CHECK=CodeRabbit: Review rate limited',
+    'RETRY=coderabbitai[bot] 689',
+    'BOT=cursor[bot] STATE=running CHECK=Cursor Bugbot: Bugbot Review',
+    'STATUS=pending'
+  ])
+  const limitOver = pullRequest45({ now: '2026-12-07T13:49:24Z' })
+  assert.match(limitOver.out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  assert.doesNotMatch(limitOver.out, /^RETRY=/m)
+})
+
+test('a limit notice counts from its last edit, whichever head it was posted on, until its wait is over', () => {
+  const noticeAt = (created, updated) => [{ ...NOTICE_45[0], created_at: created, updated_at: updated }]
+  assert.match(pullRequest45({ comments: noticeAt('2026-12-07T10:00:00Z', '2026-12-07T13:40:00Z'), now: '2026-12-07T13:41:00Z' }).out, /^RETRY=coderabbitai\[bot\] 780$/m)
+  assert.match(pullRequest45({ comments: noticeAt('2026-12-07T13:30:00Z', '2026-12-07T13:30:00Z'), now: '2026-12-07T13:37:55Z' }).out, /^RETRY=coderabbitai\[bot\] 365$/m)
+  const over = pullRequest45({ comments: noticeAt('2026-12-07T13:00:00Z', '2026-12-07T13:00:00Z'), now: '2026-12-07T13:37:55Z' })
+  assert.match(over.out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  assert.doesNotMatch(over.out, /^RETRY=/m)
+})
+
+test('the wait is the first line of the limit that names one, not a later number in the comment', () => {
+  const withLaterNumbers = [{ ...NOTICE_45[0], body: NOTICE_45[0].body.replace('Learn how review limits work', 'Limits reset every 24 hours, see the 30 minutes guide') }]
+  assert.match(pullRequest45({ comments: withLaterNumbers, now: '2026-12-07T13:37:55Z' }).out, /^RETRY=coderabbitai\[bot\] 689$/m)
+})
+
+test('a limit notice is the bot\'s own marker, not any comment of its that mentions a rate limit', () => {
+  const unmarked = [{ ...NOTICE_45[0], body: NOTICE_45[0].body.replaceAll('<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->', '') }]
+  assert.match(pullRequest45({ comments: unmarked, now: '2026-12-07T13:37:55Z' }).out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  const fromAnotherBot = [{ ...NOTICE_45[0], user: { login: 'cursor[bot]', type: 'Bot' } }]
+  assert.doesNotMatch(pullRequest45({ comments: fromAnotherBot, now: '2026-12-07T13:37:55Z' }).out, /^RETRY=/m)
+})
+
+test('the latest rate limit decides, a reply to an ask or a notice', () => {
+  const askedAfterTheNotice = [...NOTICE_45, person('@coderabbitai review', '2026-12-07T13:50:00Z'), botComment('coderabbitai[bot]', 'Review rate limited. Available in 20 minutes.', '2026-12-07T13:50:04Z')]
+  assert.match(pullRequest45({ comments: askedAfterTheNotice, now: '2026-12-07T13:51:04Z' }).out, /^RETRY=coderabbitai\[bot\] 1140$/m)
+  const repliedBeforeTheNotice = [person('@coderabbitai review', '2026-12-07T13:32:00Z'), botComment('coderabbitai[bot]', 'Review rate limited. Available in 1 minute.', '2026-12-07T13:32:04Z'), ...NOTICE_45]
+  assert.match(pullRequest45({ comments: repliedBeforeTheNotice, now: '2026-12-07T13:37:55Z' }).out, /^RETRY=coderabbitai\[bot\] 689$/m)
+})
+
 test('a bot with a check on the previous commit is waited for before its check on the head appears', () => {
   const { code, out } = bots({ reviews: [], comments: [], checks: [[]], previous: [bugbot()] })
   assert.equal(code, 3)
