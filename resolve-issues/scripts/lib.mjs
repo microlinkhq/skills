@@ -46,6 +46,7 @@ const LIVE_AGENT_STATES = new Set(['working', 'waiting', 'blocked'])
 
 export const MAX_REVIEWS_PER_PULL_REQUEST = 3
 export const REVIEW_CAP_SECONDS = 8 * 60 * 60
+export const CI_WAIT_CAP_SECONDS = 60 * 60
 export const STUCK_STARTING_SECONDS = 3 * 60
 export const STALLED_IDLE_SECONDS = 75 * 60
 export const UNREACHABLE_SECONDS = 5 * 60
@@ -414,6 +415,26 @@ export const summarizeQueue = ({ ranked, skipped }) => ({
 
 export const recordedIssues = ({ pullRequests, openUrls }) =>
   Object.entries(pullRequests).filter(([url]) => openUrls.has(url)).map(([, record]) => record.issue)
+
+const goneWhileWaiting = ({ pullRequests, openUrls }) =>
+  Object.entries(pullRequests).filter(([url, record]) => (record.waitingOn || record.stillWaitingOn) && !openUrls.has(url))
+
+export const closedWhileWaiting = ({ pullRequests, openUrls, openIssues }) =>
+  goneWhileWaiting({ pullRequests, openUrls })
+    .filter(([, record]) => openIssues.has(record.issue))
+    .map(([url, record]) => ({ url, issue: record.issue, waitingOn: record.waitingOn || record.stillWaitingOn }))
+
+export const unlistedWaitingIssues = ({ pullRequests, openUrls, openIssues }) => [
+  ...new Set(goneWhileWaiting({ pullRequests, openUrls }).map(([, record]) => record.issue).filter(issue => !openIssues.has(issue)))
+]
+
+export const ciWaitLeftSeconds = ({ waitingSince }, now) =>
+  Math.max(0, Math.ceil(CI_WAIT_CAP_SECONDS - (now - (waitingSince ?? 0)) / 1000))
+
+export const stillWaiting = pullRequests =>
+  Object.entries(pullRequests)
+    .filter(([, record]) => record.stillWaitingOn)
+    .map(([url, record]) => ({ url, issue: record.issue, waitingOn: record.stillWaitingOn }))
 
 export const unreviewedPullRequests = ({ pullRequests, openUrls }) =>
   Object.entries(pullRequests)
