@@ -72,6 +72,8 @@ CANCELLED_SUMMARY = re.compile(r'\bcancell?ed\b', re.IGNORECASE)
 RATE_LIMIT_REPLY = re.compile(r'rate[ -]?limit', re.IGNORECASE)
 RETRY_HOURS = re.compile(r'(\d+)\s*(?:hours?|hrs?)\b', re.IGNORECASE)
 RETRY_MINUTES = re.compile(r'(\d+)\s*(?:minutes?|mins?)\b', re.IGNORECASE)
+RETRY_SECONDS = re.compile(r'(\d+)\s*(?:seconds?|secs?)\b', re.IGNORECASE)
+RETRY_UNITS = ((RETRY_HOURS, 3600), (RETRY_MINUTES, 60), (RETRY_SECONDS, 1))
 READ_ATTEMPTS = 3
 VERDICTS = ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED')
 WAITING_STATES = ('running', 'asked', 'approving')
@@ -161,11 +163,10 @@ def spent_asks(asks, replies, since):
 
 
 def announced_wait(body):
-    line = next((line for line in body.splitlines() if RETRY_HOURS.search(line) or RETRY_MINUTES.search(line)), None)
+    line = next((line for line in body.splitlines() if any(unit.search(line) for unit, _ in RETRY_UNITS)), None)
     if line is None:
         return DEFAULT_RETRY_SECONDS
-    hours, minutes = RETRY_HOURS.search(line), RETRY_MINUTES.search(line)
-    return (int(hours.group(1)) * 3600 if hours else 0) + (int(minutes.group(1)) * 60 if minutes else 0)
+    return sum(int(match.group(1)) * seconds for unit, seconds in RETRY_UNITS if (match := unit.search(line)))
 
 
 def limit_notices(login, bot, comments):

@@ -231,12 +231,17 @@ test('a review is the conclusion and title of one, never a skip, a limit, a canc
   }
 })
 
-test('a rate limit announced in hours waits the hours', () => {
+test('a rate limit announced in hours, minutes or seconds waits that long', () => {
   const ask = person('@coderabbitai review', '2026-12-06T15:50:46Z')
   const at = body => bots({ checks: [checksOf('b46d471-when-the-run-ended')], comments: [ask, botComment('coderabbitai[bot]', body, '2026-12-06T15:50:50Z')], now: '2026-12-06T15:51:50Z' }).out
   assert.match(at('Review rate limited. More reviews will be available in 1 hour.'), /^RETRY=coderabbitai\[bot\] 3540$/m)
   assert.match(at('Review rate limited. Available in 1 hour and 5 minutes.'), /^RETRY=coderabbitai\[bot\] 3840$/m)
   assert.match(at('Review rate limited. Available in 2 hrs 1 min.'), /^RETRY=coderabbitai\[bot\] 7200$/m)
+  const secondsOver = at('Review rate limited. More included reviews will be available in 24 seconds.')
+  assert.match(secondsOver, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  assert.doesNotMatch(secondsOver, /^RETRY=/m)
+  assert.match(at('Review rate limited. Available in 1 minute and 90 seconds.'), /^RETRY=coderabbitai\[bot\] 90$/m)
+  assert.match(at('Review rate limited. Available in 2 mins 5 secs.'), /^RETRY=coderabbitai\[bot\] 65$/m)
 })
 
 test('a rate limit still running when a new head arrives is waited out, not asked again', () => {
