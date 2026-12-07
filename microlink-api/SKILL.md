@@ -70,7 +70,7 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 | oEmbed player | `iframe=true` | `data.iframe` (`html`, `scripts`) |
 | Tech stack | `insights.technologies=true` and `insights.lighthouse=false` | `data.insights.technologies` |
 | Lighthouse | `insights.lighthouse=true` and `insights.technologies=false` | `data.insights.lighthouse` |
-| Page as markdown, HTML, or text | `data.markdown.attr=markdown` (same for `html`, `text`) | `data.markdown` (string or `null`) |
+| Page as markdown, HTML, or text | `data.markdown.attr=markdown` (same for `html`, `text`) | `data.markdown` (string or `null`; with `data.markdown.chunk`, a `{ text, tokens, headings }` list, `[]` when nothing matches) |
 | Links, images, videos, audios, emails | `data` rules below | `string[]` |
 | Custom DOM fields | `data.<field>.*` | `data.<field>` |
 | One field as the body | `embed=screenshot.url` | raw body |
@@ -181,6 +181,8 @@ Canonical collections. Override `selector` / `selectorAll` to scope them (`nav a
 ### Whole page
 
 Omit `selector`. `attr` is `markdown`, `html`, or `text`, and the field name matches it. The string is `data.markdown` (or `data.html`, `data.text`). Add `data.markdown.selector` to scope it.
+
+`data.markdown.chunk=true` answers a list of `{ text, tokens, headings }` ready to embed instead of one string, with 512 tokens and 64 of overlap. Set `data.markdown.chunk.tokens` (256 to 8192) and `data.markdown.chunk.overlap` (0 to 1024, at most half of `tokens`) to change them; either one alone turns chunking on. A chunk never spans two headings. A selector that matches nothing answers `[]`, and `selectorAll` answers one list per match. `data.markdown.toc=true` with `chunk` answers `EINVALDATA`.
 
 ```bash
 curl -G "https://api.microlink.io" \

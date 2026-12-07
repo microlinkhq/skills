@@ -88,7 +88,7 @@ const { title, price } = await microlink.metadata('https://example.com/product',
 
 ### markdown / html / text
 
-`markdown` and `text` resolve to `string | null`. `selector` scopes to the first match. `selectorAll` resolves to `string[]`, one string per match. `type` overrides normalization (same values as `extract`).
+`markdown` and `text` resolve to `string | null` (`markdown` with `chunk` resolves to a list, below). `selector` scopes to the first match. `selectorAll` resolves to `string[]`, one string per match. `type` overrides normalization (same values as `extract`).
 
 `markdown` keeps headings, links, lists, tables, and code, and drops nav, scripts, and styles. PDFs with a text layer and office files (`docx`, `xlsx`, `pptx`, `odt`, `rtf`, `epub`) convert the same way. `text` is the words only, with collapsed whitespace. `html` is rendered markup (inner HTML of `selector`). For the element including itself, use `extract` with `attr: 'outerHTML'`.
 
@@ -99,6 +99,16 @@ const html = await microlink.html('https://app.example.com', {
   prerender: true,
   styles: ['.banner { display: none }']
 })
+```
+
+`markdown` with `chunk` resolves to `{ text, tokens, headings }[]` ready to embed, instead of one string, and to `[]` when the selector matches nothing. With `selectorAll`, it resolves to one list per match. `chunk: true` is 512 tokens with 64 of overlap. Pass `{ tokens, overlap }` to change them: `tokens` from 256 to 8192, and `overlap` from 0 to 1024 and at most half of `tokens`. A chunk never spans two headings. `tokens` is the exact `o200k_base` count, and `headings` is the path of headings above the chunk. `toc: true` with `chunk` is `EINVALDATA`. `createClient({ chunk })` chunks every `markdown()` call until a call sets `chunk: false`, and a call's `chunk` settings merge over the client's. On the CLI, use `--chunk`, `--chunk.tokens` and `--chunk.overlap`.
+
+```js
+const chunks = await microlink.markdown('https://docs.stripe.com/api', {
+  selector: 'main',
+  chunk: { tokens: 1024, overlap: 128 }
+})
+// [{ text: 'The Stripe API is organized around…', tokens: 278, headings: [] }, …]
 ```
 
 These three are `extract` rules with `attr: 'markdown' | 'html' | 'text'`. Use `extract` when one call must return Markdown plus other fields.

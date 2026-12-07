@@ -54,6 +54,7 @@ Supports:
 - **Nested rules**: Use `attr` as object with sub-rules
 - **Collections**: Use `selectorAll` instead of `selector`
 - **Whole-page serialization**: Omit `selector` and set `attr` to `markdown`, `html`, or `text`. Name the field the same way: `data.markdown.attr=markdown`. Scope with `data.markdown.selector`
+- **Chunks for embeddings**: `data.markdown.chunk=true` answers a list of `{ text, tokens, headings }` instead of one string (512 tokens, 64 of overlap). Set `data.markdown.chunk.tokens` (256 to 8192) and `data.markdown.chunk.overlap` (0 to 1024, at most half of `tokens`); either one alone turns chunking on. No match answers `[]`, and `selectorAll` answers one list per match. `toc=true` with `chunk` answers `EINVALDATA`
 
 ## screenshot
 
