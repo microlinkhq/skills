@@ -21,7 +21,8 @@ import {
   pullRequestKey,
   pullRequestRepo,
   ciWaitOf,
-  readyForHuman,
+  waitsOnCi,
+  reviewFinished,
   rankIssues,
   remoteRepo,
   REVIEW_CAP_SECONDS,
@@ -408,18 +409,46 @@ test('a label matching an inherited object property is not a priority', () => {
   assert.equal(priorityRank({ labels: ['constructor', 'priority::high'] }), 1)
 })
 
-test('readyForHuman needs a clean DONE that waits on nothing but a person', () => {
-  const done = autopilot => readyForHuman({ forced: false, status: 'DONE', autopilot })
+test('a wait on a review bot is never a CI wait, even when it names its check', () => {
+  const stopped = autopilot => ({ forced: false, status: 'DONE', autopilot })
+  for (const bot of ['CodeRabbit check rate limited', 'Cursor Bugbot check cancelled', 'a review bot and the CI pipeline']) {
+    assert.equal(waitsOnCi(`waiting: ${bot}`), false, bot)
+    assert.equal(ciWaitOf(stopped(`waiting: ${bot}`)), undefined, bot)
+  }
+  assert.equal(ciWaitOf(stopped('waiting: CI pipeline running')), 'waiting: CI pipeline running')
+  assert.equal(ciWaitOf(stopped('waiting: merge queue')), 'waiting: merge queue')
+})
+
+test('reviewFinished needs a clean DONE that merged, or waits on nothing but a person', () => {
+  const done = autopilot => reviewFinished({ forced: false, status: 'DONE', autopilot })
+  assert.equal(done('merged 1a2b3c4'), true)
+  assert.equal(done('Merged 9F8E7D6'), true)
+  assert.equal(done('merged `1a2b3c4d`'), true)
+  for (const notMerged of ['merged', 'Merged', 'merged? no: refused by ruleset', 'merged 12ab']) assert.equal(done(notMerged), false, notMerged)
   assert.equal(done('merge-ready'), true)
+  assert.equal(done('mergeable soon'), false)
+  assert.equal(done('not merged: ruleset'), false)
   assert.equal(done('waiting: approval from a maintainer'), true)
   assert.equal(done('waiting: CI pipeline'), false)
+  assert.equal(done('waiting: merge queue still running'), false)
+  assert.equal(done("waiting: a person, the base's queue is set to MERGE, not squash"), true)
   assert.equal(done('waiting: required checks'), false)
   for (const unsure of ['approval from a maintainer; CI is green', 'review from @kiko, checks pass', 'approval; CI still running', 'approval, then the pipeline', 'checks have not passed', 'CI not green yet', 'CI to pass']) {
     assert.equal(done(`waiting: ${unsure}`), false, unsure)
   }
+  for (const bot of ['Review rate limited, next review in 49 minutes', 'review rate limited after 60 minutes on head 9ac3dc5', 'the automated review of 9ac3dc5', 'CodeRabbit check rate limited', 'Cursor Bugbot check cancelled', 'Code Rabbit', 'rate limited reviewer, retry in 20 minutes', 'coderabbitai[bot] skipped the head', 'a review bot still not done after 60 minutes', 'CodeRabbit rate limited', 'bugbot still running', 'Cursor Bugbot', 'bots']) {
+    assert.equal(done(`waiting: ${bot}`), false, bot)
+  }
+  assert.equal(done('waiting: approval from @kiko, then robots.txt review'), true)
+  assert.equal(done('waiting: approval from a required reviewer'), true)
+  assert.equal(done('waiting: the author to confirm the cursor pagination contract'), true)
+  assert.equal(done('waiting: the author to confirm the rate-limit policy'), true)
+  assert.equal(done('waiting: cursor[bot] skipped the head'), false)
   assert.equal(done('skipped: autopilot missing'), false)
   assert.equal(done(null), false)
-  assert.equal(readyForHuman({ forced: true, status: 'DONE', autopilot: 'merge-ready' }), false)
+  assert.equal(reviewFinished({ forced: true, status: 'DONE', autopilot: 'merge-ready' }), false)
+  assert.equal(reviewFinished({ forced: true, status: 'DONE', autopilot: 'merged 1a2b3c4' }), false)
+  assert.equal(reviewFinished({ forced: false, status: 'BLOCKED', autopilot: 'merged 1a2b3c4' }), false)
 })
 
 test('styleInvocation names how to invoke poteto-mode, from the pstack plugin or a skill under any prefix', t => {

@@ -1,0 +1,532 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const SCRIPTS = dirname(fileURLToPath(import.meta.url))
+const BOTS = join(SCRIPTS, 'bots.py')
+const FIXTURES = join(SCRIPTS, 'fixtures', 'bots')
+const PR = 'https://github.com/microlinkhq/skills/pull/39'
+
+const FAKE_GH = `#!/usr/bin/env bash
+echo "$*" >> "$FAKE/calls"
+[ -n "\${FAKE_FAIL:-}" ] && { echo "HTTP 502" >&2; exit 1; }
+[[ " \${FAKE_HANG:-} " == *" $(wc -l < "$FAKE/calls" | tr -d ' ') "* ]] && exec sleep 30
+case "$*" in
+  "api graphql "*) cat "$FAKE/pr.json" ;;
+  "api repos/"*"/check-suites"*) cat "$FAKE/pushed" ;;
+  "api "*"/pulls/39/reviews"*) cat "$FAKE/reviews.json" ;;
+  "api "*"/issues/39/comments"*) cat "$FAKE/comments.json" ;;
+  "api "*"/commits/prev000/check-runs"*) cat "$FAKE/previous.json" ;;
+  "api "*"/check-runs"*)
+    n=$(( $(cat "$FAKE/served" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$FAKE/served"
+    [[ " \${FAKE_FAIL_CHECKS_AT:-} " == *" $n "* ]] && { echo "HTTP 502" >&2; exit 1; }
+    [ -n "\${FAKE_FAIL_CHECKS_FROM:-}" ] && [ "$n" -ge "$FAKE_FAIL_CHECKS_FROM" ] && { echo "HTTP 502" >&2; exit 1; }
+    file="$FAKE/checks.$n.json"; [ -f "$file" ] || file=$(ls "$FAKE"/checks.*.json | sort -t. -k2 -n | tail -1)
+    cat "$file" ;;
+  ?*) exit 1 ;;
+esac
+`
+
+const fixture = name => JSON.parse(readFileSync(join(FIXTURES, name), 'utf8'))
+const checksOf = commit => fixture(`checks-${commit}.json`)[0].check_runs
+const REVIEWS = fixture('reviews.json')[0]
+const COMMENTS = fixture('comments.json')[0]
+const commentsBefore = moment => COMMENTS.filter(comment => comment.created_at < moment)
+
+const RUN_ENDED = '2026-12-06T15:36:06Z'
+const FIRST_ASK_REPLIED = '2026-12-06T15:51:00Z'
+const SECOND_ASK_REPLIED = '2026-12-06T17:05:30Z'
+
+const check = (slug, name, { status = 'completed', conclusion = 'success', title = 'Finished', summary = '', started = '2026-12-06T15:00:00Z' } = {}) =>
+  ({ name, status, conclusion, started_at: started, app: { slug }, output: { title, summary } })
+const coderabbit = options => check('coderabbitai', 'CodeRabbit', options)
+const bugbot = options => check('cursor', 'Cursor Bugbot', { title: 'Bugbot Review', ...options })
+const person = (body, created) => ({ user: { login: 'Kikobeats', type: 'User' }, created_at: created, body })
+const botComment = (login, body, created) => ({ user: { login, type: 'Bot' }, created_at: created, body })
+const botReview = (login, state, submitted) => ({ user: { login, type: 'Bot' }, state, commit_id: 'b46d471', submitted_at: submitted })
+const checkPages = checks => (checks.pages ?? [checks]).map(runs => ({ check_runs: runs }))
+
+const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev000', headDate = '2026-12-06T15:33:57Z', pushedAt = '', reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], args = [PR], now = RUN_ENDED, env = {} } = {}) => {
+  const root = mkdtempSync(join(tmpdir(), 'loop-review-bots-'))
+  const bin = join(root, 'bin')
+  const fake = join(root, 'fake')
+  mkdirSync(bin)
+  mkdirSync(fake)
+  writeFileSync(join(bin, 'gh'), FAKE_GH)
+  chmodSync(join(bin, 'gh'), 0o755)
+  const commits = [...(parent ? [{ commit: { oid: parent, committedDate: '2026-12-06T14:00:00Z' } }] : []), { commit: { oid: head, committedDate: headDate } }]
+  writeFileSync(join(fake, 'pushed'), pushedAt ? `${pushedAt}\n` : '')
+  writeFileSync(join(fake, 'pr.json'), JSON.stringify({ data: { repository: { pullRequest: { state, headRefOid: head, commits: { nodes: commits } } } } }))
+  writeFileSync(join(fake, 'previous.json'), JSON.stringify(checkPages(previous)))
+  writeFileSync(join(fake, 'reviews.json'), JSON.stringify([reviews]))
+  writeFileSync(join(fake, 'comments.json'), JSON.stringify([comments]))
+  checks.forEach((runs, index) => writeFileSync(join(fake, `checks.${index + 1}.json`), JSON.stringify(checkPages(runs))))
+  const proc = spawnSync('python3', [BOTS, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE: fake, LOOP_REVIEW_POLL_SECONDS: '0.05', LOOP_REVIEW_NOW: now, ...env },
+    timeout: 20000
+  })
+  const calls = existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8').trim().split('\n') : []
+  return { code: proc.status, out: proc.stdout, calls, checkReads: calls.filter(call => call.includes(`/commits/${head}/check-runs`)).length }
+}
+
+const lines = out => out.trim().split('\n')
+const stateOf = (out, login) => out.match(new RegExp(`^BOT=${login.replace(/[[\]]/g, '\\$&')} STATE=(\\w+)`, 'm'))?.[1]
+
+test('pull request 39 where the run ended: CodeRabbit skipped the head as rate limited, so ask it', () => {
+  const { code, out } = bots({ checks: [checksOf('b46d471-when-the-run-ended')] })
+  assert.equal(code, 3)
+  assert.deepEqual(lines(out), [
+    'HEAD=b46d471',
+    'BOT=coderabbitai[bot] STATE=skipped CHECK=CodeRabbit: Review rate limited',
+    'ASK=coderabbitai[bot] @coderabbitai review',
+    'BOT=cursor[bot] STATE=reviewed CHECK=Cursor Bugbot: Bugbot Review',
+    'STATUS=pending'
+  ])
+})
+
+test('pull request 39 after the first ask: CodeRabbit answered rate limited for 20 minutes, so wait what is left', () => {
+  const comments = commentsBefore(FIRST_ASK_REPLIED)
+  const { code, out } = bots({ checks: [checksOf('b46d471-when-the-run-ended')], comments, now: '2026-12-06T15:55:50Z' })
+  assert.equal(code, 3)
+  assert.match(out, /^BOT=coderabbitai\[bot\] STATE=skipped /m)
+  assert.match(out, /^RETRY=coderabbitai\[bot\] 900$/m)
+  assert.doesNotMatch(out, /^ASK=/m)
+  const later = bots({ checks: [checksOf('b46d471-when-the-run-ended')], comments, now: '2026-12-06T16:11:00Z' })
+  assert.match(later.out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  assert.doesNotMatch(later.out, /^RETRY=/m)
+})
+
+test('a rate limit reply without a number of minutes waits the default', () => {
+  const comments = [person('@coderabbitai review', '2026-12-06T15:50:46Z'), botComment('coderabbitai[bot]', 'Review rate limited.', '2026-12-06T15:50:50Z')]
+  const { out } = bots({ checks: [checksOf('b46d471-when-the-run-ended')], comments, now: '2026-12-06T15:51:50Z' })
+  assert.match(out, /^RETRY=coderabbitai\[bot\] 240$/m)
+})
+
+test('pull request 39 after the second ask: CodeRabbit accepted, so wait for its check without asking again', () => {
+  const { code, out } = bots({ checks: [checksOf('b46d471-when-the-run-ended')], comments: commentsBefore(SECOND_ASK_REPLIED), now: SECOND_ASK_REPLIED })
+  assert.equal(code, 3)
+  assert.match(out, /^BOT=coderabbitai\[bot\] STATE=asked CHECK=CodeRabbit: Review rate limited$/m)
+  assert.doesNotMatch(out, /^(ASK|RETRY)=/m)
+})
+
+test('--wait polls an asked bot until its new check lands, then the head is reviewed', () => {
+  const { code, out, checkReads } = bots({
+    reviews: [],
+    checks: [checksOf('b46d471-when-the-run-ended'), checksOf('b46d471-when-the-run-ended'), checksOf('b46d471')],
+    comments: commentsBefore(SECOND_ASK_REPLIED),
+    now: SECOND_ASK_REPLIED,
+    args: [PR, '--wait', '30']
+  })
+  assert.equal(code, 0, out)
+  assert.equal(checkReads, 3)
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'reviewed')
+})
+
+test('an ask that got no check and no answer for 15 minutes is asked again', () => {
+  const comments = [person('@coderabbitai review', '2026-12-06T17:05:19Z')]
+  const at = moment => bots({ checks: [checksOf('b46d471-when-the-run-ended')], comments, now: moment }).out
+  assert.equal(stateOf(at('2026-12-06T17:20:00Z'), 'coderabbitai[bot]'), 'asked')
+  assert.match(at('2026-12-06T17:20:30Z'), /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+})
+
+test('an ask counts only as a line of its own, from a person, after the last check', () => {
+  const skippedCheck = [coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started: '2026-12-06T15:34:12Z' })]
+  const asks = [
+    [person('@coderabbitai review please', '2026-12-06T16:00:00Z'), 'skipped'],
+    [person('thanks\n  @CodeRabbitAI Review  \n', '2026-12-06T16:00:00Z'), 'asked'],
+    [person('@coderabbitai full review', '2026-12-06T16:00:00Z'), 'asked'],
+    [botComment('github-actions[bot]', '@coderabbitai review', '2026-12-06T16:00:00Z'), 'skipped'],
+    [person('@coderabbitai review', '2026-12-06T15:34:00Z'), 'skipped']
+  ]
+  for (const [comment, expected] of asks) {
+    const { out } = bots({ checks: [skippedCheck], comments: [botComment('coderabbitai[bot]', 'summary', '2026-12-06T14:00:57Z'), comment], now: '2026-12-06T16:01:00Z' })
+    assert.equal(stateOf(out, 'coderabbitai[bot]'), expected, JSON.stringify(comment))
+  }
+  const beforeTheCheck = bots({ checks: [skippedCheck], comments: [person('@coderabbitai review', '2026-12-06T15:34:00Z')], now: '2026-12-06T15:40:00Z' })
+  assert.match(beforeTheCheck.out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+})
+
+test('a rate limit reply from another bot does not hold the ask', () => {
+  const comments = [person('@coderabbitai review', '2026-12-06T17:05:19Z'), botComment('cursor[bot]', 'Bugbot is rate limited for 30 minutes', '2026-12-06T17:05:25Z')]
+  const { out } = bots({ checks: [checksOf('b46d471-when-the-run-ended')], comments, now: '2026-12-06T17:05:30Z' })
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'asked')
+  assert.doesNotMatch(out, /^RETRY=coderabbitai/m)
+})
+
+test('--wait stops when its time runs out, though a check is still running', () => {
+  const running = [bugbot(), coderabbit({ status: 'in_progress', conclusion: null })]
+  const { code, out, checkReads } = bots({ reviews: [], checks: [running], args: [PR, '--wait', '1'] })
+  assert.equal(code, 3)
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'running')
+  assert.ok(checkReads >= 2, String(checkReads))
+})
+
+test('a rate limit reply to an earlier ask does not hold a newer ask', () => {
+  const comments = [
+    person('@coderabbitai review', '2026-12-06T15:50:46Z'),
+    botComment('coderabbitai[bot]', 'Review rate limited. More included reviews will be available in 20 minutes.', '2026-12-06T15:50:50Z'),
+    person('@coderabbitai review', '2026-12-06T17:05:19Z')
+  ]
+  const { out } = bots({ checks: [checksOf('b46d471-when-the-run-ended')], comments, now: '2026-12-06T17:05:30Z' })
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'asked')
+})
+
+test('a cancelled Bugbot run is a skip, read from its summary, and Bugbot is asked to run', () => {
+  const { code, out } = bots({ head: '0833029', checks: [checksOf('0833029')] })
+  assert.equal(code, 3)
+  assert.match(out, /^BOT=cursor\[bot\] STATE=skipped CHECK=Cursor Bugbot: Bugbot Review$/m)
+  assert.match(out, /^ASK=cursor\[bot\] bugbot run$/m)
+})
+
+test('a neutral Bugbot check that found issues is a review, not a skip', () => {
+  const { out } = bots({ head: 'e264281', checks: [checksOf('e264281')] })
+  assert.equal(stateOf(out, 'cursor[bot]'), 'reviewed')
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'skipped')
+})
+
+test('every bot reviewed the head', () => {
+  for (const commit of ['b46d471', '01a3aca']) {
+    const { code, out } = bots({ head: commit, checks: [checksOf(commit)], reviews: [] })
+    assert.equal(code, 0, out)
+    assert.deepEqual(lines(out).slice(-1), ['STATUS=reviewed'])
+    assert.doesNotMatch(out, /^(ASK|RETRY|APPROVE)=/m)
+  }
+})
+
+test('a review is the conclusion and title of one, never a skip, a limit, a cancel or a failure', () => {
+  const cases = [
+    [coderabbit({ conclusion: 'success' }), 'coderabbitai[bot]', 'reviewed'],
+    [coderabbit({ conclusion: 'success', summary: '| Run analysis checks | Skipped |' }), 'coderabbitai[bot]', 'reviewed'],
+    [coderabbit({ conclusion: 'success', title: '' }), 'coderabbitai[bot]', 'reviewed'],
+    [coderabbit({ conclusion: 'success', title: 'Review skipped' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'success', title: 'Reviews paused' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'success', title: 'Incremental review skipped' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'success', title: 'No changes to review' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'neutral', title: 'Review rate limited' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'neutral', title: 'Rate limit exceeded' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'neutral', title: 'Reviews paused' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'neutral', title: 'Usage limit reached' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'failure', title: 'Review failed' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'failure', title: '' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'skipped' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'cancelled' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'stale' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'timed_out' }), 'coderabbitai[bot]', 'skipped'],
+    [coderabbit({ conclusion: 'success', summary: 'Result: the review request was canceled' }), 'coderabbitai[bot]', 'skipped'],
+    [bugbot({ conclusion: 'success' }), 'cursor[bot]', 'reviewed'],
+    [bugbot({ conclusion: 'neutral' }), 'cursor[bot]', 'reviewed'],
+    [bugbot({ conclusion: 'neutral', summary: 'Result: Bugbot run cancelled' }), 'cursor[bot]', 'skipped'],
+    [bugbot({ conclusion: 'neutral', title: 'Bugbot usage limit reached' }), 'cursor[bot]', 'skipped'],
+    [bugbot({ conclusion: 'neutral', title: 'Bugbot Review (3 files skipped)' }), 'cursor[bot]', 'skipped'],
+    [bugbot({ conclusion: 'failure' }), 'cursor[bot]', 'skipped'],
+    [bugbot({ conclusion: 'action_required' }), 'cursor[bot]', 'skipped']
+  ]
+  for (const [run, login, expected] of cases) {
+    assert.equal(stateOf(bots({ reviews: [], comments: [], checks: [[run]] }).out, login), expected, JSON.stringify(run))
+  }
+})
+
+test('a rate limit announced in hours waits the hours', () => {
+  const ask = person('@coderabbitai review', '2026-12-06T15:50:46Z')
+  const at = body => bots({ checks: [checksOf('b46d471-when-the-run-ended')], comments: [ask, botComment('coderabbitai[bot]', body, '2026-12-06T15:50:50Z')], now: '2026-12-06T15:51:50Z' }).out
+  assert.match(at('Review rate limited. More reviews will be available in 1 hour.'), /^RETRY=coderabbitai\[bot\] 3540$/m)
+  assert.match(at('Review rate limited. Available in 1 hour and 5 minutes.'), /^RETRY=coderabbitai\[bot\] 3840$/m)
+  assert.match(at('Review rate limited. Available in 2 hrs 1 min.'), /^RETRY=coderabbitai\[bot\] 7200$/m)
+})
+
+test('a rate limit still running when a new head arrives is waited out, not asked again', () => {
+  const comments = [
+    person('@coderabbitai review', '2026-12-06T15:50:46Z'),
+    botComment('coderabbitai[bot]', 'Review rate limited. More included reviews will be available in 20 minutes.', '2026-12-06T15:50:50Z')
+  ]
+  const newHead = [bugbot(), coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started: '2026-12-06T16:00:00Z' })]
+  const { out } = bots({ checks: [newHead], comments, now: '2026-12-06T16:00:50Z' })
+  assert.match(out, /^RETRY=coderabbitai\[bot\] 600$/m)
+  assert.doesNotMatch(out, /^ASK=/m)
+})
+
+test('a queued check that has not started is newer than any finished one', () => {
+  const runs = [coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started: '2026-12-06T15:34:12Z' }), { ...coderabbit({ status: 'queued', conclusion: null }), started_at: null }]
+  assert.equal(stateOf(bots({ checks: [runs] }).out, 'coderabbitai[bot]'), 'running')
+})
+
+test('--wait rides out a failed read, and gives up after three in a row', () => {
+  const running = [bugbot(), coderabbit({ status: 'in_progress', conclusion: null })]
+  const once = bots({ reviews: [], checks: [running, running, [bugbot(), coderabbit()]], args: [PR, '--wait', '30'], env: { FAKE_FAIL_CHECKS_AT: '2' } })
+  assert.equal(once.code, 0, once.out)
+  const apart = bots({ reviews: [], checks: [running, running, running, running, running, [bugbot(), coderabbit()]], args: [PR, '--wait', '30'], env: { FAKE_FAIL_CHECKS_AT: '2 4 5' } })
+  assert.equal(apart.code, 0, apart.out)
+  assert.equal(apart.checkReads, 6)
+  const always = bots({ reviews: [], checks: [running], args: [PR, '--wait', '30'], env: { FAKE_FAIL_CHECKS_FROM: '2' } })
+  assert.equal(always.code, 2)
+  assert.match(always.out, /^STATUS=blocked/m)
+  assert.equal(always.checkReads, 4)
+})
+
+test('the latest check of a bot decides, whatever order the API lists them in', () => {
+  const limited = coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started: '2026-12-06T15:34:12Z' })
+  const asked = coderabbit({ started: '2026-12-06T17:05:34Z' })
+  for (const runs of [[limited, asked], [asked, limited]]) assert.equal(stateOf(bots({ checks: [runs] }).out, 'coderabbitai[bot]'), 'reviewed')
+})
+
+test('only the named check of a known bot counts, not another check from the same app or another app', () => {
+  const runs = [bugbot(), coderabbit(), check('coderabbitai', 'CodeRabbit Docstrings', { conclusion: 'skipped', started: '2026-12-06T16:00:00Z' }), check('github-actions', 'CodeRabbit', { conclusion: 'skipped', started: '2026-12-06T16:00:00Z' })]
+  const { code, out } = bots({ reviews: [], checks: [runs] })
+  assert.equal(code, 0, out)
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'reviewed')
+})
+
+test('a bot that commented but posted no check on the head is missing and is asked', () => {
+  const { code, out } = bots({ reviews: [], checks: [[bugbot()]] })
+  assert.equal(code, 3)
+  assert.match(out, /^BOT=coderabbitai\[bot\] STATE=missing$/m)
+  assert.match(out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+})
+
+test('--wait gives a missing check its grace after a push before asking, and polls a running one', () => {
+  const pushed = bots({ reviews: [], checks: [[bugbot()], [bugbot(), coderabbit({ status: 'in_progress', conclusion: null })], [bugbot(), coderabbit()]], args: [PR, '--wait', '30'] })
+  assert.equal(pushed.code, 0, pushed.out)
+  assert.equal(pushed.checkReads, 3)
+  const neverCame = bots({ reviews: [], checks: [[bugbot()]], args: [PR, '--wait', '30'], env: { LOOP_REVIEW_MISSING_GRACE_SECONDS: '0.2' } })
+  assert.equal(neverCame.code, 3)
+  assert.match(neverCame.out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  assert.ok(neverCame.checkReads >= 2 && neverCame.checkReads < 20, String(neverCame.checkReads))
+})
+
+test('without --wait, or when the wait runs out, a running check is pending with nothing to post', () => {
+  const running = [bugbot(), coderabbit({ status: 'queued', conclusion: null })]
+  for (const args of [[PR], [PR, '--wait', '0']]) {
+    const { code, out, checkReads } = bots({ reviews: [], checks: [running, [bugbot(), coderabbit()]], args })
+    assert.equal(code, 3)
+    assert.match(out, /^BOT=coderabbitai\[bot\] STATE=running CHECK=CodeRabbit: Finished$/m)
+    assert.doesNotMatch(out, /^(ASK|RETRY|APPROVE)=/m)
+    assert.equal(checkReads, 1)
+  }
+})
+
+test('a known bot with a check on the head counts before it ever comments or reviews', () => {
+  const { code, out } = bots({ reviews: [], comments: [], checks: [[bugbot({ conclusion: 'skipped' })]] })
+  assert.equal(code, 3)
+  assert.match(out, /^ASK=cursor\[bot\] bugbot run$/m)
+})
+
+test('a known bot that never showed up on the pull request is not waited for', () => {
+  const { code, out } = bots({ reviews: [], comments: [], checks: [[]] })
+  assert.equal(code, 0)
+  assert.deepEqual(lines(out), ['HEAD=b46d471', 'STATUS=reviewed'])
+})
+
+test('a bot reply on the head is not a review when its check skipped the head', () => {
+  const reply = botReview('coderabbitai[bot]', 'COMMENTED', '2026-12-06T15:40:00Z')
+  const { out } = bots({ reviews: [...REVIEWS, reply], checks: [checksOf('b46d471-when-the-run-ended')] })
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'skipped')
+})
+
+test('CodeRabbit reviewed the head but still requests changes: say how to approve once its threads are addressed', () => {
+  const { code, out } = bots({ checks: [checksOf('b46d471')] })
+  assert.equal(code, 3, out)
+  assert.deepEqual(lines(out).slice(-1), ['STATUS=pending'])
+  assert.match(out, /^BOT=coderabbitai\[bot\] STATE=reviewed CHECK=CodeRabbit: Finished\nAPPROVE=coderabbitai\[bot\] @coderabbitai approve$/m)
+  const replied = bots({ checks: [checksOf('b46d471')], reviews: [...REVIEWS, botReview('coderabbitai[bot]', 'COMMENTED', '2026-12-06T19:03:23Z')] })
+  assert.match(replied.out, /^APPROVE=/m)
+  const approving = bots({ checks: [checksOf('b46d471')], comments: [...commentsBefore(RUN_ENDED), person('@coderabbitai approve', '2026-12-06T17:20:00Z')], now: '2026-12-06T17:20:05Z' })
+  assert.equal(approving.code, 3)
+  assert.equal(stateOf(approving.out, 'coderabbitai[bot]'), 'approving')
+  assert.doesNotMatch(approving.out, /^APPROVE=/m)
+  const neverApproved = bots({ checks: [checksOf('b46d471')], comments: [...commentsBefore(RUN_ENDED), person('@coderabbitai approve', '2026-12-06T17:20:00Z')], now: '2026-12-06T17:35:30Z' })
+  assert.match(neverApproved.out, /^APPROVE=coderabbitai\[bot\] @coderabbitai approve$/m)
+  const approvedLater = bots({
+    checks: [checksOf('b46d471')],
+    comments: [...commentsBefore(RUN_ENDED), person('@coderabbitai approve', '2026-12-06T17:20:00Z')],
+    reviews: [...REVIEWS, botReview('coderabbitai[bot]', 'APPROVED', '2026-12-06T17:20:09Z')],
+    now: '2026-12-06T17:20:15Z'
+  })
+  assert.equal(approvedLater.code, 0, approvedLater.out)
+  assert.equal(stateOf(approvedLater.out, 'coderabbitai[bot]'), 'reviewed')
+  const askedBeforeTheVerdict = bots({ checks: [checksOf('b46d471')], comments: [...commentsBefore(RUN_ENDED), person('@coderabbitai approve', '2026-12-06T15:20:00Z')], now: '2026-12-06T15:30:00Z' })
+  assert.match(askedBeforeTheVerdict.out, /^APPROVE=/m)
+  for (const verdict of ['APPROVED', 'DISMISSED']) {
+    const settled = bots({ checks: [checksOf('b46d471')], reviews: [...REVIEWS, botReview('coderabbitai[bot]', verdict, '2026-12-06T19:08:16Z')] })
+    assert.doesNotMatch(settled.out, /^APPROVE=/m, verdict)
+  }
+  assert.doesNotMatch(bots({ checks: [checksOf('b46d471-when-the-run-ended')] }).out, /^APPROVE=/m)
+  const bugbotOnly = bots({ checks: [checksOf('b46d471')], reviews: [botReview('cursor[bot]', 'CHANGES_REQUESTED', '2026-12-06T19:00:00Z')] })
+  assert.doesNotMatch(bugbotOnly.out, /^APPROVE=/m)
+})
+
+test('an unknown bot that reviewed is untracked and does not hold the merge; one that only commented is not listed', () => {
+  const reviews = [botReview('sourcery-ai[bot]', 'COMMENTED', '2026-12-06T15:00:00Z')]
+  const comments = [...commentsBefore(RUN_ENDED), botComment('vercel[bot]', 'Deployed', '2026-12-06T15:00:00Z')]
+  const { code, out } = bots({ reviews, comments, checks: [[...checksOf('b46d471'), check('sourcery-ai', 'Sourcery', { conclusion: 'skipped' }), check('vercel', 'Vercel', { conclusion: 'skipped' })]] })
+  assert.equal(code, 0, out)
+  assert.match(out, /^BOT=sourcery-ai\[bot\] STATE=untracked$/m)
+  assert.doesNotMatch(out, /vercel/)
+})
+
+test('people are not review bots', () => {
+  const { code, out } = bots({ reviews: [{ user: { login: 'Kikobeats', type: 'User' }, state: 'APPROVED', commit_id: 'b46d471' }], comments: [person('lgtm', '2026-12-06T15:00:00Z'), { user: null, body: '' }], checks: [[]] })
+  assert.equal(code, 0)
+  assert.deepEqual(lines(out), ['HEAD=b46d471', 'STATUS=reviewed'])
+})
+
+test('it reads the pull request it is given, its head commit, and every page', () => {
+  const { calls } = bots({ args: ['microlinkhq/skills#39'] })
+  assert.match(calls[0], /^api graphql -f query=.*pullRequest\(number:\$number\).*commits\(last:2\).* -F owner=microlinkhq -F name=skills -F number=39$/)
+  assert.deepEqual(calls.slice(1), [
+    'api repos/microlinkhq/skills/commits/b46d471/check-suites?per_page=100 --jq [.check_suites[].created_at] | min // empty',
+    'api --paginate --slurp repos/microlinkhq/skills/pulls/39/reviews?per_page=100',
+    'api --paginate --slurp repos/microlinkhq/skills/issues/39/comments?per_page=100',
+    'api --paginate --slurp repos/microlinkhq/skills/commits/b46d471/check-runs?per_page=100&filter=all',
+    'api --paginate --slurp repos/microlinkhq/skills/commits/prev000/check-runs?per_page=100'
+  ])
+  const first = bots({ parent: null, reviews: [] })
+  assert.equal(first.code, 0, first.out)
+  assert.equal(first.calls.length, 5)
+  assert.ok(first.calls.every(call => !call.includes('prev000') && !call.includes('/None/')), first.calls.join('\n'))
+  const { out } = bots({ reviews: [], comments: [], checks: [{ pages: [[bugbot()], [coderabbit({ conclusion: 'neutral', title: 'Review rate limited' })]] }] })
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'skipped')
+  assert.equal(stateOf(out, 'cursor[bot]'), 'reviewed')
+})
+
+test('--wait polls an approve until the bot approves', () => {
+  const comments = [...commentsBefore(RUN_ENDED), person('@coderabbitai approve', '2026-12-06T17:20:00Z')]
+  const { code, out } = bots({ checks: [checksOf('b46d471')], comments, now: '2026-12-06T17:20:05Z', args: [PR, '--wait', '1'] })
+  assert.equal(code, 3)
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'approving')
+})
+
+test('a bot that skips every ask on this head is asked twice, then left to a person', () => {
+  const skipped = started => bugbot({ conclusion: 'neutral', title: 'Bugbot usage limit reached', started })
+  const runs = [skipped('2026-12-06T15:00:00Z'), skipped('2026-12-06T15:05:10Z'), skipped('2026-12-06T15:10:10Z')]
+  const once = bots({ reviews: [], comments: [person('bugbot run', '2026-12-06T15:05:00Z')], checks: [runs.slice(0, 2)], now: '2026-12-06T15:06:00Z' })
+  assert.match(once.out, /^ASK=cursor\[bot\] bugbot run$/m)
+  const twice = bots({ reviews: [], comments: [person('bugbot run', '2026-12-06T15:05:00Z'), person('cursor review', '2026-12-06T15:10:00Z')], checks: [runs], now: '2026-12-06T15:11:00Z' })
+  assert.equal(twice.code, 3)
+  assert.equal(stateOf(twice.out, 'cursor[bot]'), 'skipped')
+  assert.doesNotMatch(twice.out, /^(ASK|RETRY)=/m)
+  const onAnEarlierHead = bots({ reviews: [], comments: [person('bugbot run', '2026-12-06T14:05:00Z'), person('bugbot run', '2026-12-06T14:10:00Z')], checks: [runs.slice(0, 1)], now: '2026-12-06T15:01:00Z' })
+  assert.match(onAnEarlierHead.out, /^ASK=cursor\[bot\] bugbot run$/m)
+})
+
+test('asks answered with a rate limit are not spent', () => {
+  const limited = started => coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started })
+  const comments = [
+    person('@coderabbitai review', '2026-12-06T15:50:46Z'),
+    botComment('coderabbitai[bot]', 'Review rate limited. Available in 1 minute.', '2026-12-06T15:50:50Z'),
+    person('@coderabbitai review', '2026-12-06T15:52:00Z'),
+    botComment('coderabbitai[bot]', 'Review rate limited. Available in 1 minute.', '2026-12-06T15:52:04Z')
+  ]
+  const { out } = bots({ reviews: [], checks: [[limited('2026-12-06T15:34:12Z')]], comments, now: '2026-12-06T15:54:00Z' })
+  assert.match(out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+})
+
+test('only a reply within two minutes of an ask is a rate limit answer', () => {
+  const ask = person('@coderabbitai review', '2026-12-06T17:05:19Z')
+  const walkthrough = botComment('coderabbitai[bot]', 'This change adds a rate limiter. Retry in 30 minutes.', '2026-12-06T17:08:00Z')
+  const { out } = bots({ checks: [checksOf('b46d471-when-the-run-ended')], comments: [ask, walkthrough], now: '2026-12-06T17:09:00Z' })
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'asked')
+  assert.doesNotMatch(out, /^RETRY=/m)
+})
+
+test('a bot comment that is not a reply to an ask never holds the next ask', () => {
+  const walkthrough = botComment('coderabbitai[bot]', 'This change adds a rate limiter. Retry in 30 minutes.', '2026-12-06T15:40:00Z')
+  const { out } = bots({ checks: [checksOf('b46d471-when-the-run-ended')], comments: [walkthrough], now: '2026-12-06T15:41:00Z' })
+  assert.match(out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  assert.doesNotMatch(out, /^RETRY=/m)
+})
+
+test('a bot with a check on the previous commit is waited for before its check on the head appears', () => {
+  const { code, out } = bots({ reviews: [], comments: [], checks: [[]], previous: [bugbot()] })
+  assert.equal(code, 3)
+  assert.match(out, /^BOT=cursor\[bot\] STATE=missing$/m)
+  const waited = bots({ reviews: [], comments: [], checks: [[], [bugbot({ status: 'queued', conclusion: null })], [bugbot()]], previous: [bugbot()], args: [PR, '--wait', '30'] })
+  assert.equal(waited.code, 0, waited.out)
+  assert.equal(stateOf(waited.out, 'cursor[bot]'), 'reviewed')
+})
+
+test('a bot with no check on the head is asked twice after the head commit, then left to a person', () => {
+  const previous = [bugbot({ started: '2026-12-06T15:00:00Z' })]
+  const asks = [person('bugbot run', '2026-12-06T15:10:00Z'), person('bugbot run', '2026-12-06T15:30:00Z')]
+  const capped = bots({ reviews: [], comments: asks, checks: [[]], previous, headDate: '2026-12-06T15:05:00Z', now: '2026-12-06T15:50:00Z' })
+  assert.equal(capped.code, 3)
+  assert.equal(stateOf(capped.out, 'cursor[bot]'), 'missing')
+  assert.doesNotMatch(capped.out, /^(ASK|RETRY)=/m)
+  const olderAsks = bots({ reviews: [], comments: [person('bugbot run', '2026-12-06T14:10:00Z'), person('bugbot run', '2026-12-06T14:30:00Z')], checks: [[]], previous, headDate: '2026-12-06T15:05:00Z', now: '2026-12-06T15:50:00Z' })
+  assert.match(olderAsks.out, /^ASK=cursor\[bot\] bugbot run$/m)
+})
+
+test('an ask on an earlier head is not an ask on a new head with no check yet', () => {
+  const previous = [bugbot({ started: '2026-12-06T15:00:00Z' })]
+  const { code, out } = bots({ reviews: [], comments: [person('bugbot run', '2026-12-06T15:55:00Z')], checks: [[]], previous, headDate: '2026-12-06T16:00:00Z', now: '2026-12-06T16:01:00Z' })
+  assert.equal(code, 3)
+  assert.match(out, /^BOT=cursor\[bot\] STATE=missing\nASK=cursor\[bot\] bugbot run$/m)
+})
+
+test('a head is dated by its push, its first check suite, not by when the commit was made', () => {
+  const previous = [bugbot({ started: '2026-12-06T14:00:00Z' })]
+  const onTheOldHead = [person('bugbot run', '2026-12-06T15:05:00Z'), person('bugbot run', '2026-12-06T15:10:00Z')]
+  const pushedLater = { reviews: [], comments: onTheOldHead, checks: [[]], previous, headDate: '2026-12-06T15:00:00Z', now: '2026-12-06T15:21:00Z' }
+  assert.match(bots({ ...pushedLater, pushedAt: '2026-12-06T15:20:00Z' }).out, /^BOT=cursor\[bot\] STATE=missing\nASK=cursor\[bot\] bugbot run$/m)
+  assert.doesNotMatch(bots(pushedLater).out, /^ASK=/m)
+})
+
+test('a one-commit pull request takes no previous commit from its base', () => {
+  const { out, calls } = bots({ parent: null, reviews: [], comments: [], checks: [[]] })
+  assert.deepEqual(lines(out), ['HEAD=b46d471', 'STATUS=reviewed'])
+  assert.equal(calls.filter(call => call.includes('/check-runs')).length, 1)
+})
+
+test('a head reviewed once stays reviewed when a later run on it skips', () => {
+  const runs = [coderabbit({ started: '2026-12-06T11:00:00Z' }), coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started: '2026-12-06T11:30:00Z' })]
+  const { out } = bots({ reviews: [], checks: [runs] })
+  assert.match(out, /^BOT=coderabbitai\[bot\] STATE=reviewed CHECK=CodeRabbit: Finished$/m)
+  assert.doesNotMatch(out, /^ASK=/m)
+  const asked = bots({ reviews: [], checks: [[...runs, coderabbit({ status: 'in_progress', conclusion: null, started: '2026-12-06T12:00:00Z' })]] })
+  assert.equal(stateOf(asked.out, 'coderabbitai[bot]'), 'running')
+})
+
+test('asks older than the head commit are not counted against it', () => {
+  const comments = [botComment('coderabbitai[bot]', 'summary', '2026-12-06T09:00:00Z'), person('@coderabbitai review', '2026-12-06T10:00:00Z'), person('@coderabbitai review', '2026-12-06T11:00:00Z')]
+  const { out } = bots({ reviews: [], comments, checks: [[]], now: '2026-12-06T15:40:00Z' })
+  assert.match(out, /^BOT=coderabbitai\[bot\] STATE=missing\nASK=coderabbitai\[bot\] @coderabbitai review$/m)
+})
+
+test('another check from a bot app is not its review check', () => {
+  const { out } = bots({ reviews: [], comments: [], checks: [[coderabbit(), check('cursor', 'Cursor Agent', { title: 'Bugbot Review' })]] })
+  assert.deepEqual(lines(out), ['HEAD=b46d471', 'BOT=coderabbitai[bot] STATE=reviewed CHECK=CodeRabbit: Finished', 'STATUS=reviewed'])
+})
+
+test('a read that hangs is cut off, retried while polling, and blocked when it never answers', () => {
+  const started = Date.now()
+  const hung = bots({ env: { FAKE_HANG: '1', LOOP_REVIEW_READ_TIMEOUT_SECONDS: '1' } })
+  assert.equal(hung.code, 2, hung.out)
+  assert.match(hung.out, /^STATUS=blocked\nREASON=`gh api graphql .*` timed out after 1 seconds$/m)
+  assert.ok(Date.now() - started < 10000, 'a hung read held the run')
+  const recovered = bots({
+    args: [PR, '--wait', '5'],
+    checks: [checksOf('b46d471-when-the-run-ended'), checksOf('b46d471-when-the-run-ended'), checksOf('b46d471')],
+    reviews: [],
+    env: { FAKE_HANG: '8', LOOP_REVIEW_READ_TIMEOUT_SECONDS: '1' }
+  })
+  assert.notEqual(recovered.code, 2, recovered.out)
+})
+
+test('a closed pull request, a GitLab merge request and bad input', () => {
+  const merged = bots({ state: 'MERGED' })
+  assert.deepEqual([merged.code, merged.out, merged.calls.length], [0, 'STATE=MERGED\nSTATUS=closed\n', 1])
+  const gitlab = bots({ args: ['group/project!3'] })
+  assert.deepEqual([gitlab.code, gitlab.out, gitlab.calls], [0, 'STATUS=unsupported\n', []])
+  for (const args of [[], ['nope'], [PR, '--wait'], [PR, '--wait', 'soon'], [PR, '--later', '5']]) {
+    const { code, out } = bots({ args })
+    assert.equal(code, 2, args.join(' '))
+    assert.match(out, /^STATUS=blocked\nREASON=/)
+  }
+  const failed = bots({ env: { FAKE_FAIL: '1' } })
+  assert.equal(failed.code, 2)
+  assert.match(failed.out, /^STATUS=blocked\nREASON=`gh api graphql .*` failed: HTTP 502$/m)
+})

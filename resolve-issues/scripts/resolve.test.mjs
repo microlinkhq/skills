@@ -583,7 +583,7 @@ test('review-wait gives up once Orca has failed for five minutes, or past the ti
   const { resolve, setState } = setup(t)
   setState({ review: { ...RUNNING, startedAt: Date.now(), failingSince: Date.now() - 5 * 60 * 1000 } })
   assert.deepEqual(resolve(['review-wait'], ORCA_DOWN).json.final, true)
-  setState({ review: { ...RUNNING, startedAt: Date.now() - 3 * 60 * 60 * 1000 - 1000 } })
+  setState({ review: { ...RUNNING, startedAt: Date.now() - 8 * 60 * 60 * 1000 - 1000 } })
   assert.deepEqual(resolve(['review-wait'], ORCA_DOWN).json.final, true)
 })
 
@@ -654,7 +654,7 @@ test('review-stop counts a finished review as not forced, and a vanished reviewe
 
 test('a stuck reviewer is stopped by closing its tab', t => {
   const { resolve, setState, calls } = setup(t)
-  setState({ review: { ...RUNNING, startedAt: Date.now() - 3 * 60 * 60 * 1000 - 1000 } })
+  setState({ review: { ...RUNNING, startedAt: Date.now() - 8 * 60 * 60 * 1000 - 1000 } })
   const stopped = resolve(['review-stop'], {
     'orca agent list': reviewer('working'),
     'orca terminal show': ALIVE,
@@ -1243,6 +1243,16 @@ test('check-pr records the pull request, review-done marks a clean DONE reviewed
   assert.match(resolve(['settle', 'https://gitlab.com/acme/api/-/merge_requests/99'], {}).stderr, /was not opened by this run/)
 })
 
+test('review-done marks a pull request loop-review squash-merged as reviewed', t => {
+  const { resolve, git, state, setState } = setup(t)
+  const sha = pushBranch(git, 'fix', 'main', ['fix'])
+  const replies = { ...checkPrReplies({ sha }), 'glab api projects/acme%2Fapi/merge_requests/5': { stdout: { iid: 5, web_url: MR, source_branch: 'fix', sha, target_branch: 'main', source_project_id: 42 } } }
+  resolve(['check-pr', MR, '3'], replies)
+  setState({ ...state(), stopped: { url: MR, forced: false, status: 'DONE', autopilot: 'merged 9f8e7d6' } })
+  assert.deepEqual(doneSummary(resolve(['review-done'], {}).json), { url: MR, done: true, reviewed: true })
+  assert.equal(state().pullRequests[MR].reviewed, true)
+})
+
 test('review refuses a pull request branch with unpushed commits, checked out here or nowhere', t => {
   const { resolve, git, calls, onPullRequest } = setup(t)
   onPullRequest()
@@ -1465,7 +1475,7 @@ test('a prompt Orca did not deliver keeps the reviewer on record when its tab wi
 
 test('review-stop records a reviewer stopped at the time limit as timedOut', t => {
   const { resolve, setState } = setup(t)
-  setState({ review: { ...RUNNING, startedAt: Date.now() - 3 * 60 * 60 * 1000 - 5000 } })
+  setState({ review: { ...RUNNING, startedAt: Date.now() - 8 * 60 * 60 * 1000 - 5000 } })
   const { json } = resolve(['review-stop'], {
     'orca agent list': reviewer('working'),
     'orca terminal show': ALIVE,
@@ -1552,7 +1562,7 @@ test('review-stop falls back to the stored handle when Orca cannot list terminal
 
 test('review-stop keeps a waiting reviewer as waiting past the time limit, so its question is escalated', t => {
   const { resolve, setState } = setup(t)
-  setState({ review: { ...RUNNING, startedAt: Date.now() - 3 * 60 * 60 * 1000 - 5000 } })
+  setState({ review: { ...RUNNING, startedAt: Date.now() - 8 * 60 * 60 * 1000 - 5000 } })
   const { json } = resolve(['review-stop'], {
     'orca agent list': reviewer('waiting', 'Allow git push?'),
     'orca terminal show': ALIVE,
@@ -1569,9 +1579,16 @@ test('a review that passed but waits on CI is remembered, so next says to poll C
   const done = resolve(['review-done'], {}).json
   assert.deepEqual([done.reviewed, done.autopilot], [false, 'waiting: CI pipeline'])
   assert.equal(state().pullRequests[MR].waitingOn, 'waiting: CI pipeline')
-  assert.match(resolve(['next'], GITLAB_WITH_OPEN([5], { 5: [2] })).stderr, /passed its review and is waiting: CI pipeline: poll it, then settle it when green/)
+  assert.match(resolve(['next'], GITLAB_WITH_OPEN([5], { 5: [2] })).stderr, /passed its review and is waiting: CI pipeline: poll it, then review it again when green so loop-review merges it/)
   resolve(['settle', MR], {})
   assert.deepEqual([state().pullRequests[MR].reviewed, state().pullRequests[MR].waitingOn], [true, undefined])
+})
+
+test('a later review that waits on a review bot clears an earlier finished review', t => {
+  const { resolve, setState, state } = setup(t)
+  setState({ pullRequests: { [MR]: { issue: 2, reviewed: true } }, stopped: { url: MR, forced: false, status: 'DONE', autopilot: 'waiting: coderabbitai[bot] rate limited' } })
+  assert.equal(resolve(['review-done'], {}).json.reviewed, false)
+  assert.deepEqual([state().pullRequests[MR].reviewed, state().pullRequests[MR].waitingOn], [false, undefined])
 })
 
 test('a later review clears an old CI wait, so a BLOCKED review is never treated as one', t => {

@@ -1,0 +1,52 @@
+[
+  [
+    {
+      "user": {
+        "login": "coderabbitai[bot]",
+        "type": "Bot"
+      },
+      "created_at": "2026-12-06T14:00:57Z",
+      "body": "\n\n\n\n\n<a href=\"https://app.coderabbit.ai/change-stack/microlinkhq/skills/pull/39?scope=ghh_OusAJGA4HG8ljoOV0wJvVx8NmnZIjc2DdjmxOu0xZWA&amp;cs_source=review_comment\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://storage.googleapis.com/coderabbit_public_assets/review-stack-buttons-v1/explain-change-dark.svg\"><source media=\"(prefers-color-scheme: light)\" srcset=\"https://storage.googleapis.com/coderabbit_public_assets/review-stack-buttons-v1/explain-change.svg\"><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-stack-buttons-v1/explain-change.svg\" alt=\""
+    },
+    {
+      "user": {
+        "login": "Kikobeats",
+        "type": "User"
+      },
+      "created_at": "2026-12-06T15:50:46Z",
+      "body": "@coderabbitai review\r\n"
+    },
+    {
+      "user": {
+        "login": "coderabbitai[bot]",
+        "type": "Bot"
+      },
+      "created_at": "2026-12-06T15:50:50Z",
+      "body": "\n\n\n\n<details>\n<summary>Action not completed</summary>\n<dl>\n<dd>\n<br>\n\nReview rate limited. More included reviews will be available in 20 minutes.\n\n> Note: CodeRabbit is an incremental review system and does not re-review already reviewed commits. This command is applicable only when automatic reviews are paused.\n\n</dd>\n</dl>\n</details>"
+    },
+    {
+      "user": {
+        "login": "Kikobeats",
+        "type": "User"
+      },
+      "created_at": "2026-12-06T17:05:19Z",
+      "body": "\r\n@coderabbitai review\r\n\r\n"
+    },
+    {
+      "user": {
+        "login": "coderabbitai[bot]",
+        "type": "Bot"
+      },
+      "created_at": "2026-12-06T17:05:23Z",
+      "body": "\n\n\n\n<details>\n<summary>Action performed</summary>\n<dl>\n<dd>\n<br>\n\nReview finished.\n\n> Note: CodeRabbit is an incremental review system and does not re-review already reviewed commits. This command is applicable only when automatic reviews are paused.\n\n</dd>\n</dl>\n</details>"
+    },
+    {
+      "user": {
+        "login": "Kikobeats",
+        "type": "User"
+      },
+      "created_at": "2026-12-06T19:08:07Z",
+      "body": "@coderabbitai approve"
+    }
+  ]
+]

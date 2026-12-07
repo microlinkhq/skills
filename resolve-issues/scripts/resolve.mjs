@@ -32,7 +32,7 @@ import {
   normalizeIssue,
   ciWaitOf,
   orphanLaunch,
-  readyForHuman,
+  reviewFinished,
   paneKeyOf,
   parsePages,
   parseReport,
@@ -354,7 +354,7 @@ const next = async () => {
   if (unreviewed.length) {
     const [{ url, issue }] = unreviewed
     const waitingOn = state.pullRequests[url]?.waitingOn
-    if (waitingOn) throw new Failure(`${url} (closes #${issue}) passed its review and is ${waitingOn}: poll it, then settle it when green, or fix, push and review again when red`)
+    if (waitingOn) throw new Failure(`${url} (closes #${issue}) passed its review and is ${waitingOn}: poll it, then review it again when green so loop-review merges it, or fix, push and review again when red`)
     throw new Failure(`${url} (closes #${issue}) was opened by this run and is not reviewed yet: run review on it, or settle it if it was escalated`)
   }
   const closed = [...closing.flatMap(({ issues }) => issues), ...recordedIssues({ pullRequests: state.pullRequests, openUrls: open })]
@@ -922,15 +922,13 @@ const saveLeftovers = () => {
   return { saved: true, ref, staged: `${ref}^`, restore: `git restore --source=${ref} --worktree -- .`, diff: `git diff HEAD ${ref}` }
 }
 
-const isReady = readyForHuman
-
 const markReviewed = (pullRequests, url) =>
   pullRequests[url] ? { ...pullRequests, [url]: { ...pullRequests[url], reviewed: true, waitingOn: undefined } } : pullRequests
 
 const recordOutcome = (pullRequests, stopped) => {
-  if (isReady(stopped)) return markReviewed(pullRequests, stopped.url)
+  if (reviewFinished(stopped)) return markReviewed(pullRequests, stopped.url)
   if (!pullRequests[stopped.url]) return pullRequests
-  return { ...pullRequests, [stopped.url]: { ...pullRequests[stopped.url], waitingOn: ciWaitOf(stopped) } }
+  return { ...pullRequests, [stopped.url]: { ...pullRequests[stopped.url], reviewed: false, waitingOn: ciWaitOf(stopped) } }
 }
 
 const reviewDone = () => {
@@ -943,7 +941,7 @@ const reviewDone = () => {
   if (reviewed) requireCleanTree(reviewed)
   const pullRequests = recordOutcome(state.pullRequests, stopped)
   writeState(context.stateFile, { ...state, stopped: null, pullRequests })
-  return { url: stopped.url, done: true, reviewed: isReady(stopped), status: stopped.status ?? null, autopilot: stopped.autopilot ?? null }
+  return { url: stopped.url, done: true, reviewed: reviewFinished(stopped), status: stopped.status ?? null, autopilot: stopped.autopilot ?? null }
 }
 
 const settle = url => {

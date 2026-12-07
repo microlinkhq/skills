@@ -1,0 +1,32 @@
+[
+  {
+    "check_runs": [
+      {
+        "name": "CodeRabbit",
+        "status": "completed",
+        "conclusion": "neutral",
+        "started_at": "2026-12-06T14:53:30Z",
+        "app": {
+          "slug": "coderabbitai"
+        },
+        "output": {
+          "title": "Review rate limited",
+          "summary": "Result: Rate limited - Review rate limited\nRun ID: `8b779959-91a5-49b1-aa9c-e33305dce736`\n\n| Step | Status | Time |\n| --- | --- | --- |\n| Prepare review scope | Skipped | 8s 235ms |\n| Prepare repository workspace | Skipped | 0s |\n| Run analysis checks | Skipped | 0s |\n| Generate review feedback | Skipped | 0s |\n| Publish review results | Skipped | 0s |\n| Time taken | | 8s 236ms |"
+        }
+      },
+      {
+        "name": "Cursor Bugbot",
+        "status": "completed",
+        "conclusion": "neutral",
+        "started_at": "2026-12-06T14:53:21Z",
+        "app": {
+          "slug": "cursor"
+        },
+        "output": {
+          "title": "Bugbot Review",
+          "summary": "Bugbot Analysis Progress (3m 3s elapsed)\n\n✅ Gathered PR context (2s)\n✅ ❌ Run was cancelled (3m 1s)\n\n**Result:** Bugbot run cancelled because the review request was cancelled\n\nRequest ID: 170ac5b7-a710-4d44-9408-b7d7c05f6d81"
+        }
+      }
+    ]
+  }
+]

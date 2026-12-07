@@ -45,7 +45,7 @@ const REVIEW_AUTOPILOT = /\*\*Autopilot:\*\*\s*([^\n]+)/
 const LIVE_AGENT_STATES = new Set(['working', 'waiting', 'blocked'])
 
 export const MAX_REVIEWS_PER_PULL_REQUEST = 3
-export const REVIEW_CAP_SECONDS = 3 * 60 * 60
+export const REVIEW_CAP_SECONDS = 8 * 60 * 60
 export const STUCK_STARTING_SECONDS = 3 * 60
 export const STALLED_IDLE_SECONDS = 75 * 60
 export const UNREACHABLE_SECONDS = 5 * 60
@@ -359,22 +359,26 @@ export const reviewerState = ({ agents, review, terminalAlive, now }) => {
   return { state: idle > STALLED_IDLE_SECONDS ? 'stalled' : 'idle', report, ...parsed, ...timing }
 }
 
-const WAITS_ON_CI = /\b(ci|pipelines?|checks?)\b/i
+const WAITS_ON_CI = /\b(ci|pipelines?|checks?|merge\s+queue)\b/i
+const WAITS_ON_A_REVIEW_BOT = /\b(bots?|code\s*rabbit\w*|bugbot|review\w*\s+rate[ -]?limit\w*|rate[ -]?limit\w*\s+review\w*|automated review)\b|\[bot\]/i
 
 const waitingReason = autopilot => autopilot?.match(/^waiting\b:?\s*(.*)$/is)?.[1] ?? null
 
 export const waitsOnCi = autopilot => {
   const reason = waitingReason(autopilot)
   if (reason === null) return false
-  return WAITS_ON_CI.test(reason)
+  return WAITS_ON_CI.test(reason) && !WAITS_ON_A_REVIEW_BOT.test(reason)
 }
 
 const isCleanDone = ({ forced, status, autopilot }) => !forced && status === 'DONE' && Boolean(autopilot)
 
-export const readyForHuman = stopped => {
+const LEFT_NOTHING_TO_DO = /^(merged\s+`?[0-9a-f]{7,40}\b|merge-ready\b)/i
+
+export const reviewFinished = stopped => {
   if (!isCleanDone(stopped)) return false
-  if (/^merge-ready\b/i.test(stopped.autopilot)) return true
-  return waitingReason(stopped.autopilot) !== null && !waitsOnCi(stopped.autopilot)
+  if (LEFT_NOTHING_TO_DO.test(stopped.autopilot)) return true
+  const reason = waitingReason(stopped.autopilot)
+  return reason !== null && !WAITS_ON_CI.test(reason) && !WAITS_ON_A_REVIEW_BOT.test(reason)
 }
 
 export const ciWaitOf = stopped => (isCleanDone(stopped) && waitsOnCi(stopped.autopilot) ? stopped.autopilot : undefined)

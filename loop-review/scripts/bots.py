@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+"""Say whether every review bot on a GitHub pull request has reviewed its head commit.
+
+    bots.py <PR> [--wait <seconds>]
+
+The review bots are the ones in REVIEW_BOTS that commented on the pull request,
+reviewed it, or posted their check on its head or on the commit of the pull request
+before it. Each one's check run on the head
+decides, not its reviews: a bot's reply in a thread is a review on the head too,
+written without reviewing it. Any other bot that reviewed is listed as untracked.
+
+States, one BOT line each:
+
+  reviewed   its check on the head completed and reviewed the commit
+  running    its check on the head is queued or in progress
+  asked      a person posted its request command after its last check and after
+             the head was pushed (its first check suite, else its commit time),
+             and it has not answered with a rate limit
+  skipped    its check completed without the conclusion and title of a review
+             (rate limited, skipped, paused, cancelled, failed, a usage limit),
+             or it answered an ask with a rate limit
+  approving  it reviewed the head, and a person posted its approve command after
+             its last CHANGES_REQUESTED verdict; it has not approved yet
+  missing    it posted no check on the head
+  untracked  a bot this script does not know: its threads are all there is
+
+After a skipped or missing bot, one of:
+
+  ASK=<login> <command>       post the command as a comment of its own, then run again
+                              (none after MAX_ASKS_PER_HEAD asks this head spent: the
+                              bot keeps skipping it, so it is waiting on a person)
+  RETRY=<login> <seconds>     it is rate limited: wait that long, then run again
+
+After a reviewed bot whose latest verdict still requests changes, when it has a
+command that approves (CodeRabbit resolves its threads and approves):
+
+  APPROVE=<login> <command>   post it once every one of its threads is addressed;
+                              it shows again when the bot has not approved in 15 minutes
+
+STATUS=reviewed (exit 0) when no known bot is running, asked, approving, skipped
+or missing, and none has an APPROVE to post.
+STATUS=pending (exit 3) otherwise. --wait polls while a bot is running, asked or approving,
+and while a bot is missing for the first MISSING_GRACE_SECONDS (a check appears
+seconds after a push), for at most that many seconds.
+STATUS=closed (exit 0) when the pull request is no longer open.
+STATUS=unsupported (exit 0) on GitLab, whose review bots post no checks.
+STATUS=blocked (exit 2) with a REASON when a command fails, or gets no answer in
+READ_TIMEOUT_SECONDS: a read that hangs never holds the run past --wait.
+"""
+
+import json
+import os
+import re
+import sys
+import time
+from datetime import datetime, timezone
+
+from setup import Blocked, parse_ref, run
+
+REVIEW_BOTS = {
+    'coderabbitai[bot]': dict(app='coderabbitai', check='CodeRabbit', reviewed_conclusions=('success',), review_title=None,
+                              commands=('@coderabbitai review', '@coderabbitai full review'), approve='@coderabbitai approve'),
+    'cursor[bot]': dict(app='cursor', check='Cursor Bugbot', reviewed_conclusions=('success', 'neutral'),
+                        review_title=re.compile(r'^Bugbot Review$'), commands=('bugbot run', 'cursor review')),
+}
+SKIPPED_TITLE = re.compile(r'\b(rate[ -]?limit\w*|skipped|paused|cancell?ed|no changes)\b', re.IGNORECASE)
+CANCELLED_SUMMARY = re.compile(r'\bcancell?ed\b', re.IGNORECASE)
+RATE_LIMIT_REPLY = re.compile(r'rate[ -]?limit', re.IGNORECASE)
+RETRY_HOURS = re.compile(r'(\d+)\s*(?:hours?|hrs?)\b', re.IGNORECASE)
+RETRY_MINUTES = re.compile(r'(\d+)\s*(?:minutes?|mins?)\b', re.IGNORECASE)
+READ_ATTEMPTS = 3
+VERDICTS = ('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED')
+WAITING_STATES = ('running', 'asked', 'approving')
+GATING_STATES = ('running', 'asked', 'approving', 'skipped', 'missing')
+MAX_ASKS_PER_HEAD = 2
+REPLY_WINDOW_SECONDS = 120
+DEFAULT_RETRY_SECONDS = 300
+ASK_EXPIRY_SECONDS = 900
+MISSING_GRACE_SECONDS = float(os.environ.get('LOOP_REVIEW_MISSING_GRACE_SECONDS') or 120)
+POLL_SECONDS = float(os.environ.get('LOOP_REVIEW_POLL_SECONDS') or 30)
+READ_TIMEOUT_SECONDS = float(os.environ.get('LOOP_REVIEW_READ_TIMEOUT_SECONDS') or 30)
+PULL_REQUEST_QUERY = ('query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number)'
+                      '{state headRefOid commits(last:2){nodes{commit{oid committedDate}}}}}}')
+EXIT_PENDING = 3
+EXIT_BLOCKED = 2
+
+
+def now():
+    override = os.environ.get('LOOP_REVIEW_NOW')
+    return parse_time(override) if override else datetime.now(timezone.utc)
+
+
+def parse_time(text):
+    return datetime.fromisoformat(text.replace('Z', '+00:00'))
+
+
+def is_bot(user):
+    return bool(user) and user.get('type') == 'Bot'
+
+
+def login_of(item):
+    return (item.get('user') or {}).get('login')
+
+
+def review_bots(reviews, comments, check_runs, previous_checks):
+    reviewers = {login_of(review) for review in reviews if is_bot(review.get('user'))}
+    commenters = {login_of(comment) for comment in comments if is_bot(comment.get('user'))}
+    known = {login for login, bot in REVIEW_BOTS.items()
+             if login in commenters or own_checks(bot, check_runs) or own_checks(bot, previous_checks)}
+    return sorted(reviewers | known)
+
+
+def own_checks(bot, check_runs):
+    return [check for check in check_runs
+            if (check.get('app') or {}).get('slug') == bot['app'] and check.get('name') == bot['check']]
+
+
+def latest(items, key):
+    return max(items, key=lambda item: item.get(key) or '', default=None)
+
+
+def latest_check(checks):
+    return max(checks, key=lambda check: check.get('started_at') or ('' if check.get('status') == 'completed' else '~'), default=None)
+
+
+def reviewed_commit(bot, check):
+    output = check.get('output') or {}
+    title = output.get('title') or ''
+    return (check.get('conclusion') in bot['reviewed_conclusions']
+            and (bot['review_title'] is None or bool(bot['review_title'].search(title)))
+            and not SKIPPED_TITLE.search(title)
+            and not CANCELLED_SUMMARY.search(output.get('summary') or ''))
+
+
+def is_request(comment, commands):
+    lines = {line.strip().lower() for line in (comment.get('body') or '').splitlines()}
+    return not is_bot(comment.get('user')) and any(command in lines for command in commands)
+
+
+def requests(comments, commands):
+    return [comment for comment in comments if is_request(comment, commands)]
+
+
+def answers(reply, ask):
+    gap = (parse_time(reply['created_at']) - parse_time(ask['created_at'])).total_seconds()
+    return 0 <= gap <= REPLY_WINDOW_SECONDS
+
+
+def rate_limit_replies(login, comments, asks):
+    return [comment for comment in comments
+            if login_of(comment) == login and RATE_LIMIT_REPLY.search(comment.get('body') or '')
+            and any(answers(comment, ask) for ask in asks)]
+
+
+def spent_asks(asks, replies, since):
+    return [ask for ask in asks if ask['created_at'] > since and not any(answers(reply, ask) for reply in replies)]
+
+
+def announced_wait(body):
+    hours, minutes = RETRY_HOURS.search(body), RETRY_MINUTES.search(body)
+    if not hours and not minutes:
+        return DEFAULT_RETRY_SECONDS
+    return (int(hours.group(1)) * 3600 if hours else 0) + (int(minutes.group(1)) * 60 if minutes else 0)
+
+
+def retry_seconds(reply, moment):
+    if reply is None:
+        return 0
+    wait = announced_wait(reply.get('body') or '')
+    elapsed = (moment - parse_time(reply['created_at'])).total_seconds()
+    return max(0, int(wait - elapsed))
+
+
+def check_state(bot, check):
+    if check is None:
+        return 'missing', ''
+    title = (check.get('output') or {}).get('title') or ''
+    detail = f"{check['name']}: {title}" if title else check['name']
+    if check['status'] != 'completed':
+        return 'running', detail
+    return ('reviewed' if reviewed_commit(bot, check) else 'skipped'), detail
+
+
+def approval_state(login, bot, reviews, comments, moment):
+    verdict = latest([review for review in reviews if login_of(review) == login and review.get('state') in VERDICTS], 'submitted_at')
+    if not verdict or verdict['state'] != 'CHANGES_REQUESTED':
+        return None
+    approval = latest(requests(comments, (bot['approve'],)), 'created_at')
+    if approval is None or approval['created_at'] <= (verdict.get('submitted_at') or ''):
+        return 'approve'
+    if (moment - parse_time(approval['created_at'])).total_seconds() > ASK_EXPIRY_SECONDS:
+        return 'approve'
+    return 'approving'
+
+
+def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, moment):
+    if login not in REVIEW_BOTS:
+        return dict(login=login, state='untracked', detail='')
+    bot = REVIEW_BOTS[login]
+    checks = own_checks(bot, check_runs)
+    check = latest_check(checks)
+    state, detail = check_state(bot, check)
+    earlier_review = next((candidate for candidate in checks if reviewed_commit(bot, candidate)), None)
+    if state == 'skipped' and earlier_review:
+        state, detail = check_state(bot, earlier_review)
+    result = dict(login=login, state=state, detail=detail)
+    if state == 'reviewed' and bot.get('approve'):
+        approval = approval_state(login, bot, reviews, comments, moment)
+        if approval == 'approving':
+            return {**result, 'state': 'approving'}
+        return {**result, 'approve': bot['approve']} if approval else result
+    if state not in ('skipped', 'missing'):
+        return result
+    asks = requests(comments, bot['commands'])
+    ask = latest(asks, 'created_at')
+    replies = rate_limit_replies(login, comments, asks)
+    reply = latest(replies, 'created_at')
+    asked_since_check = ask is not None and ask['created_at'] > max((check or {}).get('started_at') or '', pushed_at)
+    answered = asked_since_check and reply is not None and answers(reply, ask)
+    if asked_since_check and not answered and (moment - parse_time(ask['created_at'])).total_seconds() <= ASK_EXPIRY_SECONDS:
+        return {**result, 'state': 'asked'}
+    if len(spent_asks(asks, replies, asks_since(checks, pushed_at))) >= MAX_ASKS_PER_HEAD:
+        return result
+    return {**result, 'retry': retry_seconds(reply, moment), 'ask': bot['commands'][0]}
+
+
+def asks_since(head_checks, pushed_at):
+    return min((check['started_at'] for check in head_checks), default=pushed_at)
+
+
+def bot_states(reviews, comments, check_runs, previous_checks, pushed_at, moment):
+    return [bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, moment) for login in review_bots(reviews, comments, check_runs, previous_checks)]
+
+
+def gh(*args):
+    return run(['gh', *args], timeout=READ_TIMEOUT_SECONDS)
+
+
+def all_pages(path):
+    pages = json.loads(gh('api', '--paginate', '--slurp', path))
+    return [item for page in pages for item in (page['check_runs'] if isinstance(page, dict) else page)]
+
+
+def read_pull_request(pr):
+    owner, name = pr['slug'].split('/', 1)
+    data = json.loads(gh('api', 'graphql', '-f', f'query={PULL_REQUEST_QUERY}',
+                         '-F', f'owner={owner}', '-F', f'name={name}', '-F', f"number={pr['number']}"))
+    pull = data['data']['repository']['pullRequest']
+    commits = [node['commit'] for node in pull['commits']['nodes']]
+    return dict(state=pull['state'], head=pull['headRefOid'], previous=commits[-2]['oid'] if len(commits) == 2 else None,
+                committed_at=commits[-1]['committedDate'])
+
+
+def first_check_suite(pr, head):
+    return gh('api', f"repos/{pr['slug']}/commits/{head}/check-suites?per_page=100",
+              '--jq', '[.check_suites[].created_at] | min // empty').strip()
+
+
+def read_states(pr, pull):
+    head, previous = pull['head'], pull['previous']
+    repo, number = f"repos/{pr['slug']}", pr['number']
+    reviews = all_pages(f'{repo}/pulls/{number}/reviews?per_page=100')
+    comments = all_pages(f'{repo}/issues/{number}/comments?per_page=100')
+    check_runs = all_pages(f'{repo}/commits/{head}/check-runs?per_page=100&filter=all')
+    previous_checks = all_pages(f'{repo}/commits/{previous}/check-runs?per_page=100') if previous else []
+    return bot_states(reviews, comments, check_runs, previous_checks, pull['pushed_at'], now())
+
+
+def worth_waiting(states, waited):
+    return any(bot['state'] in WAITING_STATES or (bot['state'] == 'missing' and waited < MISSING_GRACE_SECONDS)
+               for bot in states)
+
+
+def poll(pr, pull, wait_seconds):
+    start = time.monotonic()
+    states = read_states(pr, pull)
+    failures = 0
+    while worth_waiting(states, time.monotonic() - start) and time.monotonic() - start < wait_seconds:
+        time.sleep(min(POLL_SECONDS, max(0, wait_seconds - (time.monotonic() - start))))
+        try:
+            states, failures = read_states(pr, pull), 0
+        except Blocked:
+            failures += 1
+            if failures >= READ_ATTEMPTS:
+                raise
+    return states
+
+
+def bot_lines(bot):
+    yield f"BOT={bot['login']} STATE={bot['state']}" + (f" CHECK={bot['detail']}" if bot['detail'] else '')
+    if bot.get('retry'):
+        yield f"RETRY={bot['login']} {bot['retry']}"
+    elif bot.get('ask'):
+        yield f"ASK={bot['login']} {bot['ask']}"
+    if bot.get('approve'):
+        yield f"APPROVE={bot['login']} {bot['approve']}"
+
+
+def report(head, states):
+    lines = [f'HEAD={head}', *(line for bot in states for line in bot_lines(bot))]
+    pending = any(bot['state'] in GATING_STATES or bot.get('approve') for bot in states)
+    lines.append(f"STATUS={'pending' if pending else 'reviewed'}")
+    return '\n'.join(lines), EXIT_PENDING if pending else 0
+
+
+def parse_args(argv):
+    if len(argv) == 2:
+        return argv[1], 0
+    if len(argv) == 4 and argv[2] == '--wait' and argv[3].isdigit():
+        return argv[1], int(argv[3])
+    raise Blocked('usage: bots.py <PR> [--wait <seconds>]')
+
+
+def main(argv):
+    try:
+        ref, wait_seconds = parse_args(argv)
+        pr = parse_ref(ref)
+        if pr['kind'] != 'github':
+            print('STATUS=unsupported')
+            return 0
+        pull = read_pull_request(pr)
+        if pull['state'] != 'OPEN':
+            print(f"STATE={pull['state']}\nSTATUS=closed")
+            return 0
+        pull = {**pull, 'pushed_at': first_check_suite(pr, pull['head']) or pull['committed_at']}
+        text, code = report(pull['head'], poll(pr, pull, wait_seconds))
+        print(text)
+        return code
+    except Blocked as blocked:
+        print(f'STATUS=blocked\nREASON={blocked}')
+        return EXIT_BLOCKED
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))
