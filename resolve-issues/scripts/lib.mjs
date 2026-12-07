@@ -416,10 +416,17 @@ export const summarizeQueue = ({ ranked, skipped }) => ({
 export const recordedIssues = ({ pullRequests, openUrls }) =>
   Object.entries(pullRequests).filter(([url]) => openUrls.has(url)).map(([, record]) => record.issue)
 
+const goneWhileWaiting = ({ pullRequests, openUrls }) =>
+  Object.entries(pullRequests).filter(([url, record]) => (record.waitingOn || record.stillWaitingOn) && !openUrls.has(url))
+
 export const closedWhileWaiting = ({ pullRequests, openUrls, openIssues }) =>
-  Object.entries(pullRequests)
-    .filter(([url, record]) => (record.waitingOn || record.stillWaitingOn) && !openUrls.has(url) && openIssues.has(record.issue))
+  goneWhileWaiting({ pullRequests, openUrls })
+    .filter(([, record]) => openIssues.has(record.issue))
     .map(([url, record]) => ({ url, issue: record.issue, waitingOn: record.waitingOn || record.stillWaitingOn }))
+
+export const unlistedWaitingIssues = ({ pullRequests, openUrls, openIssues }) => [
+  ...new Set(goneWhileWaiting({ pullRequests, openUrls }).map(([, record]) => record.issue).filter(issue => !openIssues.has(issue)))
+]
 
 export const ciWaitLeftSeconds = ({ waitingSince }, now) =>
   Math.max(0, Math.ceil(CI_WAIT_CAP_SECONDS - (now - (waitingSince ?? 0)) / 1000))

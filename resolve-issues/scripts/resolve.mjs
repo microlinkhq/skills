@@ -33,6 +33,7 @@ import {
   ciWaitOf,
   ciWaitLeftSeconds,
   closedWhileWaiting,
+  unlistedWaitingIssues,
   stillWaiting,
   orphanLaunch,
   reviewFinished,
@@ -83,7 +84,7 @@ const USAGE = `usage:
   resolve.mjs review-stop [--abandon-launch]
   resolve.mjs save-leftovers
   resolve.mjs review-done
-  resolve.mjs settle <pull request url> [--closed]`
+  resolve.mjs settle <pull request url> [--waiting]`
 
 class Failure extends Error {}
 
@@ -274,6 +275,8 @@ const FORGE = {
       const fields = 'number,title,url,createdAt,labels,assignees'
       return jsonAsync('gh', ['issue', 'list', '--repo', repoPath(repo), '--state', 'open', '--limit', String(GITHUB_LIMIT), '--json', fields], tree)
     },
+    issueOpen: async (tree, repo, number) =>
+      (await jsonAsync('gh', ['issue', 'view', String(number), '--repo', repoPath(repo), '--json', 'state'], tree)).state === 'OPEN',
     closed: async (tree, repo) => {
       const pullRequests = await githubOpenPullRequests(tree, repo, 'number,url,headRefName,closingIssuesReferences')
       return pullRequests.map(pr => ({ url: pr.url, head: pr.headRefName, issues: githubClosedIssues(pr.closingIssuesReferences, repo) }))
@@ -344,7 +347,8 @@ const next = async () => {
   const api = FORGE[forge]
   const [issues, closing, me] = await Promise.all([api.issues(tree, repo), api.closed(tree, repo), api.me(tree)])
   const pullRequestsCut = forge === 'github' && closing.length >= GITHUB_LIMIT
-  const truncated = pullRequestsCut || (forge === 'github' && issues.length >= GITHUB_LIMIT)
+  const issuesCut = forge === 'github' && issues.length >= GITHUB_LIMIT
+  const truncated = pullRequestsCut || issuesCut
   const listed = closing.map(({ url }) => url).filter(Boolean).map(pullRequestKey)
   const open = new Set(pullRequestsCut ? [...listed, ...Object.keys(state.pullRequests)] : listed)
   const branch = runOrFail('git', ['rev-parse', '--abbrev-ref', 'HEAD'], tree)
@@ -354,10 +358,14 @@ const next = async () => {
     throw new Failure(`${unrecorded.url} closes #${issue}, the issue this run is on, but check-pr has not passed it: run check-pr ${unrecorded.url} ${issue}, then review it (or settle it if you escalated it)`)
   }
   const openIssues = issues.map(raw => normalizeIssue(forge, raw))
-  const [closedUnmerged] = closedWhileWaiting({ pullRequests: state.pullRequests, openUrls: open, openIssues: new Set(openIssues.map(issue => issue.number)) })
+  const listedIssues = new Set(openIssues.map(issue => issue.number))
+  const unlisted = issuesCut ? unlistedWaitingIssues({ pullRequests: state.pullRequests, openUrls: open, openIssues: listedIssues }) : []
+  const unlistedOpen = await Promise.all(unlisted.map(issue => api.issueOpen(tree, repo, issue)))
+  const knownOpenIssues = new Set([...listedIssues, ...unlisted.filter((_, index) => unlistedOpen[index])])
+  const [closedUnmerged] = closedWhileWaiting({ pullRequests: state.pullRequests, openUrls: open, openIssues: knownOpenIssues })
   if (closedUnmerged) {
     const { url, issue, waitingOn } = closedUnmerged
-    throw new Failure(`${url} (closes #${issue}) is no longer open while it was ${waitingOn}, and #${issue} still is: read its state. Closed unmerged: escalate it as a closed pull request (step 5), then settle ${url} --closed. Merged: settle ${url} --closed, and check #${issue} closes`)
+    throw new Failure(`${url} (closes #${issue}) is no longer open while it was ${waitingOn}, and #${issue} still is: read its state. Closed unmerged: escalate it as a closed pull request (step 5), which ends with settle ${url}. Merged: settle ${url}, and check #${issue} closes`)
   }
   const unreviewed = unreviewedPullRequests({ pullRequests: state.pullRequests, openUrls: open })
   if (unreviewed.length) {
@@ -365,7 +373,7 @@ const next = async () => {
     const record = state.pullRequests[url]
     if (record?.waitingOn) {
       const left = ciWaitLeftSeconds(record, Date.now())
-      if (!left) throw new Failure(`${url} (closes #${issue}) has been ${record.waitingOn} for an hour: stop polling and settle ${url}; it stays listed as still waiting`)
+      if (!left) throw new Failure(`${url} (closes #${issue}) has been ${record.waitingOn} for an hour: stop polling and settle ${url} --waiting, so it stays listed as still waiting`)
       throw new Failure(`${url} (closes #${issue}) passed its review and is ${record.waitingOn}: poll it and its state for up to ${Math.ceil(left / 60)} more minutes, then review it again when green so loop-review merges it, fix, push and review again when red, or escalate it as a closed pull request (step 5) when closed`)
     }
     throw new Failure(`${url} (closes #${issue}) was opened by this run and is not reviewed yet: run review on it, or settle it if it was escalated`)
@@ -959,7 +967,7 @@ const reviewDone = () => {
   return { url: stopped.url, done: true, reviewed: reviewFinished(stopped), status: stopped.status ?? null, autopilot: stopped.autopilot ?? null }
 }
 
-const settle = (url, closed) => {
+const settle = (url, keepWaiting) => {
   if (!url) throw new Failure(USAGE)
   const { stateFile } = checkout()
   const state = readState(stateFile)
@@ -968,7 +976,7 @@ const settle = (url, closed) => {
   if (!state.pullRequests[key]) throw new Failure(`${key} was not opened by this run (check-pr records the ones it opens)`)
   const { waitingOn } = state.pullRequests[key]
   const settled = markReviewed(state.pullRequests, key)
-  const stillWaitingOn = !closed && (waitingOn || state.pullRequests[key].stillWaitingOn)
+  const stillWaitingOn = keepWaiting && (waitingOn || state.pullRequests[key].stillWaitingOn)
   const pullRequests = stillWaitingOn ? { ...settled, [key]: { ...settled[key], stillWaitingOn } } : settled
   writeState(stateFile, { ...state, pullRequests })
   return { url: key, settled: true, ...(stillWaitingOn && { stillWaitingOn }) }
@@ -994,7 +1002,7 @@ const COMMANDS = {
   'review-stop': (_, values) => reviewStop(values),
   'save-leftovers': () => saveLeftovers(),
   'review-done': () => reviewDone(),
-  settle: ([url], values) => settle(url, values.closed)
+  settle: ([url], values) => settle(url, values.waiting)
 }
 
 const main = async () => {
@@ -1006,7 +1014,7 @@ const main = async () => {
       'retry-launch': { type: 'string' },
       'max-seconds': { type: 'string' },
       'abandon-launch': { type: 'boolean' },
-      closed: { type: 'boolean' }
+      waiting: { type: 'boolean' }
     }
   })
   const [subcommand, ...rest] = positionals
