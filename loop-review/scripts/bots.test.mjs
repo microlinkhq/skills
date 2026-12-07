@@ -244,6 +244,8 @@ test('a rate limit announced in hours, minutes or seconds waits that long', () =
   assert.doesNotMatch(secondsOver, /^RETRY=/m)
   assert.match(at('Review rate limited. Available in 1 minute and 90 seconds.'), /^RETRY=coderabbitai\[bot\] 90$/m)
   assert.match(at('Review rate limited. Available in 2 mins 5 secs.'), /^RETRY=coderabbitai\[bot\] 65$/m)
+  assert.match(at('Review rate limited. Available in 1 minute and 1 second.'), /^RETRY=coderabbitai\[bot\] 1$/m)
+  assert.match(at('Review rate limited. Available in 2 min 30 sec.'), /^RETRY=coderabbitai\[bot\] 90$/m)
 })
 
 test('a rate limit still running when a new head arrives is waited out, not asked again', () => {
