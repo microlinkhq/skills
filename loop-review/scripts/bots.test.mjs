@@ -527,8 +527,20 @@ test('the wait is the first line of the limit that names one, not a later number
 test('a limit notice is the bot\'s own marker, not any comment of its that mentions a rate limit', () => {
   const unmarked = [{ ...NOTICE_45[0], body: NOTICE_45[0].body.replaceAll('<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->', '') }]
   assert.match(pullRequest45({ comments: unmarked, now: '2026-12-07T13:37:55Z' }).out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
-  const fromAnotherBot = [{ ...NOTICE_45[0], user: { login: 'cursor[bot]', type: 'Bot' } }]
-  assert.doesNotMatch(pullRequest45({ comments: fromAnotherBot, now: '2026-12-07T13:37:55Z' }).out, /^RETRY=/m)
+  const plainText = [{ ...botComment('coderabbitai[bot]', 'Review rate limited. More reviews will be available in 14 minutes.', '2026-12-07T13:35:24Z'), updated_at: '2026-12-07T13:35:24Z' }]
+  const { out } = pullRequest45({ comments: plainText, now: '2026-12-07T13:37:55Z' })
+  assert.match(out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  assert.doesNotMatch(out, /^RETRY=/m)
+})
+
+test('a limit notice holds only the bot that posted it, and only a bot with a notice of its own', () => {
+  const bugbotSkipped = [limitedAtThePush45[0], bugbot({ conclusion: 'cancelled', started: '2026-12-07T13:35:22Z' })]
+  const markedByBugbot = { ...NOTICE_45[0], node_id: 'IC_bugbot', user: { login: 'cursor[bot]', type: 'Bot' } }
+  for (const comments of [NOTICE_45, [markedByBugbot]]) {
+    const { out } = pullRequest45({ comments, checks: [bugbotSkipped], now: '2026-12-07T13:37:55Z' })
+    assert.match(out, /^ASK=cursor\[bot\] bugbot run$/m, comments[0].user.login)
+    assert.doesNotMatch(out, /^RETRY=cursor\[bot\]/m, comments[0].user.login)
+  }
 })
 
 test('the latest rate limit decides, a reply to an ask or a notice', () => {

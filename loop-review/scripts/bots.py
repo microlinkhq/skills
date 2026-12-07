@@ -188,7 +188,7 @@ def bot_edited_at(comment, edits):
 
 
 def announced_at(notice):
-    return notice.get('announced_at') or notice.get('updated_at') or notice['created_at']
+    return notice.get('announced_at') or notice['updated_at']
 
 
 def latest_limit(reply, notices):
