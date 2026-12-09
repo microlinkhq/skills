@@ -19,7 +19,7 @@ npx -y @microlink/mcp
 
 Optional global: `npm install -g @microlink/mcp` then `microlink-mcp`.
 
-The keyless endpoint gives 5 requests/day; a free development key gives 25/day. Set `MICROLINK_API_KEY` for Pro: [microlink.io/#pricing](https://microlink.io/#pricing).
+The keyless endpoint gives 5 requests/day; a free development key gives 25/day. Keys come from the dashboard: `microlink_login` saves one, checkout saves a bought one. Pricing: [microlink.io/#pricing](https://microlink.io/#pricing).
 
 ## Client Config
 
@@ -30,10 +30,7 @@ Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json
   "mcpServers": {
     "microlink": {
       "command": "npx",
-      "args": ["-y", "@microlink/mcp"],
-      "env": {
-        "MICROLINK_API_KEY": "YOUR_MICROLINK_API_KEY"
-      }
+      "args": ["-y", "@microlink/mcp"]
     }
   }
 }
@@ -47,10 +44,7 @@ VS Code (`.vscode/mcp.json`) uses top-level `servers` and `"type": "stdio"`:
     "microlink": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@microlink/mcp"],
-      "env": {
-        "MICROLINK_API_KEY": "YOUR_MICROLINK_API_KEY"
-      }
+      "args": ["-y", "@microlink/mcp"]
     }
   }
 }
@@ -63,8 +57,7 @@ Local checkout:
   "mcpServers": {
     "microlink": {
       "command": "node",
-      "args": ["/absolute/path/to/packages/mcp/src/index.js"],
-      "env": { "MICROLINK_API_KEY": "YOUR_MICROLINK_API_KEY" }
+      "args": ["/absolute/path/to/packages/mcp/src/index.js"]
     }
   }
 }
@@ -75,9 +68,10 @@ Local checkout:
 | Tool | Source | Returns |
 | --- | --- | --- |
 | `microlink_docs` | `microlink <product> docs` | canonical product markdown |
+| `microlink_login` | dashboard Connect (`microlink login`) | `open` → `ready` (`label`, `maskedKey`, `configPath`), `choose` (`keys`), `expired` |
 | `microlink_list_plans` | dashboard Checkout API | plans a new customer can buy |
 | `microlink_create_checkout_session` | dashboard Checkout API | `{ connectUrl, sessionId, idempotencyKey }` |
-| `microlink_get_checkout_session` | dashboard Checkout API | `open` / `paid` / `ready` / `expired` |
+| `microlink_get_checkout_session` | dashboard Checkout API | `open` / `paid` / `ready` (key saved, `saved: true`) / `expired` |
 | `microlink_metadata` | `metadata(url)` | title, description, image, logo, … |
 | `microlink_logo` | `logo(url)` | logo asset or `null`; `square` prefers icon variant |
 | `microlink_markdown` / `_html` / `_text` | `markdown` / `html` / `text` | page content string or `null`; `microlink_markdown` with `chunk` (`true` or `{ tokens, overlap }`) → `{ text, tokens, headings }[]`, and refuses `toc: true` |
@@ -102,7 +96,7 @@ Shared request knobs (most URL tools): `device`, `viewport`, `colorScheme`, `cli
 
 Booleans also accept `"true"` / `"false"`. Object params also accept JSON strings (MCP client compatibility).
 
-Product tools are `readOnlyHint: true` except `microlink_function` (runs caller code) and `microlink_create_checkout_session` (creates remote Checkout state).
+Product tools are `readOnlyHint: true` except `microlink_function` (runs caller code), `microlink_create_checkout_session` (creates remote Checkout state), and `microlink_login` (saves a key on this machine).
 
 ### Example
 
@@ -119,11 +113,18 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 
 `microlink_docs` extras: `product` (required) — `metadata`, `logo`, `markdown`, `html`, `text`, `video`, `audio`, `emails`, `links`, `images`, `videos`, `audios`, `extract`, `screenshot`, `pdf`, `embed`, `technologies`, `lighthouse`, `search`, `function`.
 
-`microlink_search` extras: `query` (required), `type` (`search`/`news`/`images`/`videos`/`places`/`maps`/`shopping`/`scholar`/`patents`/`autocomplete`), `limit`, `page`, `location`, `period`. Missing key → use checkout tools so the human can buy one.
+`microlink_search` extras: `query` (required), `type` (`search`/`news`/`images`/`videos`/`places`/`maps`/`shopping`/`scholar`/`patents`/`autocomplete`), `limit`, `page`, `location`, `period`. Missing key → `microlink_login` (existing account) or checkout tools (buy a plan).
 
 `microlink_function` extras: `code` (function source string, e.g. `"async ({ page }) => page.title()"`).
 
-### Onboarding (no API key)
+### Sign in (existing account, or `EAUTH`)
+
+1. `microlink_login` with no arguments. Give `connectUrl` to the human on the machine running MCP. Do not open it.
+2. Poll `microlink_login({ sessionId })` until `ready`, or stop on `expired`.
+3. `choose` lists `keys` (`label`, `maskedKey`). Ask the human, then `microlink_login({ sessionId, key })`.
+4. `ready` saved the key; retry the failed call without `apiKey`. A failed login (`no_api_keys`, a dashboard error) says to start a new one.
+
+### Onboarding (no account)
 
 1. `microlink_list_plans` — pick a `planId`
 2. `microlink_create_checkout_session` — `planId`; optional `label`, `idempotencyKey`. `email` is rejected. A free development key is dashboard Sign up (`https://dashboard.microlink.io/signup`), not this tool.
@@ -131,7 +132,7 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 4. Poll `microlink_get_checkout_session` with `sessionId`. When `checkoutUrl` appears, give that to the human to pay. Never open or complete it.
 5. Keep polling until `ready` or `expired`
 
-`ready` does not include the API key secret (welcome email / dashboard). Reuse `idempotencyKey` when retrying create.
+`ready` saves the new key for this server (`saved: true`, `configPath`); the secret is never returned. Reuse `idempotencyKey` when retrying create.
 
 ## Response Shape
 
@@ -141,11 +142,11 @@ Success: library result under `structuredContent.data` (and pretty-printed JSON 
 - `microlink_screenshot` → `{ data: { url, type, width, height, size } }`
 - `microlink_links` → `{ data: ["https://...", ...] }`
 - `microlink_docs` → `{ data: "# markdown…" }`
-- Onboarding tools → dashboard Checkout payload under the same envelope
+- Onboarding tools → dashboard login / Checkout payload under the same envelope
 
 Nullable fields can legitimately be absent (`logo`, `markdown` when the selector matches nothing).
 
-Failure: MCP `isError` plus `{ error: { message, code?, status?, statusCode?, url?, more?, details? } }`. Capability errors (`EPROXYNEEDED`, `EINTEGRATION`) also include `reason: "upgrade_required"`, `capability`, `upgrade`, and `hint`. A `429` includes `reason: "quota_exceeded"` and a hint naming the keyless quota (5/day); with an API key, the limit is the quota on that key. Read `hint`/`reason` instead of retrying blindly.
+Failure: MCP `isError` plus `{ error: { message, code?, status?, statusCode?, url?, more?, details? } }`. `EAUTH` includes `reason: "invalid_api_key"` and a hint to run `microlink_login`. Capability errors (`EPROXYNEEDED`, `EINTEGRATION`) also include `reason: "upgrade_required"`, `capability`, `upgrade`, and `hint`. A `429` includes `reason: "quota_exceeded"` and a hint naming the keyless quota (5/day); with an API key, the limit is the quota on that key. Read `hint`/`reason` instead of retrying blindly.
 
 Parameters labeled PRO in Microlink docs need a paid plan.
 
@@ -156,6 +157,7 @@ Key resolution order:
 1. `apiKey` tool argument
 2. `Authorization: Bearer <key>` request header
 3. `x-api-key` request header
-4. `MICROLINK_API_KEY` env (recommended)
+4. Key saved by a dashboard login (`microlink_login`, checkout, or `microlink login` in a terminal) in `~/.config/microlink/config.json`, read on every call
+5. `MICROLINK_API_KEY` env (headless setups only; a saved login wins over it)
 
 With a key → `https://pro.microlink.io`. Without → `https://api.microlink.io`.
