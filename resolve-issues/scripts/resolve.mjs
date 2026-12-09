@@ -805,12 +805,12 @@ const requireUpstreamWorkspace = ({ workspace, repo, head }) => {
   if (isMainCheckout(workspace)) {
     throw new Failure(`${workspace} is the main checkout of ${repo}, which a person may be using: make the fix in its own workspace (orca worktree create --repo path:${workspace} --name <name>), then review it there`)
   }
-  const branch = currentBranch(workspace)
-  if (branch !== head) throw new Failure(`${workspace} is on ${branch}, not on ${head}, the pull request branch: switch it there (git -C ${workspace} switch ${head}), then review again`)
   if (orcaReply(['worktree', 'show', '--worktree', `path:${workspace}`, '--json']).ok !== true) {
     throw new Failure(`${workspace} is not an Orca workspace: open the fix from one (orca worktree create --repo path:<checkout of ${repo}> --name <name>), so a reviewer can be started there`)
   }
   refuseBusyTree(workspace, BUSY_REVIEW_TREE)
+  const branch = currentBranch(workspace)
+  if (branch !== head) throw new Failure(`${workspace} is on ${branch}, not on ${head}, the pull request branch: switch it there (git -C ${workspace} switch ${head}), then review again`)
   requireCleanTree(treeContext(workspace))
   requirePushed(workspace, head)
 }

@@ -2078,12 +2078,15 @@ test('a retried upstream launch trusts and launches the agent of the lost launch
 
 test('an upstream launch that fails with no operation to retry stays pending, and a fresh launch goes ahead only while no agent works there', t => {
   const { resolve, state } = setup(t)
-  const { workspace } = upstreamWorkspace(t)
+  const { workspace, git } = upstreamWorkspace(t)
   const failed = { ...UPSTREAM_READY, 'orca agent launch': { stdout: { ok: false, error: { message: 'timed out' } }, code: 1 } }
   assert.match(resolve(['review-upstream', UPSTREAM, workspace], failed).stderr, /timed out/)
   assert.equal(state().upstream[UPSTREAM].pending, true)
   const started = { ...UPSTREAM_READY, 'orca agent list': ok({ agents: [{ paneKey: 'tab:leaf', state: 'working', title: 'Claude' }] }) }
   assert.match(resolve(['review-upstream', UPSTREAM, workspace], started).stderr, /an agent is working in/)
+  git('switch', '-q', '--detach')
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], started).stderr, /an agent is working in/, 'a reviewer that left the branch is found before any advice to switch it back')
+  git('switch', '-q', 'fix-lib')
   assert.equal(resolve(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY).status, 0)
   assert.equal(state().upstream[UPSTREAM].pending, undefined)
 })
