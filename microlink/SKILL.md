@@ -596,8 +596,10 @@ The human has a Microlink account, a call failed with `EAUTH`, or `search` needs
 
 1. `microlink_login` with no arguments. Give its `connectUrl` to the human on the machine running MCP. Do not open it. They sign in; the dashboard calls back to that machine.
 2. Call `microlink_login({ sessionId })` until `state` is `ready`, or stop on `expired`.
-3. `state: "choose"` lists `keys` (`label`, `maskedKey`): ask the human, then call `microlink_login({ sessionId, key })` with one of them.
+3. `state: "choose"` lists `keys` (`label`, `maskedKey`): ask the human, then call `microlink_login({ sessionId, key })` with its `label` or `maskedKey`.
 4. On `ready` the key is saved and every later call uses it. Retry the failed call without `apiKey`.
+
+A failed login ends the session: follow its `hint` (`no_api_keys`: create a key first; `config_write_failed`: make the config path writable).
 
 No account yet, and the call needs Pro or `search`:
 
@@ -607,6 +609,6 @@ No account yet, and the call needs Pro or `search`:
 4. Poll `microlink_get_checkout_session` with `sessionId`. When `checkoutUrl` appears, give that to the human to pay. Do not open or complete it.
 5. Keep polling until `ready` or `expired`
 
-On `ready` the new key is saved for MCP (`saved: true`); the secret is never returned. Reuse `idempotencyKey` when retrying create. The saved key lives in `~/.config/microlink/config.json`, shared with `microlink login` / `buy` / `logout`. Key resolution: tool `apiKey`, then `Authorization: Bearer`, then `x-api-key`, then the saved dashboard key, then `MICROLINK_API_KEY`.
+On `ready` the new key is saved for MCP (`saved: true`); the secret is never returned. `saved: false` with `reason: "config_write_failed"` means the config path is not writable: fix it and poll again. Reuse `idempotencyKey` when retrying create. The saved key lives in `~/.config/microlink/config.json` (under `$XDG_CONFIG_HOME` when set), shared with `microlink login` / `buy` / `logout`. Key resolution: tool `apiKey`, then `Authorization: Bearer`, then `x-api-key`, then the saved dashboard key, then `MICROLINK_API_KEY`.
 
 Don't shell out to `npx microlink.io` for one-shot chat work when MCP is available.

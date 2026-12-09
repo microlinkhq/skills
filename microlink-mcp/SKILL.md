@@ -1,6 +1,6 @@
 ---
 name: microlink-mcp
-description: Not an entry point. Product tools, arguments, checkout, and the error envelope are in the microlink skill. Open this only when debugging the @microlink/mcp server itself.
+description: Not an entry point. Product tools, arguments, login, checkout, and the error envelope are in the microlink skill. Open this only when debugging the @microlink/mcp server itself.
 metadata:
   summary: Reference for @microlink/mcp, the MCP server behind the microlink skill. Install it, configure Claude Desktop, Cursor or VS Code, and debug its tools.
 ---
@@ -121,8 +121,10 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 
 1. `microlink_login` with no arguments. Give `connectUrl` to the human on the machine running MCP. Do not open it.
 2. Poll `microlink_login({ sessionId })` until `ready`, or stop on `expired`.
-3. `choose` lists `keys` (`label`, `maskedKey`). Ask the human, then `microlink_login({ sessionId, key })`.
-4. `ready` saved the key; retry the failed call without `apiKey`. A failed login (`no_api_keys`, a dashboard error) says to start a new one.
+3. `choose` lists `keys` (`label`, `maskedKey`). Ask the human, then `microlink_login({ sessionId, key })` with that `label` or `maskedKey`. Any other `key` fails with `unknown_api_key` and the same `keys`; the session stays open.
+4. `ready` saved the key; retry the failed call without `apiKey`.
+
+A failed login ends the session; follow its `hint`. `no_api_keys`: create a key, then log in again. `config_write_failed`: make `configPath` writable, or run `microlink login` in a terminal; logging in again does not help until then. A dashboard error: log in again.
 
 ### Onboarding (no account)
 
@@ -132,7 +134,7 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 4. Poll `microlink_get_checkout_session` with `sessionId`. When `checkoutUrl` appears, give that to the human to pay. Never open or complete it.
 5. Keep polling until `ready` or `expired`
 
-`ready` saves the new key for this server (`saved: true`, `configPath`); the secret is never returned. Reuse `idempotencyKey` when retrying create.
+`ready` saves the new key for this server (`saved: true`, `configPath`); the secret is never returned. When the config cannot be written, `ready` comes with `saved: false`, `reason: "config_write_failed"` and a `hint`; fix the path and poll again to retry the save. Reuse `idempotencyKey` when retrying create.
 
 ## Response Shape
 
@@ -157,7 +159,7 @@ Key resolution order:
 1. `apiKey` tool argument
 2. `Authorization: Bearer <key>` request header
 3. `x-api-key` request header
-4. Key saved by a dashboard login (`microlink_login`, checkout, or `microlink login` in a terminal) in `~/.config/microlink/config.json`, read on every call
+4. Key saved by a dashboard login (`microlink_login`, checkout, or `microlink login` in a terminal) in `~/.config/microlink/config.json` (`$XDG_CONFIG_HOME/microlink/config.json` when set), read on every call
 5. `MICROLINK_API_KEY` env (headless setups only; a saved login wins over it)
 
 With a key → `https://pro.microlink.io`. Without → `https://api.microlink.io`.
