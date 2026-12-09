@@ -2130,3 +2130,19 @@ test('a retried upstream launch that fails with no new operation keeps the lost 
   assert.match(resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], failed).stderr, /orca is restarting/)
   assert.deepEqual([state().upstream[UPSTREAM].pending, state().upstream[UPSTREAM].operationId], [true, 'op_9'])
 })
+
+test('upstream keeps listing a pull request it cannot read, with why, next to the ones it can', t => {
+  const { resolve, state } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  const url = 'https://gitlab.com/acme/lib/-/merge_requests/9'
+  const gitlab = upstreamWorkspace(t, { remote: 'git@gitlab.com:acme/lib.git' })
+  const mergeRequest = { 'glab api projects/acme%2Flib/merge_requests/9': { stdout: { source_branch: 'fix-lib', state: 'opened' } } }
+  assert.equal(resolve(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY).status, 0)
+  assert.equal(resolve(['review-upstream', url, gitlab.workspace], { ...UPSTREAM_READY, ...mergeRequest }).status, 0)
+  const gone = { ...mergeRequest, 'gh pr view 7 --repo acme/lib': { stdout: '', code: 1 } }
+  const listed = resolve(['upstream'], gone)
+  assert.equal(listed.status, 0, listed.stderr)
+  assert.deepEqual(listed.json.upstream.map(({ url, state }) => [url, state.replace(/ \(.*/, '')]), [[UPSTREAM, 'unknown'], [url, 'opened']])
+  assert.match(listed.json.upstream[0].state, /gh pr view failed/)
+  assert.deepEqual(Object.keys(state().upstream), [UPSTREAM, url])
+})

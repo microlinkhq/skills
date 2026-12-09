@@ -887,10 +887,19 @@ const reviewUpstream = async ([url, workspace], { agent, command, 'retry-launch'
   return { url: key, ...launched }
 }
 
+const listedPullRequest = async (url, tree) => {
+  try {
+    return await upstreamPullRequest(url, tree)
+  } catch (error) {
+    if (!(error instanceof Failure)) throw error
+    return { open: true, state: `unknown (${error.message})` }
+  }
+}
+
 const upstreamReviews = async () => {
   const { tree, stateFile } = checkout()
   const records = Object.entries(readState(stateFile).upstream)
-  const listed = await Promise.all(records.map(async ([url, record]) => ({ url, ...record, pullRequest: await upstreamPullRequest(url, tree) })))
+  const listed = await Promise.all(records.map(async ([url, record]) => ({ url, ...record, pullRequest: await listedPullRequest(url, tree) })))
   for (const { url, pullRequest } of listed) if (!pullRequest.open) writeUpstream(stateFile, url, null)
   return { upstream: listed.map(({ pullRequest, ...record }) => ({ ...record, state: pullRequest.state })) }
 }
