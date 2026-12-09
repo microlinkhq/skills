@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFile, execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, resolve as resolvePath } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -79,6 +79,8 @@ const USAGE = `usage:
   resolve.mjs next
   resolve.mjs check-pr <pull request url> <issue number>
   resolve.mjs review <pull request url> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
+  resolve.mjs review-upstream <pull request url> <workspace> [--agent <orca agent id>] [--command </loop-review command>]
+  resolve.mjs upstream
   resolve.mjs review-wait [--max-seconds <n>]
   resolve.mjs review-state
   resolve.mjs review-stop [--abandon-launch]
@@ -185,7 +187,7 @@ const refuseReviewWorkspace = marker => {
 
 const treeContext = tree => ({ tree, gitPath: path => resolvePath(tree, runOrFail('git', ['rev-parse', '--git-path', path], tree)) })
 
-const EMPTY_STATE = { current: null, review: null, stopped: null, reviews: {}, pullRequests: {} }
+const EMPTY_STATE = { current: null, review: null, stopped: null, reviews: {}, pullRequests: {}, upstream: {} }
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -745,12 +747,7 @@ const review = (url, { agent, command, 'retry-launch': retry }) => {
     writeState(stateFile, { ...state, review: { ...state.review, operationId: error.operationId ?? state.review.operationId ?? null } })
     throw error
   }
-  let reviewer
-  try {
-    reviewer = launchedReviewer(result)
-  } catch (error) {
-    throw new Failure(error.message)
-  }
+  const reviewer = launchedReviewerOrFail(result)
   const record = { ...pending, paneKey: reviewer.paneKey, terminal: reviewer.terminal, delivery: reviewer.delivery, pending: false, operationId: undefined }
   writeState(stateFile, { ...readState(stateFile), review: record })
   if (!reviewer.delivered) {
@@ -761,6 +758,118 @@ const review = (url, { agent, command, 'retry-launch': retry }) => {
   }
   writeState(stateFile, { ...readState(stateFile), launchFailures: 0 })
   return { ...record, review: reviews, of: MAX_REVIEWS_PER_PULL_REQUEST }
+}
+
+const UPSTREAM_PULL_REQUEST = {
+  github: async (repo, number, tree) => {
+    const pr = await jsonAsync('gh', ['pr', 'view', number, '--repo', repoPath(repo), '--json', 'url,headRefName,state,isCrossRepository'], tree)
+    return { head: pr.headRefName, open: pr.state === 'OPEN', state: pr.state, fork: pr.isCrossRepository === true }
+  },
+  gitlab: async (repo, number, tree) => {
+    const mr = await jsonAsync('glab', ['api', `${gitlabProjectPath(repo)}/merge_requests/${number}`], tree)
+    return { head: mr.source_branch, open: mr.state === 'opened', state: mr.state, fork: mr.source_project_id !== mr.target_project_id }
+  }
+}
+
+const upstreamWorkspacePath = (cwd, workspace) => {
+  const path = resolvePath(cwd, workspace)
+  if (!existsSync(resolvePath(path, '.git'))) throw new Failure(`${path} is not a git checkout: give the workspace the fix was made in`)
+  return realpathSync(path)
+}
+
+const requireUpstreamWorkspace = ({ workspace, repo, head, retrying }) => {
+  const origin = remoteRepo(runOrFail('git', ['config', '--get', 'remote.origin.url'], workspace))
+  if (origin !== repo) throw new Failure(`${workspace} is a checkout of ${origin}, not of ${repo}`)
+  if (isMainCheckout(workspace)) {
+    throw new Failure(`${workspace} is the main checkout of ${repo}, which a person may be using: make the fix in its own workspace (orca worktree create --repo path:${workspace} --name <name>), then review it there`)
+  }
+  const branch = currentBranch(workspace)
+  if (branch !== head) throw new Failure(`${workspace} is on ${branch}, not on ${head}, the pull request branch: switch it there (git -C ${workspace} switch ${head}), then review again`)
+  if (orcaReply(['worktree', 'show', '--worktree', `path:${workspace}`, '--json']).ok !== true) {
+    throw new Failure(`${workspace} is not an Orca workspace: open the fix from one (orca worktree create --repo path:<checkout of ${repo}> --name <name>), so a reviewer can be started there`)
+  }
+  if (!retrying) refuseBusyTree(workspace, BUSY_REVIEW_TREE)
+  requireCleanTree(treeContext(workspace))
+  requirePushed(workspace, head)
+}
+
+const writeUpstream = (stateFile, key, record) => {
+  const state = readState(stateFile)
+  const upstream = { ...state.upstream }
+  if (record) upstream[key] = record
+  else delete upstream[key]
+  writeState(stateFile, { ...state, upstream })
+}
+
+const pendingUpstream = (state, key, retry) => {
+  if (!retry) return null
+  const pending = state.upstream[key]
+  if (!pending?.pending) throw new Failure(`no lost launch of ${key} is on record, so there is nothing to retry: run review-upstream without --retry-launch`)
+  return pending
+}
+
+const launchUpstream = ({ stateFile, key, record, retry }) => {
+  let result
+  try {
+    result = orca(launchArgs({ agent: record.agent, tree: record.workspace, prompt: record.prompt, retry }))
+  } catch (error) {
+    writeUpstream(stateFile, key, { ...record, operationId: error.operationId ?? record.operationId ?? null })
+    throw error
+  }
+  const { paneKey, handle } = result?.outcome ?? {}
+  if (!paneKey || !handle) {
+    throw new Failure(`orca returned no reviewer pane for ${key}: a reviewer may still have started in ${record.workspace}, so look there in Orca before launching again; upstream lists it as pending`)
+  }
+  return launchedReviewer(result)
+}
+
+const reviewUpstream = async ([url, workspace], { agent, command, 'retry-launch': retry }) => {
+  if (!url || !workspace) throw new Failure(USAGE)
+  const cwd = process.cwd()
+  const { tree, repo: runRepo, stateFile } = checkout()
+  const key = pullRequestKey(url)
+  const repo = pullRequestRepo(url)
+  const forge = forgeOf(repo)
+  if (!forge) throw new Failure(`${url} is neither a GitHub pull request nor a GitLab merge request`)
+  if (repo === runRepo) {
+    throw new Failure(`${url} is a pull request of ${runRepo}, where this ran: run review-upstream from the run's checkout, or review for a pull request of the run's own repository`)
+  }
+  const pending = pendingUpstream(readState(stateFile), key, retry)
+  const workspacePath = upstreamWorkspacePath(cwd, workspace)
+  const pr = await UPSTREAM_PULL_REQUEST[forge](repo, key.split('/').pop(), tree)
+  if (!pr.open) throw new Failure(`${key} is not open (${pr.state}): nothing to review`)
+  if (pr.fork) throw new Failure(`${key} comes from a fork: review-upstream needs its branch on ${repo}, so escalate the issue (step 5)`)
+  requireUpstreamWorkspace({ workspace: workspacePath, repo, head: pr.head, retrying: Boolean(pending) })
+  const installed = orca(['agent', 'installed', '--json']).agents.map(({ id }) => id)
+  if (!installed.includes(agent)) throw new Failure(`orca has no agent ${agent}; installed: ${installed.join(', ')}`)
+  const skill = installedSkillName(skillRoots({ home: homedir(), agent }))
+  const loopReview = command ?? (skill && skillInvocation(agent, skill))
+  if (!loopReview) throw new Failure('the loop-review skill is not installed: npx -y skills add microlinkhq/skills/loop-review')
+  trustFolder({ agent, tree: workspacePath })
+  const record = pending ?? { workspace: workspacePath, agent, prompt: `${loopReview} ${url}`, startedAt: Date.now(), pending: true }
+  writeUpstream(stateFile, key, record)
+  const reviewer = launchUpstream({ stateFile, key, record, retry })
+  if (!reviewer.delivered) {
+    orca(['terminal', 'close', '--terminal', reviewer.terminal, '--tab', '--json'])
+    writeUpstream(stateFile, key, null)
+    throw new Failure(`the reviewer's prompt was not delivered (${reviewer.delivery}); its tab was closed, run review-upstream again`)
+  }
+  const launched = { workspace: record.workspace, agent: record.agent, prompt: record.prompt, startedAt: record.startedAt, paneKey: reviewer.paneKey, terminal: reviewer.terminal }
+  writeUpstream(stateFile, key, launched)
+  return { url: key, ...launched }
+}
+
+const upstreamReviews = () => {
+  const { stateFile } = checkout()
+  return { upstream: Object.entries(readState(stateFile).upstream).map(([url, record]) => ({ url, ...record })) }
+}
+
+const launchedReviewerOrFail = result => {
+  try {
+    return launchedReviewer(result)
+  } catch (error) {
+    throw new Failure(error.message)
+  }
 }
 
 const terminalAlive = terminal => {
@@ -997,6 +1106,8 @@ const COMMANDS = {
   next: () => next(),
   'check-pr': ([url, issue]) => checkPullRequest(url, issue),
   review: ([url], values) => review(url, values),
+  'review-upstream': (args, values) => reviewUpstream(args, values),
+  upstream: () => upstreamReviews(),
   'review-wait': (_, values) => reviewWait(values),
   'review-state': () => reviewState(),
   'review-stop': (_, values) => reviewStop(values),
