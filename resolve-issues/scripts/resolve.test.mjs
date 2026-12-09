@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve as resolvePath } from 'node:path'
+import { dirname, join, relative, resolve as resolvePath } from 'node:path'
 import { test } from 'node:test'
 
 const RESOLVE = join(import.meta.dirname, 'resolve.mjs')
@@ -438,6 +438,7 @@ test('a retry only resumes the pending launch of the same pull request', t => {
   const { resolve, setState } = setup(t)
   setState({ review: { url: MR, agent: 'claude', prompt: 'p', startedAt: Date.now(), pending: true, operationId: 'op-7' } })
   assert.match(resolve(['review', `${MR.slice(0, -1)}6`, '--retry-launch', 'op-7'], READY_TO_LAUNCH).stderr, /still running/)
+  assert.match(resolve(['review', MR, '--retry-launch', 'op-1'], READY_TO_LAUNCH).stderr, /the lost launch of .* is op-7, not op-1: retry with --retry-launch op-7/)
   setState({ review: { ...RUNNING, startedAt: Date.now() } })
   assert.match(resolve(['review', MR, '--retry-launch', 'op-7'], READY_TO_LAUNCH).stderr, /still running/)
 })
@@ -1882,4 +1883,297 @@ test('a run in a linked worktree nests the review workspace under that worktree,
   const create = calls().find(call => call[2] === 'create')
   assert.equal(create[create.indexOf('--repo') + 1], `path:${tree}`)
   assert.equal(create[create.indexOf('--parent-worktree') + 1], `path:${linked}`)
+})
+
+const UPSTREAM = 'https://github.com/acme/lib/pull/7'
+
+const upstreamWorkspace = (t, { remote = 'git@github.com:acme/lib.git', branch = 'fix-lib', push = true } = {}) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'resolve-upstream-')))
+  t.after(() => rmSync(root, { recursive: true }))
+  const main = join(root, 'lib')
+  const workspace = join(root, 'fix')
+  const origin = join(root, 'lib.git')
+  const env = { ...process.env, ...GIT_ENV }
+  const gitIn = cwd => (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim()
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin], { env })
+  mkdirSync(main)
+  const inMain = gitIn(main)
+  inMain('init', '-q', '-b', 'main')
+  inMain('remote', 'add', 'origin', remote)
+  inMain('config', `url.${origin}.insteadOf`, remote)
+  inMain('commit', '-q', '--allow-empty', '-m', 'init')
+  inMain('push', '-q', '-u', 'origin', 'main')
+  inMain('worktree', 'add', '-q', '-b', branch, workspace)
+  const git = gitIn(workspace)
+  git('commit', '-q', '--allow-empty', '-m', 'fix')
+  if (push) git('push', '-q', '-u', 'origin', branch)
+  return { workspace, main, git }
+}
+
+const UPSTREAM_READY = {
+  ...READY_TO_LAUNCH,
+  'gh pr view 7 --repo acme/lib': { stdout: { url: UPSTREAM, headRefName: 'fix-lib', state: 'OPEN' } },
+  'orca worktree show': ok({ worktree: { path: 'any' } })
+}
+
+test('review-upstream launches loop-review in the workspace of another repository and records it without waiting on it', t => {
+  const { resolve, calls, state } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  const { status, json, stderr } = resolve(['review-upstream', `${UPSTREAM}/`, workspace, '--agent', 'grok'], UPSTREAM_READY)
+  assert.equal(status, 0, stderr)
+  assert.deepEqual([json.url, json.workspace, json.agent, json.paneKey, json.prompt], [UPSTREAM, workspace, 'grok', 'tab:leaf', `/acme-loop-review ${UPSTREAM}/`])
+  const launch = calls().find(call => call[2] === 'launch')
+  assert.deepEqual(launch.slice(3, 7), ['--agent', 'grok', '--worktree', `path:${workspace}`])
+  assert.deepEqual(calls().find(call => call[0] === 'grok'), ['grok', '--trust', '--cwd', workspace, 'models'])
+  assert.deepEqual(calls().find(call => call[1] === 'worktree' && call[2] === 'show').slice(3), ['--worktree', `path:${workspace}`, '--json'])
+  assert.ok(!calls().some(call => call[2] === 'create'), 'the fix workspace is the review workspace')
+  const saved = state()
+  assert.equal(saved.review, null, 'an upstream review never holds the run')
+  assert.deepEqual([saved.upstream[UPSTREAM].workspace, saved.upstream[UPSTREAM].paneKey, saved.upstream[UPSTREAM].terminal], [workspace, 'tab:leaf', 'term_1'])
+  assert.deepEqual(resolve(['upstream'], UPSTREAM_READY).json, { upstream: [{ url: UPSTREAM, ...saved.upstream[UPSTREAM], state: 'OPEN' }] })
+})
+
+test('review-upstream runs on GitLab merge requests of another project too', t => {
+  const { resolve } = setup(t, { remote: 'https://github.com/acme/api.git' })
+  const url = 'https://gitlab.com/acme/lib/-/merge_requests/9'
+  const { workspace } = upstreamWorkspace(t, { remote: 'git@gitlab.com:acme/lib.git' })
+  const { status, stderr, json } = resolve(['review-upstream', url, workspace], {
+    ...READY_TO_LAUNCH,
+    'glab api projects/acme%2Flib/merge_requests/9': { stdout: { web_url: url, source_branch: 'fix-lib', state: 'opened' } },
+    'orca worktree show': ok({ worktree: {} })
+  })
+  assert.equal(status, 0, stderr)
+  assert.equal(json.url, url)
+})
+
+test('review-upstream refuses a pull request of the run repository, a closed one, and a missing workspace', t => {
+  const { resolve, calls } = setup(t, { remote: 'https://github.com/acme/lib.git' })
+  const { workspace } = upstreamWorkspace(t)
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY).stderr, /is a pull request of github\.com\/acme\/lib, where this ran: run review-upstream from the run's checkout/)
+  const other = setup(t)
+  assert.match(other.resolve(['review-upstream', UPSTREAM], UPSTREAM_READY).stderr, /usage:/)
+  const closed = { ...UPSTREAM_READY, 'gh pr view 7 --repo acme/lib': { stdout: { url: UPSTREAM, headRefName: 'fix-lib', state: 'MERGED' } } }
+  assert.match(other.resolve(['review-upstream', UPSTREAM, workspace], closed).stderr, /is not open \(MERGED\)/)
+  assert.ok(!calls().some(call => call[2] === 'launch'))
+  assert.ok(!other.calls().some(call => call[2] === 'launch'))
+})
+
+test('review-upstream refuses a workspace of another repository, off the pull request branch, dirty, unpushed, or unknown to Orca', t => {
+  const { resolve, calls } = setup(t)
+  const wrongRepo = upstreamWorkspace(t, { remote: 'git@github.com:acme/other.git' })
+  assert.match(resolve(['review-upstream', UPSTREAM, wrongRepo.workspace], UPSTREAM_READY).stderr, /is a checkout of github\.com\/acme\/other, not of github\.com\/acme\/lib/)
+  const offBranch = upstreamWorkspace(t, { branch: 'other' })
+  assert.match(resolve(['review-upstream', UPSTREAM, offBranch.workspace], UPSTREAM_READY).stderr, /is on other, not on fix-lib/)
+  const dirty = upstreamWorkspace(t)
+  writeFileSync(join(dirty.workspace, 'leftover.txt'), 'x')
+  assert.match(resolve(['review-upstream', UPSTREAM, dirty.workspace], UPSTREAM_READY).stderr, /uncommitted changes/)
+  const unpushed = upstreamWorkspace(t)
+  unpushed.git('commit', '-q', '--allow-empty', '-m', 'more')
+  assert.match(resolve(['review-upstream', UPSTREAM, unpushed.workspace], UPSTREAM_READY).stderr, /push/)
+  const mainCheckout = upstreamWorkspace(t)
+  mainCheckout.git('switch', '-q', '--detach')
+  execFileSync('git', ['-C', mainCheckout.main, 'switch', '-q', 'fix-lib'])
+  assert.match(resolve(['review-upstream', UPSTREAM, mainCheckout.main], UPSTREAM_READY).stderr, /is the main checkout of github\.com\/acme\/lib, which a person may be using/)
+  const unknown = upstreamWorkspace(t)
+  const notInOrca = { ...UPSTREAM_READY, 'orca worktree show': { stdout: { ok: false, error: { code: 'selector_not_found', message: 'selector_not_found' } }, code: 1 } }
+  assert.match(resolve(['review-upstream', UPSTREAM, unknown.workspace], notInOrca).stderr, /is not an Orca workspace: open the fix from one/)
+  assert.ok(!calls().some(call => call[2] === 'launch'))
+})
+
+test('review-upstream refuses while an agent is busy in the workspace, and drops a reviewer whose prompt was not delivered', t => {
+  const { resolve, calls, state } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  const busy = { ...UPSTREAM_READY, 'orca agent list': ok({ agents: [{ paneKey: 'earlier:reviewer', state: 'working', title: 'Claude' }] }) }
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], busy).stderr, /an agent is working in .* \(Claude\)/)
+  assert.ok(!calls().some(call => call[2] === 'launch'))
+  const lost = { ...UPSTREAM_READY, 'orca agent launch': launched('not-delivered'), 'orca terminal close': ok({}) }
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], lost).stderr, /prompt was not delivered \(not-delivered\)/)
+  assert.ok(calls().some(call => call[1] === 'terminal' && call[2] === 'close'))
+  assert.equal(state()?.upstream?.[UPSTREAM], undefined)
+})
+
+test('review-upstream refuses a pull request from a fork, whose branch is not on the repository', t => {
+  const { resolve, calls } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  const fork = { ...UPSTREAM_READY, 'gh pr view 7 --repo acme/lib': { stdout: { url: UPSTREAM, headRefName: 'fix-lib', state: 'OPEN', isCrossRepository: true } } }
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], fork).stderr, /comes from a fork: review-upstream needs its branch on github\.com\/acme\/lib, so escalate the issue/)
+  const url = 'https://gitlab.com/acme/lib/-/merge_requests/9'
+  const gitlab = upstreamWorkspace(t, { remote: 'git@gitlab.com:acme/lib.git' })
+  const forked = { ...UPSTREAM_READY, 'glab api projects/acme%2Flib/merge_requests/9': { stdout: { web_url: url, source_branch: 'fix-lib', state: 'opened', source_project_id: 2, target_project_id: 1 } } }
+  assert.match(resolve(['review-upstream', url, gitlab.workspace], forked).stderr, /comes from a fork/)
+  assert.ok(!calls().some(call => call[2] === 'launch'))
+})
+
+test('review-upstream reads a relative workspace from where it ran, and a symlinked one as its real path', t => {
+  const { resolve, tree } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  const sub = join(tree, 'pkg')
+  mkdirSync(sub)
+  const fromCwd = resolve(['review-upstream', UPSTREAM, relative(sub, workspace)], UPSTREAM_READY, {}, sub)
+  assert.equal(fromCwd.status, 0, fromCwd.stderr)
+  assert.equal(fromCwd.json.workspace, workspace)
+  const link = join(dirname(tree), 'link-to-fix')
+  symlinkSync(workspace, link)
+  const linked = resolve(['review-upstream', UPSTREAM, link], { ...UPSTREAM_READY, 'orca agent list': ok({ agents: [] }) })
+  assert.equal(linked.status, 0, linked.stderr)
+  assert.equal(linked.json.workspace, workspace)
+})
+
+test('a lost upstream launch stays on record as pending, and only --retry-launch relaunches it, as the same operation', t => {
+  const { resolve, calls, state } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  const lost = { ...UPSTREAM_READY, 'orca agent launch': { stdout: { ok: false, error: { message: 'reply lost', data: { operationId: 'op_9' } } }, code: 1 } }
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], lost).stderr, /retry with --retry-launch op_9/)
+  assert.deepEqual([state().upstream[UPSTREAM].pending, state().upstream[UPSTREAM].operationId], [true, 'op_9'])
+  assert.deepEqual(resolve(['upstream'], UPSTREAM_READY).json.upstream.map(({ url, pending }) => [url, pending]), [[UPSTREAM, true]])
+  const started = { ...UPSTREAM_READY, 'orca agent list': ok({ agents: [{ paneKey: 'tab:leaf', state: 'working', title: 'Claude' }] }) }
+  const retried = resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], started)
+  assert.equal(retried.status, 0, retried.stderr)
+  const launches = calls().filter(call => call[2] === 'launch')
+  assert.deepEqual(launches.at(-1).slice(-3), ['--retry-launch', 'op_9', '--json'])
+  assert.equal(state().upstream[UPSTREAM].pending, undefined)
+  assert.equal(state().upstream[UPSTREAM].paneKey, 'tab:leaf')
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], UPSTREAM_READY).stderr, /no lost launch of .* is on record/)
+})
+
+test('an upstream launch that names no pane is kept as pending and says where to look, not to run review-stop', t => {
+  const { resolve, state } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  const paneless = { ...UPSTREAM_READY, 'orca agent launch': ok({ outcome: { kind: 'terminal' }, prompt: { outcome: 'handed-to-terminal' } }) }
+  const { stderr } = resolve(['review-upstream', UPSTREAM, workspace], paneless)
+  assert.match(stderr, new RegExp(`a reviewer may still have started in ${literal(workspace)}, so look there in Orca before launching again`))
+  assert.doesNotMatch(stderr, /review-stop/)
+  assert.equal(state().upstream[UPSTREAM].pending, true)
+  const relaunched = resolve(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY)
+  assert.equal(relaunched.status, 0, relaunched.stderr)
+  assert.equal(state().upstream[UPSTREAM].pending, undefined)
+})
+
+const LOST_UPSTREAM = { ...UPSTREAM_READY, 'orca agent launch': { stdout: { ok: false, error: { message: 'reply lost', data: { operationId: 'op_9' } } }, code: 1 } }
+
+test('a lost upstream launch refuses a fresh launch, another operation id, and another workspace, so it never starts a second reviewer', t => {
+  const { resolve, calls } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  const other = upstreamWorkspace(t)
+  resolve(['review-upstream', UPSTREAM, workspace], LOST_UPSTREAM)
+  const launches = () => calls().filter(call => call[2] === 'launch').length
+  assert.equal(launches(), 1)
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY).stderr, /was lost and may have started one: retry with --retry-launch op_9, never as a fresh launch/)
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_1'], UPSTREAM_READY).stderr, /the lost launch of .* is op_9, not op_1/)
+  assert.match(resolve(['review-upstream', UPSTREAM, other.workspace, '--retry-launch', 'op_9'], UPSTREAM_READY).stderr, new RegExp(`was in ${literal(workspace)}, not ${literal(other.workspace)}: retry it there`))
+  assert.equal(launches(), 1)
+})
+
+test('a retried upstream launch trusts and launches the agent of the lost launch, whatever --agent says', t => {
+  const { resolve, calls } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  resolve(['review-upstream', UPSTREAM, workspace, '--agent', 'grok'], LOST_UPSTREAM)
+  const retried = resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], UPSTREAM_READY)
+  assert.equal(retried.status, 0, retried.stderr)
+  assert.equal(retried.json.agent, 'grok')
+  const launch = calls().filter(call => call[2] === 'launch').at(-1)
+  assert.equal(launch[launch.indexOf('--agent') + 1], 'grok')
+  assert.equal(calls().filter(call => call[0] === 'grok').length, 2)
+})
+
+test('an upstream launch that fails with no operation to retry stays pending, and a fresh launch goes ahead only while no agent works there', t => {
+  const { resolve, state } = setup(t)
+  const { workspace, git } = upstreamWorkspace(t)
+  const failed = { ...UPSTREAM_READY, 'orca agent launch': { stdout: { ok: false, error: { message: 'timed out' } }, code: 1 } }
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], failed).stderr, /timed out/)
+  assert.equal(state().upstream[UPSTREAM].pending, true)
+  const started = { ...UPSTREAM_READY, 'orca agent list': ok({ agents: [{ paneKey: 'tab:leaf', state: 'working', title: 'Claude' }] }) }
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], started).stderr, /an agent is working in/)
+  git('switch', '-q', '--detach')
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], started).stderr, /an agent is working in/, 'a reviewer that left the branch is found before any advice to switch it back')
+  git('switch', '-q', 'fix-lib')
+  assert.equal(resolve(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY).status, 0)
+  assert.equal(state().upstream[UPSTREAM].pending, undefined)
+})
+
+test('upstream lists each pull request with its state, and forgets one once it was listed closed', t => {
+  const { resolve, state } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  const url = 'https://gitlab.com/acme/lib/-/merge_requests/9'
+  const gitlab = upstreamWorkspace(t, { remote: 'git@gitlab.com:acme/lib.git' })
+  const mergeRequest = mrState => ({ 'glab api projects/acme%2Flib/merge_requests/9': { stdout: { source_branch: 'fix-lib', state: mrState } } })
+  assert.equal(resolve(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY).status, 0)
+  assert.equal(resolve(['review-upstream', url, gitlab.workspace], { ...UPSTREAM_READY, ...mergeRequest('opened') }).status, 0)
+  const merged = { ...UPSTREAM_READY, ...mergeRequest('merged'), 'gh pr view 7 --repo acme/lib': { stdout: { headRefName: 'fix-lib', state: 'OPEN' } } }
+  assert.deepEqual(resolve(['upstream'], merged).json.upstream.map(({ url, state }) => [url, state]), [[UPSTREAM, 'OPEN'], [url, 'merged']])
+  assert.deepEqual(Object.keys(state().upstream), [UPSTREAM])
+  assert.deepEqual(resolve(['upstream'], merged).json.upstream.map(({ url }) => url), [UPSTREAM])
+})
+
+test('a retried upstream launch accepts the workspace the lost reviewer may already have changed', t => {
+  const { resolve } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  resolve(['review-upstream', UPSTREAM, workspace], LOST_UPSTREAM)
+  writeFileSync(join(workspace, 'reviewer-edit.txt'), 'x')
+  const started = { ...UPSTREAM_READY, 'orca agent list': ok({ agents: [{ paneKey: 'tab:leaf', state: 'working', title: 'Claude' }] }) }
+  const retried = resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], started)
+  assert.equal(retried.status, 0, retried.stderr)
+})
+
+test('review-upstream refuses an agent Orca does not have, a workspace that is no checkout, and a link that is no pull request, before launching', t => {
+  const { resolve, calls } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace, '--agent', 'nope'], UPSTREAM_READY).stderr, /orca has no agent nope/)
+  const noSkills = realpathSync(mkdtempSync(join(tmpdir(), 'resolve-home-')))
+  t.after(() => rmSync(noSkills, { recursive: true }))
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace, '--agent', 'nope'], UPSTREAM_READY, { HOME: noSkills }).stderr, /orca has no agent nope/)
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY, { HOME: noSkills }).stderr, /the loop-review skill is not installed/)
+  assert.match(resolve(['review-upstream', UPSTREAM, dirname(workspace)], UPSTREAM_READY).stderr, /is not a git checkout/)
+  assert.match(resolve(['review-upstream', 'https://example.com/acme/lib/pull/7', workspace], UPSTREAM_READY).stderr, /is neither a GitHub pull request nor a GitLab merge request/)
+  assert.ok(!calls().some(call => call[2] === 'launch'))
+})
+
+test('a retried upstream launch that fails with no new operation keeps the lost one on record', t => {
+  const { resolve, state } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  resolve(['review-upstream', UPSTREAM, workspace], LOST_UPSTREAM)
+  const failed = { ...UPSTREAM_READY, 'orca agent launch': { stdout: { ok: false, error: { message: 'orca is restarting' } }, code: 1 } }
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], failed).stderr, /orca is restarting/)
+  assert.deepEqual([state().upstream[UPSTREAM].pending, state().upstream[UPSTREAM].operationId], [true, 'op_9'])
+})
+
+test('upstream keeps listing a pull request it cannot read, with why, next to the ones it can', t => {
+  const { resolve, state } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  const url = 'https://gitlab.com/acme/lib/-/merge_requests/9'
+  const gitlab = upstreamWorkspace(t, { remote: 'git@gitlab.com:acme/lib.git' })
+  const mergeRequest = { 'glab api projects/acme%2Flib/merge_requests/9': { stdout: { source_branch: 'fix-lib', state: 'opened' } } }
+  assert.equal(resolve(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY).status, 0)
+  assert.equal(resolve(['review-upstream', url, gitlab.workspace], { ...UPSTREAM_READY, ...mergeRequest }).status, 0)
+  const gone = { ...mergeRequest, 'gh pr view 7 --repo acme/lib': { stdout: '', code: 1 } }
+  const listed = resolve(['upstream'], gone)
+  assert.equal(listed.status, 0, listed.stderr)
+  assert.deepEqual(listed.json.upstream.map(({ url, state }) => [url, state.replace(/ \(.*/, '')]), [[UPSTREAM, 'unknown'], [url, 'opened']])
+  assert.match(listed.json.upstream[0].state, /gh pr view failed/)
+  assert.deepEqual(Object.keys(state().upstream), [UPSTREAM, url])
+})
+
+test('a retried upstream launch replays the operation even after its reviewer merged the pull request or left the branch', t => {
+  const { resolve, calls } = setup(t)
+  const { workspace, git } = upstreamWorkspace(t)
+  resolve(['review-upstream', UPSTREAM, workspace], LOST_UPSTREAM)
+  git('switch', '-q', '--detach')
+  const merged = { ...UPSTREAM_READY, 'gh pr view 7 --repo acme/lib': { stdout: { headRefName: 'fix-lib', state: 'MERGED' } } }
+  const before = calls().length
+  const retried = resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], merged)
+  assert.equal(retried.status, 0, retried.stderr)
+  assert.deepEqual(calls().slice(before).filter(call => call[0] === 'gh' || call[2] === 'show' || call[1] === 'agent' && call[2] === 'list'), [])
+})
+
+test('upstream keeps a lost launch of a merged pull request on record, so it can still be replayed', t => {
+  const { resolve, state } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  resolve(['review-upstream', UPSTREAM, workspace], LOST_UPSTREAM)
+  const merged = { ...UPSTREAM_READY, 'gh pr view 7 --repo acme/lib': { stdout: { headRefName: 'fix-lib', state: 'MERGED' } } }
+  assert.deepEqual(resolve(['upstream'], merged).json.upstream.map(({ url, state }) => [url, state]), [[UPSTREAM, 'MERGED']])
+  assert.equal(state().upstream[UPSTREAM].operationId, 'op_9')
+  const retried = resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], merged)
+  assert.equal(retried.status, 0, retried.stderr)
+  resolve(['upstream'], merged)
+  assert.equal(state().upstream[UPSTREAM], undefined)
 })
