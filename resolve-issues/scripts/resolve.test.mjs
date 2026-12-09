@@ -1929,7 +1929,7 @@ test('review-upstream launches loop-review in the workspace of another repositor
   const saved = state()
   assert.equal(saved.review, null, 'an upstream review never holds the run')
   assert.deepEqual([saved.upstream[UPSTREAM].workspace, saved.upstream[UPSTREAM].paneKey, saved.upstream[UPSTREAM].terminal], [workspace, 'tab:leaf', 'term_1'])
-  assert.deepEqual(resolve(['upstream'], {}).json, { upstream: [{ url: UPSTREAM, ...saved.upstream[UPSTREAM] }] })
+  assert.deepEqual(resolve(['upstream'], UPSTREAM_READY).json, { upstream: [{ url: UPSTREAM, ...saved.upstream[UPSTREAM], state: 'OPEN' }] })
 })
 
 test('review-upstream runs on GitLab merge requests of another project too', t => {
@@ -1979,7 +1979,7 @@ test('review-upstream refuses a workspace of another repository, off the pull re
   assert.ok(!calls().some(call => call[2] === 'launch'))
 })
 
-test('review-upstream waits for an agent busy in the workspace, and drops a reviewer whose prompt was not delivered', t => {
+test('review-upstream refuses while an agent is busy in the workspace, and drops a reviewer whose prompt was not delivered', t => {
   const { resolve, calls, state } = setup(t)
   const { workspace } = upstreamWorkspace(t)
   const busy = { ...UPSTREAM_READY, 'orca agent list': ok({ agents: [{ paneKey: 'earlier:reviewer', state: 'working', title: 'Claude' }] }) }
@@ -2024,7 +2024,7 @@ test('a lost upstream launch stays on record as pending, and only --retry-launch
   const lost = { ...UPSTREAM_READY, 'orca agent launch': { stdout: { ok: false, error: { message: 'reply lost', data: { operationId: 'op_9' } } }, code: 1 } }
   assert.match(resolve(['review-upstream', UPSTREAM, workspace], lost).stderr, /retry with --retry-launch op_9/)
   assert.deepEqual([state().upstream[UPSTREAM].pending, state().upstream[UPSTREAM].operationId], [true, 'op_9'])
-  assert.deepEqual(resolve(['upstream'], {}).json.upstream.map(({ url, pending }) => [url, pending]), [[UPSTREAM, true]])
+  assert.deepEqual(resolve(['upstream'], UPSTREAM_READY).json.upstream.map(({ url, pending }) => [url, pending]), [[UPSTREAM, true]])
   const started = { ...UPSTREAM_READY, 'orca agent list': ok({ agents: [{ paneKey: 'tab:leaf', state: 'working', title: 'Claude' }] }) }
   const retried = resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], started)
   assert.equal(retried.status, 0, retried.stderr)
@@ -2043,4 +2043,54 @@ test('an upstream launch that names no pane is kept as pending and says where to
   assert.match(stderr, new RegExp(`a reviewer may still have started in ${literal(workspace)}, so look there in Orca before launching again`))
   assert.doesNotMatch(stderr, /review-stop/)
   assert.equal(state().upstream[UPSTREAM].pending, true)
+})
+
+const LOST_UPSTREAM = { ...UPSTREAM_READY, 'orca agent launch': { stdout: { ok: false, error: { message: 'reply lost', data: { operationId: 'op_9' } } }, code: 1 } }
+
+test('a lost upstream launch refuses a fresh launch, another operation id, and another workspace, so it never starts a second reviewer', t => {
+  const { resolve, calls } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  const other = upstreamWorkspace(t)
+  resolve(['review-upstream', UPSTREAM, workspace], LOST_UPSTREAM)
+  const launches = () => calls().filter(call => call[2] === 'launch').length
+  assert.equal(launches(), 1)
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY).stderr, /was lost and may have started one: retry with --retry-launch op_9, never as a fresh launch/)
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_1'], UPSTREAM_READY).stderr, /the lost launch of .* is op_9, not op_1/)
+  assert.match(resolve(['review-upstream', UPSTREAM, other.workspace, '--retry-launch', 'op_9'], UPSTREAM_READY).stderr, new RegExp(`was in ${literal(workspace)}, not ${literal(other.workspace)}: retry it there`))
+  assert.equal(launches(), 1)
+})
+
+test('a retried upstream launch trusts and launches the agent of the lost launch, whatever --agent says', t => {
+  const { resolve, calls } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  resolve(['review-upstream', UPSTREAM, workspace, '--agent', 'grok'], LOST_UPSTREAM)
+  const retried = resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], UPSTREAM_READY)
+  assert.equal(retried.status, 0, retried.stderr)
+  assert.equal(retried.json.agent, 'grok')
+  const launch = calls().filter(call => call[2] === 'launch').at(-1)
+  assert.equal(launch[launch.indexOf('--agent') + 1], 'grok')
+  assert.equal(calls().filter(call => call[0] === 'grok').length, 2)
+})
+
+test('an upstream launch that fails with no operation to retry leaves nothing on record', t => {
+  const { resolve, state } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  const failed = { ...UPSTREAM_READY, 'orca agent launch': { stdout: { ok: false, error: { message: 'no such agent' } }, code: 1 } }
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], failed).stderr, /no such agent/)
+  assert.equal(state().upstream[UPSTREAM], undefined)
+  assert.equal(resolve(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY).status, 0)
+})
+
+test('upstream lists each pull request with its state, and forgets one once it was listed closed', t => {
+  const { resolve, state } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  const url = 'https://gitlab.com/acme/lib/-/merge_requests/9'
+  const gitlab = upstreamWorkspace(t, { remote: 'git@gitlab.com:acme/lib.git' })
+  const mergeRequest = mrState => ({ 'glab api projects/acme%2Flib/merge_requests/9': { stdout: { source_branch: 'fix-lib', state: mrState } } })
+  assert.equal(resolve(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY).status, 0)
+  assert.equal(resolve(['review-upstream', url, gitlab.workspace], { ...UPSTREAM_READY, ...mergeRequest('opened') }).status, 0)
+  const merged = { ...UPSTREAM_READY, ...mergeRequest('merged'), 'gh pr view 7 --repo acme/lib': { stdout: { headRefName: 'fix-lib', state: 'OPEN' } } }
+  assert.deepEqual(resolve(['upstream'], merged).json.upstream.map(({ url, state }) => [url, state]), [[UPSTREAM, 'OPEN'], [url, 'merged']])
+  assert.deepEqual(Object.keys(state().upstream), [UPSTREAM])
+  assert.deepEqual(resolve(['upstream'], merged).json.upstream.map(({ url }) => url), [UPSTREAM])
 })
