@@ -891,7 +891,6 @@ const listedPullRequest = async (url, tree) => {
   try {
     return await upstreamPullRequest(url, tree)
   } catch (error) {
-    if (!(error instanceof Failure)) throw error
     return { open: true, state: `unknown (${error.message})` }
   }
 }
