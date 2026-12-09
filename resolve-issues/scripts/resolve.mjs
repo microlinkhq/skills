@@ -872,8 +872,8 @@ const reviewUpstream = async ([url, workspace], { agent, command, 'retry-launch'
   if (!pr.open) throw new Failure(`${key} is not open (${pr.state}): nothing to review`)
   if (pr.fork) throw new Failure(`${key} comes from a fork: review-upstream needs its branch on ${repo}, so escalate the issue (step 5)`)
   requireUpstreamWorkspace({ workspace: workspacePath, repo, head: pr.head, retrying: Boolean(lost) })
+  requireAgent(lost?.agent ?? agent)
   const record = lost ?? { workspace: workspacePath, agent, prompt: loopReviewPrompt({ agent, command, url }), startedAt: Date.now(), pending: true }
-  requireAgent(record.agent)
   trustFolder({ agent: record.agent, tree: workspacePath })
   writeUpstream(stateFile, key, record)
   const reviewer = launchUpstream({ stateFile, key, record, retry })
