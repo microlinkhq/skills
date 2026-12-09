@@ -2043,6 +2043,9 @@ test('an upstream launch that names no pane is kept as pending and says where to
   assert.match(stderr, new RegExp(`a reviewer may still have started in ${literal(workspace)}, so look there in Orca before launching again`))
   assert.doesNotMatch(stderr, /review-stop/)
   assert.equal(state().upstream[UPSTREAM].pending, true)
+  const relaunched = resolve(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY)
+  assert.equal(relaunched.status, 0, relaunched.stderr)
+  assert.equal(state().upstream[UPSTREAM].pending, undefined)
 })
 
 const LOST_UPSTREAM = { ...UPSTREAM_READY, 'orca agent launch': { stdout: { ok: false, error: { message: 'reply lost', data: { operationId: 'op_9' } } }, code: 1 } }
@@ -2112,4 +2115,13 @@ test('review-upstream refuses an agent Orca does not have, a workspace that is n
   assert.match(resolve(['review-upstream', UPSTREAM, dirname(workspace)], UPSTREAM_READY).stderr, /is not a git checkout/)
   assert.match(resolve(['review-upstream', 'https://example.com/acme/lib/pull/7', workspace], UPSTREAM_READY).stderr, /is neither a GitHub pull request nor a GitLab merge request/)
   assert.ok(!calls().some(call => call[2] === 'launch'))
+})
+
+test('a retried upstream launch that fails with no new operation keeps the lost one on record', t => {
+  const { resolve, state } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  resolve(['review-upstream', UPSTREAM, workspace], LOST_UPSTREAM)
+  const failed = { ...UPSTREAM_READY, 'orca agent launch': { stdout: { ok: false, error: { message: 'orca is restarting' } }, code: 1 } }
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], failed).stderr, /orca is restarting/)
+  assert.deepEqual([state().upstream[UPSTREAM].pending, state().upstream[UPSTREAM].operationId], [true, 'op_9'])
 })
