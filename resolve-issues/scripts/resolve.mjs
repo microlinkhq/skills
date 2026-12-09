@@ -720,6 +720,9 @@ const startReview = ({ url, agent, command, retry }) => {
   const state = readState(stateFile)
   const key = pullRequestKey(url)
   const resuming = Boolean(retry && state.review?.pending && state.review.url === key)
+  if (resuming && state.review.operationId && state.review.operationId !== retry) {
+    throw new Failure(`the lost launch of ${key} is ${state.review.operationId}, not ${retry}: retry with --retry-launch ${state.review.operationId}`)
+  }
   if (!resuming) refuseUnfinishedReview(state)
   if ((state.launchFailures ?? 0) >= MAX_LAUNCH_FAILURES) {
     writeState(stateFile, { ...state, launchFailures: 0 })

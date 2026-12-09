@@ -438,6 +438,7 @@ test('a retry only resumes the pending launch of the same pull request', t => {
   const { resolve, setState } = setup(t)
   setState({ review: { url: MR, agent: 'claude', prompt: 'p', startedAt: Date.now(), pending: true, operationId: 'op-7' } })
   assert.match(resolve(['review', `${MR.slice(0, -1)}6`, '--retry-launch', 'op-7'], READY_TO_LAUNCH).stderr, /still running/)
+  assert.match(resolve(['review', MR, '--retry-launch', 'op-1'], READY_TO_LAUNCH).stderr, /the lost launch of .* is op-7, not op-1: retry with --retry-launch op-7/)
   setState({ review: { ...RUNNING, startedAt: Date.now() } })
   assert.match(resolve(['review', MR, '--retry-launch', 'op-7'], READY_TO_LAUNCH).stderr, /still running/)
 })
