@@ -756,7 +756,12 @@ const review = (url, { agent, command, 'retry-launch': retry }) => {
     writeState(stateFile, { ...state, review: { ...state.review, operationId: error.operationId ?? state.review.operationId ?? null } })
     throw error
   }
-  const reviewer = launchedReviewerOrFail(result)
+  let reviewer
+  try {
+    reviewer = launchedReviewer(result)
+  } catch (error) {
+    throw new Failure(error.message)
+  }
   const record = { ...pending, paneKey: reviewer.paneKey, terminal: reviewer.terminal, delivery: reviewer.delivery, pending: false, operationId: undefined }
   writeState(stateFile, { ...readState(stateFile), review: record })
   if (!reviewer.delivered) {
@@ -802,7 +807,8 @@ const requireUpstreamWorkspace = ({ workspace, repo, head, retrying }) => {
   if (orcaReply(['worktree', 'show', '--worktree', `path:${workspace}`, '--json']).ok !== true) {
     throw new Failure(`${workspace} is not an Orca workspace: open the fix from one (orca worktree create --repo path:<checkout of ${repo}> --name <name>), so a reviewer can be started there`)
   }
-  if (!retrying) refuseBusyTree(workspace, BUSY_REVIEW_TREE)
+  if (retrying) return
+  refuseBusyTree(workspace, BUSY_REVIEW_TREE)
   requireCleanTree(treeContext(workspace))
   requirePushed(workspace, head)
 }
@@ -884,14 +890,6 @@ const upstreamReviews = async () => {
   const listed = await Promise.all(records.map(async ([url, record]) => ({ url, ...record, pullRequest: await upstreamPullRequest(url, tree) })))
   for (const { url, pullRequest } of listed) if (!pullRequest.open) writeUpstream(stateFile, url, null)
   return { upstream: listed.map(({ pullRequest, ...record }) => ({ ...record, state: pullRequest.state })) }
-}
-
-const launchedReviewerOrFail = result => {
-  try {
-    return launchedReviewer(result)
-  } catch (error) {
-    throw new Failure(error.message)
-  }
 }
 
 const terminalAlive = terminal => {

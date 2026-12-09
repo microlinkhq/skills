@@ -2094,3 +2094,22 @@ test('upstream lists each pull request with its state, and forgets one once it w
   assert.deepEqual(Object.keys(state().upstream), [UPSTREAM])
   assert.deepEqual(resolve(['upstream'], merged).json.upstream.map(({ url }) => url), [UPSTREAM])
 })
+
+test('a retried upstream launch accepts the workspace the lost reviewer may already have changed', t => {
+  const { resolve } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  resolve(['review-upstream', UPSTREAM, workspace], LOST_UPSTREAM)
+  writeFileSync(join(workspace, 'reviewer-edit.txt'), 'x')
+  const started = { ...UPSTREAM_READY, 'orca agent list': ok({ agents: [{ paneKey: 'tab:leaf', state: 'working', title: 'Claude' }] }) }
+  const retried = resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], started)
+  assert.equal(retried.status, 0, retried.stderr)
+})
+
+test('review-upstream refuses an agent Orca does not have, a workspace that is no checkout, and a link that is no pull request, before launching', t => {
+  const { resolve, calls } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace, '--agent', 'nope'], UPSTREAM_READY).stderr, /orca has no agent nope/)
+  assert.match(resolve(['review-upstream', UPSTREAM, dirname(workspace)], UPSTREAM_READY).stderr, /is not a git checkout/)
+  assert.match(resolve(['review-upstream', 'https://example.com/acme/lib/pull/7', workspace], UPSTREAM_READY).stderr, /is neither a GitHub pull request nor a GitLab merge request/)
+  assert.ok(!calls().some(call => call[2] === 'launch'))
+})
