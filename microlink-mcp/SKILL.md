@@ -121,7 +121,7 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 
 1. `microlink_login` with no arguments. Give `connectUrl` to the human on the machine running MCP. Do not open it.
 2. Poll `microlink_login({ sessionId })` until `ready`, or stop on `expired`.
-3. `choose` lists `keys` (`label`, `maskedKey`). Ask the human, then `microlink_login({ sessionId, key })` with that `label` or `maskedKey`. Any other `key` fails with `unknown_api_key` and the same `keys`; the session stays open.
+3. `choose` lists `keys` (`label`, `maskedKey`). Ask the human, then `microlink_login({ sessionId, key })` with that `label` or `maskedKey`. Any other `key` fails with `unknown_api_key` and the same `keys`; a `key` that two keys share (labels or masks can repeat) fails with `ambiguous_api_key`: ask again and use the value only one key has. The session stays open.
 4. `ready` saved the key; retry the failed call without `apiKey`.
 
 A failed login ends the session; follow its `hint`. `no_api_keys`: create a key, then log in again. `config_write_failed`: make `configPath` writable, or run `microlink login` in a terminal; logging in again does not help until then. A dashboard error: log in again.
