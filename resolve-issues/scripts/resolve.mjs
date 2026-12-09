@@ -901,7 +901,7 @@ const upstreamReviews = async () => {
   const { tree, stateFile } = checkout()
   const records = Object.entries(readState(stateFile).upstream)
   const listed = await Promise.all(records.map(async ([url, record]) => ({ url, ...record, pullRequest: await listedPullRequest(url, tree) })))
-  for (const { url, pullRequest } of listed) if (!pullRequest.open) writeUpstream(stateFile, url, null)
+  for (const { url, pullRequest, operationId } of listed) if (!pullRequest.open && !operationId) writeUpstream(stateFile, url, null)
   return { upstream: listed.map(({ pullRequest, ...record }) => ({ ...record, state: pullRequest.state })) }
 }
 

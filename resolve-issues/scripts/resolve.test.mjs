@@ -2164,3 +2164,16 @@ test('a retried upstream launch replays the operation even after its reviewer me
   assert.equal(retried.status, 0, retried.stderr)
   assert.deepEqual(calls().slice(before).filter(call => call[0] === 'gh' || call[2] === 'show' || call[1] === 'agent' && call[2] === 'list'), [])
 })
+
+test('upstream keeps a lost launch of a merged pull request on record, so it can still be replayed', t => {
+  const { resolve, state } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  resolve(['review-upstream', UPSTREAM, workspace], LOST_UPSTREAM)
+  const merged = { ...UPSTREAM_READY, 'gh pr view 7 --repo acme/lib': { stdout: { headRefName: 'fix-lib', state: 'MERGED' } } }
+  assert.deepEqual(resolve(['upstream'], merged).json.upstream.map(({ url, state }) => [url, state]), [[UPSTREAM, 'MERGED']])
+  assert.equal(state().upstream[UPSTREAM].operationId, 'op_9')
+  const retried = resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], merged)
+  assert.equal(retried.status, 0, retried.stderr)
+  resolve(['upstream'], merged)
+  assert.equal(state().upstream[UPSTREAM], undefined)
+})
