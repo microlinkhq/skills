@@ -2076,13 +2076,16 @@ test('a retried upstream launch trusts and launches the agent of the lost launch
   assert.equal(calls().filter(call => call[0] === 'grok').length, 2)
 })
 
-test('an upstream launch that fails with no operation to retry leaves nothing on record', t => {
+test('an upstream launch that fails with no operation to retry stays pending, and a fresh launch goes ahead only while no agent works there', t => {
   const { resolve, state } = setup(t)
   const { workspace } = upstreamWorkspace(t)
-  const failed = { ...UPSTREAM_READY, 'orca agent launch': { stdout: { ok: false, error: { message: 'no such agent' } }, code: 1 } }
-  assert.match(resolve(['review-upstream', UPSTREAM, workspace], failed).stderr, /no such agent/)
-  assert.equal(state().upstream[UPSTREAM], undefined)
+  const failed = { ...UPSTREAM_READY, 'orca agent launch': { stdout: { ok: false, error: { message: 'timed out' } }, code: 1 } }
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], failed).stderr, /timed out/)
+  assert.equal(state().upstream[UPSTREAM].pending, true)
+  const started = { ...UPSTREAM_READY, 'orca agent list': ok({ agents: [{ paneKey: 'tab:leaf', state: 'working', title: 'Claude' }] }) }
+  assert.match(resolve(['review-upstream', UPSTREAM, workspace], started).stderr, /an agent is working in/)
   assert.equal(resolve(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY).status, 0)
+  assert.equal(state().upstream[UPSTREAM].pending, undefined)
 })
 
 test('upstream lists each pull request with its state, and forgets one once it was listed closed', t => {
@@ -2145,4 +2148,16 @@ test('upstream keeps listing a pull request it cannot read, with why, next to th
   assert.deepEqual(listed.json.upstream.map(({ url, state }) => [url, state.replace(/ \(.*/, '')]), [[UPSTREAM, 'unknown'], [url, 'opened']])
   assert.match(listed.json.upstream[0].state, /gh pr view failed/)
   assert.deepEqual(Object.keys(state().upstream), [UPSTREAM, url])
+})
+
+test('a retried upstream launch replays the operation even after its reviewer merged the pull request or left the branch', t => {
+  const { resolve, calls } = setup(t)
+  const { workspace, git } = upstreamWorkspace(t)
+  resolve(['review-upstream', UPSTREAM, workspace], LOST_UPSTREAM)
+  git('switch', '-q', '--detach')
+  const merged = { ...UPSTREAM_READY, 'gh pr view 7 --repo acme/lib': { stdout: { headRefName: 'fix-lib', state: 'MERGED' } } }
+  const before = calls().length
+  const retried = resolve(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], merged)
+  assert.equal(retried.status, 0, retried.stderr)
+  assert.deepEqual(calls().slice(before).filter(call => call[0] === 'gh' || call[2] === 'show' || call[1] === 'agent' && call[2] === 'list'), [])
 })

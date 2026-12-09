@@ -799,7 +799,7 @@ const upstreamWorkspacePath = (cwd, workspace) => {
   return realpathSync(path)
 }
 
-const requireUpstreamWorkspace = ({ workspace, repo, head, retrying }) => {
+const requireUpstreamWorkspace = ({ workspace, repo, head }) => {
   const origin = remoteRepo(runOrFail('git', ['config', '--get', 'remote.origin.url'], workspace))
   if (origin !== repo) throw new Failure(`${workspace} is a checkout of ${origin}, not of ${repo}`)
   if (isMainCheckout(workspace)) {
@@ -810,10 +810,16 @@ const requireUpstreamWorkspace = ({ workspace, repo, head, retrying }) => {
   if (orcaReply(['worktree', 'show', '--worktree', `path:${workspace}`, '--json']).ok !== true) {
     throw new Failure(`${workspace} is not an Orca workspace: open the fix from one (orca worktree create --repo path:<checkout of ${repo}> --name <name>), so a reviewer can be started there`)
   }
-  if (retrying) return
   refuseBusyTree(workspace, BUSY_REVIEW_TREE)
   requireCleanTree(treeContext(workspace))
   requirePushed(workspace, head)
+}
+
+const requireReviewableUpstream = async ({ key, repo, workspace, tree }) => {
+  const pr = await upstreamPullRequest(key, tree)
+  if (!pr.open) throw new Failure(`${key} is not open (${pr.state}): nothing to review`)
+  if (pr.fork) throw new Failure(`${key} comes from a fork: review-upstream needs its branch on ${repo}, so escalate the issue (step 5)`)
+  requireUpstreamWorkspace({ workspace, repo, head: pr.head })
 }
 
 const writeUpstream = (stateFile, key, record) => {
@@ -842,8 +848,7 @@ const launchUpstream = ({ stateFile, key, record, retry }) => {
   try {
     result = orca(launchArgs({ agent: record.agent, tree: record.workspace, prompt: record.prompt, retry }))
   } catch (error) {
-    const operationId = error.operationId ?? record.operationId
-    writeUpstream(stateFile, key, operationId ? { ...record, operationId } : null)
+    if (error.operationId) writeUpstream(stateFile, key, { ...record, operationId: error.operationId })
     throw error
   }
   try {
@@ -868,10 +873,7 @@ const reviewUpstream = async ([url, workspace], { agent, command, 'retry-launch'
   if (lost && lost.workspace !== workspacePath) {
     throw new Failure(`the lost launch of ${key} was in ${lost.workspace}, not ${workspacePath}: retry it there`)
   }
-  const pr = await upstreamPullRequest(key, tree)
-  if (!pr.open) throw new Failure(`${key} is not open (${pr.state}): nothing to review`)
-  if (pr.fork) throw new Failure(`${key} comes from a fork: review-upstream needs its branch on ${repo}, so escalate the issue (step 5)`)
-  requireUpstreamWorkspace({ workspace: workspacePath, repo, head: pr.head, retrying: Boolean(lost) })
+  if (!lost) await requireReviewableUpstream({ key, repo, workspace: workspacePath, tree })
   requireAgent(lost?.agent ?? agent)
   const record = lost ?? { workspace: workspacePath, agent, prompt: loopReviewPrompt({ agent, command, url }), startedAt: Date.now(), pending: true }
   trustFolder({ agent: record.agent, tree: workspacePath })
