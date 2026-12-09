@@ -71,7 +71,7 @@ Local checkout:
 | `microlink_login` | dashboard Connect (`microlink login`) | `open` → `ready` (`label`, `maskedKey`, `configPath`), `choose` (`keys`), `expired` |
 | `microlink_list_plans` | dashboard Checkout API | plans a new customer can buy |
 | `microlink_create_checkout_session` | dashboard Checkout API | `{ connectUrl, sessionId, idempotencyKey }` |
-| `microlink_get_checkout_session` | dashboard Checkout API | `open` / `paid` / `ready` (key saved, `saved: true`) / `expired` |
+| `microlink_get_checkout_session` | dashboard Checkout API | `open` / `paid` / `ready` (`saved`, `configPath`) / `expired` |
 | `microlink_metadata` | `metadata(url)` | title, description, image, logo, … |
 | `microlink_logo` | `logo(url)` | logo asset or `null`; `square` prefers icon variant |
 | `microlink_markdown` / `_html` / `_text` | `markdown` / `html` / `text` | page content string or `null`; `microlink_markdown` with `chunk` (`true` or `{ tokens, overlap }`) → `{ text, tokens, headings }[]`, and refuses `toc: true` |
