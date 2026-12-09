@@ -578,8 +578,7 @@ If those tools are missing:
   "mcpServers": {
     "microlink": {
       "command": "npx",
-      "args": ["-y", "@microlink/mcp"],
-      "env": { "MICROLINK_API_KEY": "YOUR_MICROLINK_API_KEY" }
+      "args": ["-y", "@microlink/mcp"]
     }
   }
 }
@@ -589,9 +588,20 @@ Tool names are `microlink_<method>` (`screenshot` → `microlink_screenshot`). A
 
 `microlink_function` takes `code` as a source string (`"async ({ page }) => page.title()"`). `microlink_search` takes `query` and requires a key. `microlink_docs({ product })` returns this same reference; do not call it to discover options you already have here.
 
-Success is `{ data }` under `structuredContent` — the direct result (`markdown` is a string, `screenshot` is an asset, `links` is `string[]`). Failure is MCP `isError` plus `{ error: { message, code?, status?, statusCode?, hint?, reason? } }`. `reason: "upgrade_required"` means a Pro capability (`EPROXYNEEDED`, `EINTEGRATION`). `reason: "quota_exceeded"` is the free quota. Read `hint` before retrying.
+No key goes in the client config. Keys come from the dashboard through `microlink_login`, below.
 
-No key, and the call needs Pro or `search`:
+Success is `{ data }` under `structuredContent` — the direct result (`markdown` is a string, `screenshot` is an asset, `links` is `string[]`). Failure is MCP `isError` plus `{ error: { message, code?, status?, statusCode?, hint?, reason? } }`. `reason: "upgrade_required"` means a Pro capability (`EPROXYNEEDED`, `EINTEGRATION`). `reason: "quota_exceeded"` is the free quota. `reason: "invalid_api_key"` (`EAUTH`) means run `microlink_login`. Read `hint` before retrying.
+
+The human has a Microlink account, a call failed with `EAUTH`, or `search` needs a key:
+
+1. `microlink_login` with no arguments. Give its `connectUrl` to the human on the machine running MCP. Do not open it. They sign in; the dashboard calls back to that machine.
+2. Call `microlink_login({ sessionId })` until `state` is `ready`, or stop on `expired`.
+3. `state: "choose"` lists `keys` (`label`, `maskedKey`): ask the human, then call `microlink_login({ sessionId, key })` with its `label` or `maskedKey`.
+4. On `ready` the key is saved and every later call uses it. Retry the failed call without `apiKey`.
+
+A failed login ends the session: follow its `hint` (`no_api_keys`: create a key first; `config_write_failed`: make the config path writable).
+
+No account yet, and the call needs Pro or `search`:
 
 1. `microlink_list_plans` — pick a `planId`
 2. `microlink_create_checkout_session` — `planId`; optional `label`, `idempotencyKey`. `email` is rejected. A free development key is dashboard Sign up (`https://dashboard.microlink.io/signup`), not this tool.
@@ -599,6 +609,6 @@ No key, and the call needs Pro or `search`:
 4. Poll `microlink_get_checkout_session` with `sessionId`. When `checkoutUrl` appears, give that to the human to pay. Do not open or complete it.
 5. Keep polling until `ready` or `expired`
 
-`ready` does not include the API key secret (welcome email / dashboard). Reuse `idempotencyKey` when retrying create. Key resolution: tool `apiKey`, then `Authorization: Bearer`, then `x-api-key`, then `MICROLINK_API_KEY`.
+On `ready` the new key is saved for MCP (`saved: true`); the secret is never returned. `saved: false` with `reason: "config_write_failed"` means the config path is not writable: fix it and poll again. Reuse `idempotencyKey` when retrying create. The saved key lives in `~/.config/microlink/config.json` (under `$XDG_CONFIG_HOME` when set), shared with `microlink login` / `buy` / `logout`. Key resolution: tool `apiKey`, then `Authorization: Bearer`, then `x-api-key`, then the saved dashboard key, then `MICROLINK_API_KEY`.
 
 Don't shell out to `npx microlink.io` for one-shot chat work when MCP is available.
