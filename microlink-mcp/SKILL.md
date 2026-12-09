@@ -96,7 +96,7 @@ Shared request knobs (most URL tools): `device`, `viewport`, `colorScheme`, `cli
 
 Booleans also accept `"true"` / `"false"`. Object params also accept JSON strings (MCP client compatibility).
 
-Product tools are `readOnlyHint: true` except `microlink_function` (runs caller code), `microlink_create_checkout_session` (creates remote Checkout state), and `microlink_login` (saves a key on this machine).
+Product tools are `readOnlyHint: true` except `microlink_function` (runs caller code), `microlink_create_checkout_session` (creates remote Checkout state), and `microlink_login` and `microlink_get_checkout_session` (save a key on this machine).
 
 ### Example
 
@@ -134,7 +134,7 @@ A failed login ends the session; follow its `hint`. `no_api_keys`: create a key,
 4. Poll `microlink_get_checkout_session` with `sessionId`. When `checkoutUrl` appears, give that to the human to pay. Never open or complete it.
 5. Keep polling until `ready` or `expired`
 
-`ready` saves the new key for this server (`saved: true`, `configPath`); the secret is never returned. When the config cannot be written, `ready` comes with `saved: false`, `reason: "config_write_failed"` and a `hint`; fix the path and poll again to retry the save. Reuse `idempotencyKey` when retrying create.
+`ready` saves the new key for this server (`saved: true`, `configPath`); on `saved: false` (`reason: "config_write_failed"`) follow `hint` and poll again. The secret is never returned. When the config cannot be written, `ready` comes with `saved: false`, `reason: "config_write_failed"` and a `hint`; fix the path and poll again to retry the save. Reuse `idempotencyKey` when retrying create.
 
 ## Response Shape
 
@@ -148,7 +148,7 @@ Success: library result under `structuredContent.data` (and pretty-printed JSON 
 
 Nullable fields can legitimately be absent (`logo`, `markdown` when the selector matches nothing).
 
-Failure: MCP `isError` plus `{ error: { message, code?, status?, statusCode?, url?, more?, details? } }`. `EAUTH` includes `reason: "invalid_api_key"` and a hint to run `microlink_login`. Capability errors (`EPROXYNEEDED`, `EINTEGRATION`) also include `reason: "upgrade_required"`, `capability`, `upgrade`, and `hint`. A `429` includes `reason: "quota_exceeded"` and a hint naming the keyless quota (5/day); with an API key, the limit is the quota on that key. Read `hint`/`reason` instead of retrying blindly.
+Failure: MCP `isError` plus `{ error: { message, code?, status?, statusCode?, url?, more?, details? } }`. `EAUTH` includes `reason: "invalid_api_key"` and a hint to run `microlink_login` (and to remove an `Authorization` or `x-api-key` header that would override the saved key). Capability errors (`EPROXYNEEDED`, `EINTEGRATION`) also include `reason: "upgrade_required"`, `capability`, `upgrade`, and `hint`. A `429` includes `reason: "quota_exceeded"` and a hint naming the keyless quota (5/day); with an API key, the limit is the quota on that key. Read `hint`/`reason` instead of retrying blindly.
 
 Parameters labeled PRO in Microlink docs need a paid plan.
 
