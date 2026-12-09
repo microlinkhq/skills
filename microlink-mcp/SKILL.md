@@ -134,7 +134,7 @@ A failed login ends the session; follow its `hint`. `no_api_keys`: create a key,
 4. Poll `microlink_get_checkout_session` with `sessionId`. When `checkoutUrl` appears, give that to the human to pay. Never open or complete it.
 5. Keep polling until `ready` or `expired`
 
-`ready` saves the new key for this server (`saved: true`, `configPath`); on `saved: false` (`reason: "config_write_failed"`) follow `hint` and poll again. The secret is never returned. When the config cannot be written, `ready` comes with `saved: false`, `reason: "config_write_failed"` and a `hint`; fix the path and poll again to retry the save. Reuse `idempotencyKey` when retrying create.
+`ready` saves the new key for this server (`saved: true`, `configPath`); on `saved: false` (`reason: "config_write_failed"`) follow `hint` and poll again; `ready` with no `saved` field means poll again, then `microlink_login`. The secret is never returned. When the config cannot be written, `ready` comes with `saved: false`, `reason: "config_write_failed"` and a `hint`; fix the path and poll again to retry the save. Reuse `idempotencyKey` when retrying create.
 
 ## Response Shape
 
