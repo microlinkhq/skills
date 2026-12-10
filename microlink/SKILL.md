@@ -537,7 +537,7 @@ The response holds a `receipt` URL. `GET` it to follow up: it returns your store
 
 ## CLI
 
-`npx microlink.io` works without a global install. `buy` purchases a key; `login` saves one; `logout` clears it. `setup` detects installed coding agents and installs this skill for them. A bare URL defaults to `metadata`. `<product> docs` prints canonical parameter markdown.
+`npx microlink.io` works without a global install. `buy` purchases a key; `login` saves one; `logout` clears it. Key order: `--api-key`, then the saved login, then `MICROLINK_API_KEY` (the same order as MCP, so a login replaces a stale env key). `setup` detects installed coding agents and installs this skill for them. A bare URL defaults to `metadata`. `<product> docs` prints canonical parameter markdown.
 
 ```bash
 npx microlink.io buy
