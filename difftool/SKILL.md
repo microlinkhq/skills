@@ -30,7 +30,7 @@ node packages/cli/bin/cli.js --base https://example.com --head https://preview.e
 
 `pnpm install` may print `sharp install: Failed`; the CLI does not need it, ignore it.
 
-Set `MICROLINK_API_KEY` for a paid plan. Without it the Microlink free tier applies, which has a small daily request budget. Every route costs two screenshots, and up to six when the base and head pages have different heights (the CLI retries the pair up to three times before diffing with padding).
+For a paid plan, run `npx microlink.io login` once, or set `MICROLINK_API_KEY` (CI). The saved login wins over the env var, as in the `microlink` CLI. With neither, the Microlink free tier applies, which has a small daily request budget. Every route costs two screenshots, and up to six when the base and head pages have different heights (the CLI retries the pair up to three times before diffing with padding).
 
 ### Options
 
