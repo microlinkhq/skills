@@ -160,6 +160,6 @@ Key resolution order:
 2. `Authorization: Bearer <key>` request header
 3. `x-api-key` request header
 4. Key saved by a dashboard login (`microlink_login`, checkout, or `microlink login` in a terminal) in `~/.config/microlink/config.json` (`$XDG_CONFIG_HOME/microlink/config.json` when set), read on every call
-5. `MICROLINK_API_KEY` env (headless setups only; a saved login wins over it)
+5. `MICROLINK_API_KEY` env (headless setups only; a saved login wins over it, in MCP and in the `microlink` CLI alike)
 
 With a key → `https://pro.microlink.io`. Without → `https://api.microlink.io`.
