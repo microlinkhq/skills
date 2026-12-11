@@ -9,19 +9,19 @@ description: >-
   is not every type or spelling that could be written in its place. Mutate each condition, then
   the code-simplification skill, and push every fix to the pull request branch. Then
   runs the autopilot skill on it: review comments, conflicts and CI, until
-  every review bot reviewed the last commit and every comment is addressed,
-  squash-merges it, and deletes its branch. Reviews in the tree the feature was written in when
+  every bot reviewed the last commit and every comment is addressed,
+  squash-merges it and deletes its unused branch. Reviews in the tree the feature was written in when
   it is clean, and keeps one tree per pull request between runs. Use when the user invokes /loop-review with
   one or more GitHub pull request or GitLab merge request URLs, owner/repo#number
   or group/project!number references.
 disable-model-invocation: true
 metadata:
-  summary: Loop code review and simplification on a GitHub or GitLab pull request until a pass is empty, address every comment, then squash-merge it and delete its branch.
+  summary: Loop review and simplification on a GitHub or GitLab pull request until a pass is empty, address every comment, squash-merge it, delete its unused branch.
 ---
 
 # Loop Review
 
-Two loops, in this order, on each pull request: review until a pass is empty, then simplify until a pass is empty. Then Autopilot: run the `autopilot` skill until every review bot has reviewed the last commit and every comment is addressed. Then Merge: squash-merge the pull request and delete its branch.
+Two loops, in this order, on each pull request: review until a pass is empty, then simplify until a pass is empty. Then Autopilot: run the `autopilot` skill until every review bot has reviewed the last commit and every comment is addressed. Then Merge: squash-merge the pull request and delete its branch, unless a fork or another open pull request still uses it.
 
 One invocation owns the whole surface. Finish every sibling of every condition in this run. The next invocation is not where a name on this run's list is allowed to appear. A type or spelling the statement does not contain is not on that list. The exception is a list whose job is to check or supply every member of a set (Sibling walk): every member of that set is on the list, named in the statement or not.
 
@@ -229,9 +229,14 @@ Runs only when Autopilot ends merge-ready, and merges once.
 
    Never pass `--admin`, `--auto`, `--delete-branch` or `--remove-source-branch`: they delete the branch without the checks of step 4, and `gh pr merge --delete-branch` also deletes the local branch and checks out the base in the working tree, which stays as in Exit.
 3. Read the state again: `gh pr view <number> --repo <owner/name> --json state,mergeCommit` on GitHub, `glab mr view <number> -R <group/name> -F json` on GitLab (`state`, and `squash_commit_sha`, or `merge_commit_sha` when that is null). `MERGED` (`merged`): record the merge commit and go to step 4. A merge queue that accepted the pull request is waited on like CI, inside the head's 60 minutes, and after them is `waiting: merge queue still running`, with the branch left in place; a queue that drops it sends the run back to Autopilot.
-4. Delete the pull request's branch on the remote, only after step 3 read `MERGED` (`merged`): a run that ends before that deletes nothing. Delete it only when its head is in the same repository (`isCrossRepository` is `false` on GitHub, `source_project_id` equals `target_project_id` on GitLab): a fork's branch belongs to its contributor (`branch kept: fork`). Keep it when an open pull request targets it, so that pull request keeps its base (`branch kept: base of #<n>`): `gh pr list --repo <owner/name> --base <head branch> --state open --json number` on GitHub, `glab mr list -R <group/name> --target-branch <head branch>` on GitLab. Otherwise:
-   - GitHub: `gh api -X DELETE repos/<owner>/<name>/git/refs/heads/<head branch>`. A 422 `Reference does not exist` means the repository's automatic branch deletion already removed it: that counts as deleted.
-   - GitLab: `glab api -X DELETE projects/<group%2Fname>/repository/branches/<head branch with each / as %2F>`. A 404 `Branch Not Found` means it is already gone: that counts as deleted.
+4. Delete the pull request's branch on the remote, only after step 3 read `MERGED` (`merged`): a run that ends before that deletes nothing. Write `<branch>` URL-encoded, since a branch name can hold `#` or `%`: `python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=sys.argv[2]))' <head branch> <safe>`, with `<safe>` `/` on GitHub and `''` on GitLab. Keep the branch, and record why, when:
+   - its head is in another repository (`isCrossRepository` is `true` on GitHub, `source_project_id` differs from `target_project_id` on GitLab): a fork's branch belongs to its contributor (`branch kept: fork`).
+   - an open pull request uses it, as its base or its head, since deleting it would close that pull request or take its base (`branch kept: used by #<n>`): `gh pr list --repo <owner/name> --base <head branch> --state open --json number` and the same with `--head`, or `glab mr list -R <group/name> --target-branch <head branch>` and the same with `--source-branch`.
+   - it moved past the head step 2 merged, so someone pushed to it after the merge (`branch kept: head moved`): `gh api repos/<owner>/<name>/git/ref/heads/<branch> --jq .object.sha`, or `commit.id` of `glab api projects/<group%2Fname>/repository/branches/<branch>`. A 404 on that read means the branch is already gone: that counts as deleted. A push between this read and the delete still passes: neither API takes an expected head.
+
+   Otherwise delete it:
+   - GitHub: `gh api -X DELETE repos/<owner>/<name>/git/refs/heads/<branch>`. A 422 `Reference does not exist` means the repository's automatic branch deletion already removed it: that counts as deleted.
+   - GitLab: `glab api -X DELETE projects/<group%2Fname>/repository/branches/<branch>`. A 404 `Branch Not Found` means it is already gone: that counts as deleted.
 
    Any other refusal (a protected branch, a missing permission) is `branch kept: <refusal>`: the pull request is merged, so the run still ends DONE. The local branch and the working tree stay, as in Exit. Record `branch deleted` or `branch kept: <reason>` next to the merge commit in the report.
 5. A merge step 2 refused is not retried with more rights. A head that moved goes back to Autopilot. A branch the repository requires to be up to date with its base: merge the base branch in, push, and go back to Autopilot. Any other refusal (a ruleset, a required approval, a missing permission) is waiting: paste it.
