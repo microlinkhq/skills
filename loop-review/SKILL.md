@@ -10,18 +10,18 @@ description: >-
   the code-simplification skill, and push every fix to the pull request branch. Then
   runs the autopilot skill on it: review comments, conflicts and CI, until
   every bot reviewed the last commit and every comment is addressed,
-  squash-merges it and deletes its unused branch. Reviews in the tree the feature was written in when
+  squash-merges it and tries to delete its branch. Reviews in the tree the feature was written in when
   it is clean, and keeps one tree per pull request between runs. Use when the user invokes /loop-review with
   one or more GitHub pull request or GitLab merge request URLs, owner/repo#number
   or group/project!number references.
 disable-model-invocation: true
 metadata:
-  summary: Loop review and simplification on a GitHub or GitLab pull request until a pass is empty, address every comment, squash-merge it, delete its unused branch.
+  summary: Loop review and simplification on a GitHub or GitLab pull request until a pass is empty, address every comment, squash-merge it, try to delete its branch.
 ---
 
 # Loop Review
 
-Two loops, in this order, on each pull request: review until a pass is empty, then simplify until a pass is empty. Then Autopilot: run the `autopilot` skill until every review bot has reviewed the last commit and every comment is addressed. Then Merge: squash-merge the pull request and delete its branch, unless a fork or another open pull request still uses it.
+Two loops, in this order, on each pull request: review until a pass is empty, then simplify until a pass is empty. Then Autopilot: run the `autopilot` skill until every review bot has reviewed the last commit and every comment is addressed. Then Merge: squash-merge the pull request and delete its branch, unless it belongs to a fork, another open pull request uses it, someone pushed to it after the merge, or the forge refuses.
 
 One invocation owns the whole surface. Finish every sibling of every condition in this run. The next invocation is not where a name on this run's list is allowed to appear. A type or spelling the statement does not contain is not on that list. The exception is a list whose job is to check or supply every member of a set (Sibling walk): every member of that set is on the list, named in the statement or not.
 
