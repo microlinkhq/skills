@@ -290,7 +290,7 @@ const report = await microlink.lighthouse('https://example.com', {
 
 ### search(query, options)
 
-Google as structured data. Requires `apiKey`. The argument is a query, not a URL. Operators (`site:`, `filetype:`, quotes) pass through. Browser and page options do not apply. `timeout` does. `detach` is ignored.
+Google as structured data. Requires `apiKey`. The argument is a query, not a URL. Operators (`site:`, `filetype:`, quotes) pass through. Browser and page options do not apply. `timeout`, `headers` and `signal` do, on every request the call makes (`next()`, `html()`, `markdown()` included). `detach` is ignored.
 
 ```js
 const page = await microlink.search('Lotus Elise S2')
@@ -383,7 +383,7 @@ Limit errors resolve with `isFulfilled: false`: `TimeoutError`, `CpuTimeError`, 
 
 ## Shared options
 
-Any URL product takes these alongside its own keys. `search` does not, except `timeout`.
+Any URL product takes these alongside its own keys. `search` does not, except `timeout`, `headers` and `signal`.
 
 ### Browser
 
