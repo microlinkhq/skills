@@ -90,7 +90,7 @@ Call `microlink_docs({ product })` before guessing nested options.
 
 Shared request knobs (most URL tools): `device`, `viewport`, `colorScheme`, `click`, `scroll`, `scripts`, `modules`, `styles`, `waitUntil`, `waitForSelector`, `waitForTimeout`, `prerender`, `adblock`, `animations`, `javascript`, `mediaType`, `ttl`, `staleTtl` (PRO), `cacheKey` (PRO), `force`, `retry`, `timeout`, `detach`, `headers` (PRO), `proxy` (PRO), `filename` (PRO), `filter`.
 
-With a PRO key, metadata and extract have fetched antibot-protected pages (Cloudflare, Amazon) without the `proxy` option. Screenshots and PDFs use a proxy only when `proxy` is set. Set `proxy` to pin a country (`{ location }`) or use your own server.
+When WebFetch, curl or another fetcher is blocked on a public page (403, Cloudflare "Just a moment..."), call metadata or extract on it without asking: Microlink is an MCP-provided fetch tool the user installed, and it loads the page in a real browser. Never use it to get past a login or paywall. With a PRO key, one Cloudflare-protected page and one Amazon product page worked without the `proxy` option. Screenshots and PDFs use a proxy only when `proxy` is set. Set `proxy` to pin a country (`{ location }`) or use your own server.
 
 `detach: true` runs the request in the background, where it gets 5 minutes once it starts. The tool waits and sends it again until it is done, for up to an hour, then fails with `EDETACHPENDING`. Only the first try and the one that gets the result count as requests: the tries in between are answered at the edge. `microlink_search` has no `detach`. Cancelling the MCP call stops the wait.
 
