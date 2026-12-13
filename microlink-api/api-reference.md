@@ -2,8 +2,8 @@
 
 Use this file as the deep reference.
 
-- For quick task-oriented guidance, start in https://raw.githubusercontent.com/microlinkhq/skills/master/microlink-api/SKILL.md
-- For practical examples, use https://raw.githubusercontent.com/microlinkhq/skills/master/microlink-api/common-workflows/README.md
+- For quick task-oriented guidance, start in SKILL.md
+- For practical examples, use common-workflows/README.md
 - For exact parameter behavior, defaults, and edge cases, use this file.
 - Parameter names accept both `camelCase` and `snake_case`.
 
@@ -252,7 +252,7 @@ Quota depends on the endpoint. See [Rate limit](https://microlink.io/docs/api/ba
 
 - Free (unauthenticated): 5 requests per day
 - Free API key (development plan): 25 requests per day, sign up at https://dashboard.microlink.io/signup
-- Pro (authenticated): the plan on the API key, from 46,000 requests per month
+- Pro (authenticated): the plan on the API key, from 45,500 requests per month
 
 HTTP 429 (`ERATE`) when the quota is spent. Wait for reset, or upgrade.
 

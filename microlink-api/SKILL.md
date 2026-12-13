@@ -5,14 +5,14 @@ description: Not an entry point. Product methods, options, and the raw HTTP quer
 
 # Microlink API
 
-HTTP API at `api.microlink.io`. Every call is a `GET` with query parameters. Any HTTP client can send it. Product methods and the CLI live in the [microlink](https://raw.githubusercontent.com/microlinkhq/skills/master/microlink/SKILL.md) skill.
+HTTP API at `api.microlink.io`. Every call is a `GET` with query parameters. Any HTTP client can send it. Product methods and the CLI live in the `microlink` skill.
 
 Parameter names accept `camelCase` and `snake_case`. Nested options use dots (`screenshot.fullPage`). Encode every value. `curl --data-urlencode` does that for the text after `=`.
 
 ## Endpoints
 
 - Free: `https://api.microlink.io` — no key, 5 requests per day
-- Pro: `https://pro.microlink.io` — `x-api-key` request header. A free development key gets 25 requests per day; paid plans start at 46,000 requests per month
+- Pro: `https://pro.microlink.io` — `x-api-key` request header. A free development key gets 25 requests per day; paid plans start at 45,500 requests per month
 
 ```bash
 curl -G "https://api.microlink.io" \
@@ -79,7 +79,7 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 
 An asset is `{ url, type, size, size_pretty, width, height }`. Set `meta=false` when the response only needs an asset or `data` fields.
 
-Copy-paste requests: [common-workflows](https://raw.githubusercontent.com/microlinkhq/skills/master/microlink-api/common-workflows/README.md).
+Copy-paste requests: [common-workflows](common-workflows/README.md).
 
 ## Parameters At A Glance
 
@@ -292,7 +292,7 @@ Common codes: `EAUTH`, `ERATE`, `EINVALURL`, `EBRWSRTIMEOUT`, `EPRO`, `ETIMEOUT`
 
 ## Rate Limit
 
-Quota follows the endpoint ([rate limit](https://microlink.io/docs/api/basics/rate-limit)). Keyless is 5 requests per day. A free development key is 25 per day. Paid plans start at 46,000 per month. HTTP 429 (`ERATE`) means the quota is spent — wait for reset, or upgrade. Parallel requests are allowed inside the quota.
+Quota follows the endpoint ([rate limit](https://microlink.io/docs/api/basics/rate-limit)). Keyless is 5 requests per day. A free development key is 25 per day. Paid plans start at 45,500 per month. HTTP 429 (`ERATE`) means the quota is spent — wait for reset, or upgrade. Parallel requests are allowed inside the quota.
 
 Free responses include the current window:
 
@@ -356,4 +356,4 @@ curl "https://dashboard.microlink.io/api/v1/checkout/sessions/$SESSION_ID"
 
 ## Deep Reference
 
-Parameter defaults, the full error matrix, and response headers: [api-reference.md](https://raw.githubusercontent.com/microlinkhq/skills/master/microlink-api/api-reference.md).
+Parameter defaults, the full error matrix, and response headers: [api-reference.md](api-reference.md).

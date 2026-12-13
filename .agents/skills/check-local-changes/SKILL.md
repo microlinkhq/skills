@@ -28,12 +28,13 @@ The script checks every skill, changed or not, and the paths in `git status --po
 - Relative link in `SKILL.md` to a file outside its folder. It breaks when the skill is installed on its own or under another name. Use the full GitHub URL
 - README section for a skill that has no `SKILL.md`, such as one that was deleted
 - `.DS_Store` or `node_modules` about to be committed
+- A plugin under `plugins/` out of sync with the root skills it bundles. Fix it with `node plugins/sync.mjs`, which copies the skills and bumps the plugin version
 
 **Warnings** (informational):
 
 - Directories with no `SKILL.md` and no README section
 
-Tests: `node --test .agents/skills/check-local-changes/scripts/`.
+Tests: `node --test '.agents/skills/check-local-changes/scripts/*.test.mjs' 'plugins/*.test.mjs'`.
 
 ### Step 2: Review the diff in latent space
 

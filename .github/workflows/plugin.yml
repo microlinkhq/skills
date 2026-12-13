@@ -1,0 +1,40 @@
+name: plugin
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Test
+        run: node --test 'plugins/*.test.mjs' '.agents/skills/check-local-changes/scripts/*.test.mjs'
+      - name: Plugins match the skills they bundle
+        run: node plugins/sync.mjs --check
+      - name: The pinned MCP server starts and has every tool the skills name
+        run: node plugins/smoke-mcp.mjs
+      - name: Validate plugin
+        run: npx -y @anthropic-ai/claude-code@2.1.346 plugin validate plugins/microlink --strict
+      - name: Validate marketplace
+        run: npx -y @anthropic-ai/claude-code@2.1.346 plugin validate . --strict
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: The pinned MCP server has no high or critical advisories
+        run: node plugins/audit-mcp.mjs
