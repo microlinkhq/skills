@@ -433,7 +433,7 @@ The body is JSend. Read the product from `data`. `status` is `success`, `fail`, 
 | Product | Query |
 | --- | --- |
 | `metadata` | `url` (`meta` defaults to `true`) |
-| `markdown` / `html` / `text` | `data.content.attr=markdown` (or `html`, `text`), plus `data.content.selector` |
+| `markdown` / `html` / `text` | `data.content.attr=markdown` (or `html`, `text`), plus `data.content.selector`. Markdown chunks: `data.content.chunk=true`, or `data.content.chunk.tokens` / `data.content.chunk.overlap` |
 | `screenshot` | `screenshot=true` or `screenshot.fullPage=true` |
 | `pdf` | `pdf=true` or `pdf.format=A4` |
 | `logo` | `meta=true`, read `data.logo`. Square: `meta.logo.square=true` |
@@ -444,7 +444,7 @@ The body is JSend. Read the product from `data`. `status` is `success`, `fail`, 
 | `technologies` | `insights.technologies=true` |
 | `lighthouse` | `insights.lighthouse=true`, `insights.lighthouse.onlyCategories` |
 | `function` | `function=<source>`. Compress with an `lz#`, `gz#`, or `br#` prefix |
-| `search` | `pro.microlink.io` with the key, `url=https://microlink.google/<query>` (spaces as `+`, a literal `+` as `%2B`, then optional `/<limit>/<location>`), plus `type`, `period`, `page` inside that URL's own query. Results are in `data.results` |
+| `search` | `pro.microlink.io` with the key, `url=https://microlink.google/<query>` (the query percent-encoded as one path segment, so `/` is `%2F` and a literal `+` is `%2B`, with spaces as `+`; then optional `/<limit>/<location>`), plus `type`, `period`, `page` inside that URL's own query. Results are in `data.results` |
 
 `meta=false` when the caller only wants the asset or `data` fields. A fallback list is numbered: `data.title.0.selector=h1`, `data.title.1.selector=title`. The Pro key is the `x-api-key` header.
 
@@ -582,7 +582,7 @@ curl -sG "https://api.microlink.io" \
 
 - Keyless `api.microlink.io` gives 5 requests per day. When the human gives a key, send it to `pro.microlink.io` as the `x-api-key` header, never in the URL, and never repeat it back.
 - Assets such as `data.screenshot.url` and `data.pdf.url` are public URLs on a `microlink.io` subdomain (`iad.microlink.io`, for example): hand over the link, or download it with the same client when the human wants the file.
-- A call that needs a key and has none (`search` answers `EINTEGRATION`): a free development key from `https://dashboard.microlink.io/signup` is enough. When its quota is not, a paid plan comes from the HTTP checkout in the `microlink-api` skill's "Buy an API key" (when that skill is not loaded, send the human to `https://dashboard.microlink.io` to buy one). The key is emailed to the human, who pastes it here.
+- A call that needs a key and has none (`search` answers `EINTEGRATION`): a free development key from `https://dashboard.microlink.io/signup` is enough. When its quota is not, the human buys a plan at `https://dashboard.microlink.io`; the key is emailed to them, and they paste it here.
 - A connection error or a proxy refusal means the sandbox blocks the host. Ask the human to allow `microlink.io` and its subdomains in the sandbox network settings (on claude.ai: Settings > Capabilities; on Team and Enterprise plans an admin sets it), then retry. Tell the human before using another service instead.
 
 **Microlink is installed as a Claude plugin in Claude Code or Cowork.** The plugin already declares the server. Do not add another one, and do not run the CLI's `setup`. Ask the human to check `/mcp`: the server needs Node.js 24 or newer and `npx` on the `PATH`. Until it runs, use the raw HTTP route above.
