@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { listTools } from './smoke-mcp.mjs'
+import { listTools, verifyServer } from './smoke-mcp.mjs'
 
 const fakeServer = script => ({ command: process.execPath, args: ['--input-type=module', '-e', script] })
 
@@ -34,4 +34,17 @@ test('listTools rejects when the server answers tools/list with an error', async
 
 test('listTools rejects when the server exits before answering', async () => {
   await assert.rejects(listTools(fakeServer('process.exit(3)')), /exited with code 3 before answering tools\/list/)
+})
+
+const listing = names => answering(`({ id, method, reply }) =>
+  reply(method === 'initialize' ? { id, result: {} } : { id, result: { tools: ${JSON.stringify(names)}.map(name => ({ name })) } })`)
+
+test('verifyServer fails and names every tool the skills and commands use that the server lacks', async () => {
+  await assert.rejects(verifyServer(listing(['microlink_pdf'])), error => {
+    assert.match(error.message, /the skills name tools the server does not have: /)
+    assert.match(error.message, /microlink_screenshot/)
+    assert.match(error.message, /microlink_login/)
+    assert.doesNotMatch(error.message, /microlink_pdf\b/)
+    return true
+  })
 })

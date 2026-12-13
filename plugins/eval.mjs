@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { PLUGINS, REPO_ROOT } from './sync.mjs'
+import { REPO_ROOT } from './sync.mjs'
 
 const PLUGIN = 'microlink'
 const CLAUDE_CODE = '@anthropic-ai/claude-code@2.1.346'
@@ -19,7 +19,6 @@ const stage = name => {
   return dir
 }
 
-if (!PLUGINS[PLUGIN]) throw new Error(`unknown plugin ${PLUGIN}`)
 const dir = stage(PLUGIN)
 const args = ['-y', CLAUDE_CODE, 'plugin', 'eval', dir, '--trust-plugin', ...DEFAULTS, '--allow-tools', ...HTTP_GRANTS, ...process.argv.slice(2)]
 const { status } = spawnSync('npx', args, { stdio: 'inherit' })

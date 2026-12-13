@@ -21,7 +21,7 @@ const documentedTools = () => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const absolute = path.join(dir, entry.name)
       if (entry.isDirectory()) walk(absolute)
-      else if (entry.name.endsWith('.md')) for (const [name] of fs.readFileSync(absolute, 'utf8').matchAll(TOOL_NAME)) names.add(name)
+      else for (const [name] of fs.readFileSync(absolute, 'utf8').matchAll(TOOL_NAME)) names.add(name)
     }
   }
   walk(path.join(pluginDir, 'skills'))
@@ -64,15 +64,16 @@ export const listTools = ({ command, args, env = {} }) =>
     send({ id: 1, method: 'initialize', params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'plugin-smoke-test', version: '1.0.0' } } })
   })
 
+export const verifyServer = async server => {
+  const tools = new Set(await listTools(server))
+  const missing = [...documentedTools()].filter(tool => !tools.has(tool))
+  if (missing.length > 0) throw new Error(`the skills name tools the server does not have: ${missing.join(', ')}`)
+  return tools.size
+}
+
 const main = async () => {
   for (const [name, server] of Object.entries(manifest.mcpServers)) {
-    const tools = new Set(await listTools(server))
-    const missing = [...documentedTools()].filter(tool => !tools.has(tool))
-    console.log(`${name}: ${server.args.join(' ')} lists ${tools.size} tools`)
-    if (missing.length > 0) {
-      console.error(`the skills name tools the server does not have: ${missing.join(', ')}`)
-      process.exit(1)
-    }
+    console.log(`${name}: ${server.args.join(' ')} lists ${await verifyServer(server)} tools`)
   }
 }
 
