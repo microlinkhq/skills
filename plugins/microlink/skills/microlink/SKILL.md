@@ -596,7 +596,7 @@ curl -sG "https://api.microlink.io" \
      "mcpServers": {
        "microlink": {
          "command": "npx",
-         "args": ["-y", "@microlink/mcp@2.17.0"]
+         "args": ["-y", "@microlink/mcp@2.18.0"]
        }
      }
    }

@@ -48,7 +48,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@microlink/mcp@2.17.0"
+        "@microlink/mcp@2.18.0"
       ],
       "env": {
         "MICROLINK_API_KEY": "${user_config.api_key}"
@@ -56,6 +56,6 @@
     }
   },
   "metadata": {
-    "contentHash": "sha256:a479f7bbd4b94c47cd09025df762eae125c86dc187f6a4c4c51b9be8b60e9015"
+    "contentHash": "sha256:537c988c1c953b3be8b5bcd6a2a129bcf110b73342389cfa6237b066eeea6428"
   }
 }
