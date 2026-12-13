@@ -613,7 +613,7 @@ Tool names are `microlink_<method>` (`screenshot` → `microlink_screenshot`). A
 
 No key goes in the client config. Keys come from the dashboard through `microlink_login`, below, or from the Claude plugin's API key setting (`/plugin` > Installed > Microlink > Configure). A saved login wins over the setting.
 
-Success is `{ data }` under `structuredContent` — the direct result (`markdown` is a string, `screenshot` is an asset, `links` is `string[]`). Failure is MCP `isError` plus `{ error: { message, code?, status?, statusCode?, hint?, reason? } }`. `reason: "upgrade_required"` means a Pro capability (`EPROXYNEEDED`, `EINTEGRATION`). `reason: "quota_exceeded"` is the free quota. `reason: "invalid_api_key"` (`EAUTH`) means run `microlink_login`. Read `hint` before retrying.
+Success is `{ data }` under `structuredContent` — the direct result (`markdown` is a string, `screenshot` is an asset, `links` is `string[]`). Failure is MCP `isError` plus `{ error: { message, code?, status?, statusCode?, hint?, reason? } }`. `reason: "upgrade_required"` means the call needs a key (`EPROXYNEEDED`, `EINTEGRATION`); a free development key works. `reason: "quota_exceeded"` is the free quota. `reason: "invalid_api_key"` (`EAUTH`) means run `microlink_login`. Read `hint` before retrying.
 
 The human has a Microlink account, a call failed with `EAUTH`, or `search` needs a key:
 

@@ -281,16 +281,17 @@ Free responses carry the current window:
 | EINVALTTL       | Invalid TTL                  | Must be between 1m and 31d                      |
 | EINVALSTTL      | Invalid staleTtl             | Must be less than current TTL                   |
 | EINVALOVERLAYBG | Invalid gradient             | Follow CSS gradient syntax                      |
+| EINTEGRATION    | Target needs an integration  | Send with an API key; the free one works        |
 | EMAXREDIRECTS   | Too many redirects           | Max 10 hops allowed                             |
 | EPRO            | Auth on free endpoint        | Use pro.microlink.io for authenticated requests |
-| EPROXY          | Proxy requires Pro           | Upgrade plan                                    |
-| EPROXYNEEDED    | Anti-bot protection detected | Upgrade to Pro plan                             |
-| EFILENAME       | Filename requires Pro        | Upgrade plan                                    |
-| EHEADERS        | Headers requires Pro         | Upgrade plan                                    |
+| EPROXY          | Proxy requires a key         | Send with an API key; the free one works        |
+| EPROXYNEEDED    | Anti-bot protection detected | Send with an API key; the free one included     |
+| EFILENAME       | Filename requires a key      | Send with an API key; the free one works        |
+| EHEADERS        | Headers requires a key       | Send with an API key; the free one works        |
 | ETIMEOUT        | Request timeout              | Resolve before timeout limit                    |
 | EDETACHQUEUE    | Detach queue is full         | Send the same request again                     |
-| ETTL            | TTL requires Pro             | Upgrade plan                                    |
-| ESTTL           | staleTtl requires Pro        | Upgrade plan                                    |
+| ETTL            | TTL requires a key           | Send with an API key; the free one works        |
+| ESTTL           | staleTtl requires a key      | Send with an API key; the free one works        |
 
 ## Response Headers
 
