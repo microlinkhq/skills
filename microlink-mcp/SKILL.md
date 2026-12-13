@@ -84,7 +84,7 @@ Local checkout:
 | `microlink_lighthouse` | `lighthouse(url)` | Lighthouse report |
 | `microlink_search` | `search(query)` | structured Google; **requires API key** |
 | `microlink_function` | `function(url, code)` | `{ value, isFulfilled, profiling, logging }` |
-| `microlink_extract` | `extract(url, rules)` | custom CSS rules; can compose screenshot/pdf/insights |
+| `microlink_extract` | `extract(url, rules)` | custom CSS rules; can compose screenshot/pdf/insights. Inside `evaluate`, write `catch {` with no binding (a catch with a binding is blocked by the API firewall) |
 
 Call `microlink_docs({ product })` before guessing nested options.
 
@@ -148,7 +148,7 @@ Success: library result under `structuredContent.data` (and pretty-printed JSON 
 
 Nullable fields can legitimately be absent (`logo`, `markdown` when the selector matches nothing).
 
-Failure: MCP `isError` plus `{ error: { message, code?, status?, statusCode?, url?, more?, details? } }`. `EAUTH` includes `reason: "invalid_api_key"` and a hint to run `microlink_login` (and, only when the rejected key came from an `Authorization` or `x-api-key` header, to remove that header, which overrides the saved key). Capability errors (`EPROXYNEEDED`, `EINTEGRATION`) also include `reason: "upgrade_required"`, `capability`, `upgrade`, and `hint`. A `429` includes `reason: "quota_exceeded"` and a hint naming the keyless quota (5/day); with an API key, the limit is the quota on that key. Read `hint`/`reason` instead of retrying blindly.
+Failure: MCP `isError` plus `{ error: { message, code?, status?, statusCode?, url?, more?, details? } }`. `EAUTH` includes `reason: "invalid_api_key"` and a hint to run `microlink_login` (and, only when the rejected key came from an `Authorization` or `x-api-key` header, to remove that header, which overrides the saved key). Capability errors (`EPROXYNEEDED`, `EINTEGRATION`) also include `reason: "upgrade_required"`, `capability`, `upgrade`, and `hint`. A `403` from the firewall in front of the API (known trigger: `catch (err) {` inside an `evaluate` rule) includes `reason: "firewall_blocked"` and a `hint`, without the HTML block page; write `catch {` with no binding, or move the code into `microlink_function`. A `429` includes `reason: "quota_exceeded"` and a hint naming the keyless quota (5/day); with an API key, the limit is the quota on that key. Read `hint`/`reason` instead of retrying blindly.
 
 Parameters labeled PRO in Microlink docs need a paid plan.
 
