@@ -625,10 +625,10 @@ The human has a Microlink account, a call failed with `EAUTH`, or `search` needs
 
 A failed login ends the session: follow its `hint` (`no_api_keys`: create a key first; `config_write_failed`: make the config path writable).
 
-No account yet, and the call needs Pro or `search`:
+No account yet, and the call needs a key (a Pro option or `search`): offer the free development key first, from dashboard Sign up (`https://dashboard.microlink.io/signup`), then `microlink_login`. Buy a plan only when its 25 requests per day are not enough:
 
 1. `microlink_list_plans` — pick a `planId`
-2. `microlink_create_checkout_session` — `planId`; optional `label`, `idempotencyKey`. `email` is rejected. A free development key is dashboard Sign up (`https://dashboard.microlink.io/signup`), not this tool.
+2. `microlink_create_checkout_session` — `planId`; optional `label`, `idempotencyKey`. `email` is rejected.
 3. Give `connectUrl` to the human on the machine running MCP. Do not open it. They sign in; the dashboard calls back to that machine.
 4. Poll `microlink_get_checkout_session` with `sessionId`. When `checkoutUrl` appears, give that to the human to pay. Do not open or complete it.
 5. Keep polling until `ready` or `expired`
