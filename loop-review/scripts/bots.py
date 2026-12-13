@@ -188,8 +188,8 @@ def limit_notices(login, bot, comments):
     return [comment for comment in comments if login_of(comment) == login and marker.search(comment.get('body') or '')]
 
 
-def subscription_lapsed(login, bot, comments):
-    notice = latest(limit_notices(login, bot, comments), 'updated_at')
+def subscription_lapsed(notices):
+    notice = latest(notices, 'updated_at')
     return notice is not None and bool(SUBSCRIPTION_LAPSED.search(notice.get('body') or ''))
 
 
@@ -253,7 +253,8 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, 
         return {**result, 'approve': bot['approve']} if approval else result
     if state not in ('skipped', 'missing'):
         return result
-    if subscription_lapsed(login, bot, comments):
+    notices = limit_notices(login, bot, [date_notice(notice) for notice in limit_notices(login, bot, comments)])
+    if subscription_lapsed(notices):
         return {**result, 'state': 'unavailable'}
     asks = requests(comments, bot['commands'])
     ask = latest(asks, 'created_at')
@@ -265,8 +266,6 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, 
         return {**result, 'state': 'asked'}
     if len(spent_asks(asks, replies, asks_since(checks, pushed_at))) >= MAX_ASKS_PER_HEAD:
         return result
-    reread_notices = [date_notice(notice) for notice in limit_notices(login, bot, comments)]
-    notices = limit_notices(login, bot, reread_notices)
     return {**result, 'retry': retry_seconds(reply, notices, moment), 'ask': bot['commands'][0]}
 
 

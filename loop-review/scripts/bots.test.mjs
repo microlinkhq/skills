@@ -734,3 +734,13 @@ test('a rate limit notice without a lapsed subscription still waits it out', () 
   assert.equal(stateOf(out, 'coderabbitai[bot]'), 'skipped')
   assert.match(out, /^RETRY=coderabbitai\[bot\] \d+$/m)
 })
+
+test('a lapsed notice that the bot has since edited into a plain rate limit is skipped, not unavailable', () => {
+  const { out } = pullRequest45({
+    now: '2026-12-07T13:37:55Z',
+    comments: LAPSED_NOTICE,
+    current: { body: NOTICE_45[0].body },
+    checks: [[coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started: '2026-12-07T13:35:25Z' }), bugbotReviewed45]]
+  })
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'skipped')
+})
