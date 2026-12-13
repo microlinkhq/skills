@@ -573,6 +573,8 @@ If those tools are missing:
 2. Cursor / Claude Desktop: `.cursor/mcp.json` or `~/Library/Application Support/Claude/claude_desktop_config.json` with `mcpServers`. VS Code: `.vscode/mcp.json` with `servers` and `"type": "stdio"`.
 3. Reload MCP if the client requires it, then call the tools.
 
+In Claude Desktop the human can instead install the extension: download `microlink.mcpb` from the latest [`@microlink/mcp` release](https://github.com/microlinkhq/microlink/releases?q=%40microlink%2Fmcp&expanded=true) and double-click it. No Node.js or config file needed.
+
 ```json
 {
   "mcpServers": {

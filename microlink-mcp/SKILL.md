@@ -19,6 +19,8 @@ npx -y @microlink/mcp
 
 Optional global: `npm install -g @microlink/mcp` then `microlink-mcp`.
 
+Claude Desktop extension: the human downloads `microlink.mcpb` from the latest [`@microlink/mcp` release](https://github.com/microlinkhq/microlink/releases?q=%40microlink%2Fmcp&expanded=true) and double-clicks it. It bundles the server and runs on Claude Desktop's built-in Node.js, so no Node install is needed. It has one optional setting, the API key, passed as `MICROLINK_API_KEY`. It does not auto-update: a newer server needs a newer `microlink.mcpb`.
+
 The keyless endpoint gives 5 requests/day; a free development key gives 25/day. Keys come from the dashboard: `microlink_login` saves one, checkout saves a bought one. Pricing: [microlink.io/#pricing](https://microlink.io/#pricing).
 
 ## Client Config
@@ -160,6 +162,6 @@ Key resolution order:
 2. `Authorization: Bearer <key>` request header
 3. `x-api-key` request header
 4. Key saved by a dashboard login (`microlink_login`, checkout, or `microlink login` in a terminal) in `~/.config/microlink/config.json` (`$XDG_CONFIG_HOME/microlink/config.json` when set), read on every call
-5. `MICROLINK_API_KEY` env (headless setups only; a saved login wins over it, in MCP and in the `microlink` CLI alike)
+5. `MICROLINK_API_KEY` env, also set by the Claude Desktop extension's API key setting (headless setups only; a saved login wins over it, in MCP and in the `microlink` CLI alike)
 
 With a key → `https://pro.microlink.io`. Without → `https://api.microlink.io`.
