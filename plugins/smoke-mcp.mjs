@@ -41,11 +41,8 @@ export const listTools = ({ command, args, env = {} }) =>
   new Promise((resolve, reject) => {
     const unresolvedEnv = Object.fromEntries(Object.keys(env).map(key => [key, '']))
     const label = `${command} ${args.join(' ')}`
-    let settled = false
     const server = spawn(command, args, { env: { ...process.env, ...unresolvedEnv }, stdio: ['pipe', 'pipe', 'inherit'] })
     const settle = (callback, value) => {
-      if (settled) return
-      settled = true
       clearTimeout(timer)
       server.kill()
       callback(value)

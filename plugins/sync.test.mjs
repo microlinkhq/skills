@@ -204,6 +204,49 @@ test('a source file replaced by a folder, staged or not, syncs into the plugin',
   assert.equal(fs.readFileSync(pluginFile('skills/microlink-api/notes/inside.md'), 'utf8'), 'inside')
 })
 
+test('OS junk files in a source skill stay out of the plugin', t => {
+  const { sync, write, pluginFile } = fixture(t)
+  write('microlink/.DS_Store', 'junk')
+  sync()
+  assert.equal(fs.existsSync(pluginFile('skills/microlink/.DS_Store')), false)
+})
+
+test('two arguments pinning the MCP package are refused', t => {
+  const twoServers = { a: { command: 'npx', args: ['-y', '@microlink/mcp@2.0.0'] }, b: { command: 'npx', args: ['-y', '@microlink/mcp@2.0.0'] } }
+  const { sync } = fixture(t, { pluginManifest: manifest({ mcpServers: twoServers }) })
+  assert.throws(() => sync(), /expected one @microlink\/mcp@<version> argument in mcpServers, found 2/)
+})
+
+test('a plugin version that is not MAJOR.MINOR.PATCH is refused when it needs a bump', t => {
+  const { sync, write, readManifest, pluginFile } = fixture(t)
+  sync()
+  fs.writeFileSync(pluginFile('.claude-plugin/plugin.json'), JSON.stringify({ ...readManifest(), version: '1.0' }))
+  write('microlink/SKILL.md', skill('microlink', 'Changed.'))
+  assert.throws(() => sync(), /plugin version must be MAJOR.MINOR.PATCH, got 1.0/)
+})
+
+test('a bundled skill without SKILL.md is refused', t => {
+  const { root, sync } = fixture(t)
+  fs.rmSync(path.join(root, 'microlink-api/SKILL.md'))
+  assert.throws(() => sync(), /microlink-api\/SKILL.md does not exist/)
+})
+
+test('a plugin without its manifest is refused', t => {
+  const { sync, pluginFile } = fixture(t)
+  fs.rmSync(pluginFile('.claude-plugin/plugin.json'))
+  assert.throws(() => sync(), /plugins\/microlink\/.claude-plugin\/plugin.json does not exist/)
+})
+
+test('a source folder replaced by a file syncs even when OS junk keeps the old plugin folder', t => {
+  const { root, sync, write, pluginFile } = fixture(t)
+  sync()
+  write('plugins/microlink/skills/microlink-api/common-workflows/.DS_Store', 'junk')
+  fs.rmSync(path.join(root, 'microlink-api/common-workflows'), { recursive: true })
+  write('microlink-api/common-workflows', 'now a file')
+  sync()
+  assert.equal(fs.readFileSync(pluginFile('skills/microlink-api/common-workflows'), 'utf8'), 'now a file')
+})
+
 test('a CRLF checkout of the plugin is not drift', t => {
   const { sync, pluginFile } = fixture(t)
   sync()
@@ -258,8 +301,10 @@ test('the CLI refuses --mcp-version without a value instead of running a plain s
 test('the CLI --mcp-version moves the pin in the manifest, the root skill examples and their plugin copies', t => {
   const { root, sync, write, readManifest, pluginFile } = fixture(t)
   write('microlink/SKILL.md', skill('microlink', 'Config: npx -y @microlink/mcp@2.0.0'))
+  write('microlink/mcp.json', '{"args":["-y","@microlink/mcp@2.0.0"]}')
   sync()
   assert.equal(runCli(root, '--mcp-version', '2.3.4').status, 0)
+  assert.equal(fs.readFileSync(path.join(root, 'microlink/mcp.json'), 'utf8'), '{"args":["-y","@microlink/mcp@2.3.4"]}')
   assert.deepEqual(readManifest().mcpServers.microlink.args, ['-y', '@microlink/mcp@2.3.4'])
   assert.match(fs.readFileSync(path.join(root, 'microlink/SKILL.md'), 'utf8'), /@microlink\/mcp@2\.3\.4/)
   assert.match(fs.readFileSync(pluginFile('skills/microlink/SKILL.md'), 'utf8'), /@microlink\/mcp@2\.3\.4/)

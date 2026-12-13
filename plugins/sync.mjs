@@ -122,7 +122,6 @@ export const pinSkillExamples = ({ repoRoot = REPO_ROOT, name, mcpVersion }) => 
   const pattern = pinnedReference(mcpPackage)
   for (const skill of skills) {
     for (const [relative, content] of readSource(repoRoot, skill)) {
-      if (!relative.endsWith('.md')) continue
       const text = content.toString('utf8')
       const pinned = text.replace(pattern, `${mcpPackage}@${mcpVersion}`)
       if (pinned !== text) fs.writeFileSync(path.join(repoRoot, skill, relative), pinned)
