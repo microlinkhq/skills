@@ -140,7 +140,7 @@ A failed login ends the session; follow its `hint`. `no_api_keys`: create a key,
 
 ## Response Shape
 
-Success: library result under `structuredContent.data` (and pretty-printed JSON text). A string result over 150,000 characters is cut to that length, with `truncated: true` next to `data` and a second text block giving the full length: narrow it with `selector`.
+Success: library result under `structuredContent.data` (and pretty-printed JSON text). A result whose JSON is over 150,000 characters is cut to fit: strings keep their start, arrays their first items, objects every key. It comes back with `truncated: true` next to `data` and a second text block giving the full length; one that can't fit is an error with `reason: "result_too_large"`. Narrow it with `selector`.
 
 - `microlink_markdown` → `{ data: "# Title\n..." }`, or with `chunk` → `{ data: [{ text, tokens, headings }, ...] }`
 - `microlink_screenshot` → `{ data: { url, type, width, height, size } }`
