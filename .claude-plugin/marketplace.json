@@ -1,0 +1,14 @@
+{
+  "name": "microlink",
+  "description": "Microlink plugins for Claude: turn any URL into a screenshot, PDF, Markdown, metadata or structured data.",
+  "owner": {
+    "name": "Microlink",
+    "email": "hello@microlink.io"
+  },
+  "plugins": [
+    {
+      "name": "microlink",
+      "source": "./plugins/microlink"
+    }
+  ]
+}

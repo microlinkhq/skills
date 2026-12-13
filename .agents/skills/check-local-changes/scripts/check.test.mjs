@@ -273,3 +273,25 @@ test('a metadata summary that is empty or not a string fails', t => {
     assert.match(output, /one\/SKILL\.md metadata\.summary /)
   }
 })
+
+const PLUGIN_SYNC_STUB = `import { existsSync } from 'node:fs'
+const drifted = existsSync(new URL('drifted', import.meta.url))
+if (process.argv.includes('--check') && drifted) {
+  console.log('write  plugins/microlink/skills/microlink/SKILL.md')
+  process.exit(1)
+}
+`
+
+test('a plugins/ folder is not mistaken for a skill directory', t => {
+  const { check } = setup(t, { ...VALID, 'plugins/microlink/README.md': 'readme', 'plugins/sync.mjs': PLUGIN_SYNC_STUB })
+  const { status, output } = check()
+  assert.equal(status, 0, output)
+  assert.doesNotMatch(output, /plugins/)
+})
+
+test('a plugin out of sync with its bundled skills fails and names the drifted file', t => {
+  const { check } = setup(t, { ...VALID, 'plugins/sync.mjs': PLUGIN_SYNC_STUB, 'plugins/drifted': '' })
+  const { status, output } = check()
+  assert.equal(status, 1)
+  assert.match(output, /plugins\/ is out of sync.*node plugins\/sync\.mjs.*skills\/microlink\/SKILL\.md/)
+})

@@ -5,14 +5,14 @@ description: Not an entry point. Product methods, options, and the raw HTTP quer
 
 # Microlink API
 
-HTTP API at `api.microlink.io`. Every call is a `GET` with query parameters. Any HTTP client can send it. Product methods and the CLI live in the [microlink](https://raw.githubusercontent.com/microlinkhq/skills/master/microlink/SKILL.md) skill.
+HTTP API at `api.microlink.io`. Every call is a `GET` with query parameters. Any HTTP client can send it. Product methods and the CLI live in the `microlink` skill.
 
 Parameter names accept `camelCase` and `snake_case`. Nested options use dots (`screenshot.fullPage`). Encode every value. `curl --data-urlencode` does that for the text after `=`.
 
 ## Endpoints
 
 - Free: `https://api.microlink.io` — no key, 5 requests per day
-- Pro: `https://pro.microlink.io` — `x-api-key` request header. A free development key gets 25 requests per day; paid plans start at 46,000 requests per month
+- Pro: `https://pro.microlink.io` — `x-api-key` request header. A free development key gets 25 requests per day; paid plans start at 45,500 requests per month
 
 ```bash
 curl -G "https://api.microlink.io" \
@@ -79,7 +79,7 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 
 An asset is `{ url, type, size, size_pretty, width, height }`. Set `meta=false` when the response only needs an asset or `data` fields.
 
-Copy-paste requests: [common-workflows](https://raw.githubusercontent.com/microlinkhq/skills/master/microlink-api/common-workflows/README.md).
+Copy-paste requests: [common-workflows](common-workflows/README.md).
 
 ## Parameters At A Glance
 
@@ -292,7 +292,7 @@ Common codes: `EAUTH`, `ERATE`, `EINVALURL`, `EBRWSRTIMEOUT`, `EPRO`, `ETIMEOUT`
 
 ## Rate Limit
 
-Quota follows the endpoint ([rate limit](https://microlink.io/docs/api/basics/rate-limit)). Keyless is 5 requests per day. A free development key is 25 per day. Paid plans start at 46,000 per month. HTTP 429 (`ERATE`) means the quota is spent — wait for reset, or upgrade. Parallel requests are allowed inside the quota.
+Quota follows the endpoint ([rate limit](https://microlink.io/docs/api/basics/rate-limit)). Keyless is 5 requests per day. A free development key is 25 per day. Paid plans start at 45,500 per month. HTTP 429 with `ERATE` means the quota is spent: wait for the reset, or upgrade. The free endpoint and the free key also run at most 2 requests at once (per IP without a key, per key with one); above that they answer 429 with `ECONCURRENCY` even with quota left, so wait a second and retry. Paid plans run as many parallel requests as the quota allows.
 
 Free responses include the current window:
 
@@ -304,7 +304,7 @@ Free responses include the current window:
 
 ## Buy an API key
 
-Start here when the free endpoint returns `ERATE` (HTTP 429), or when a call needs Pro (`EPRO`, `EHEADERS`, `EPROXY`, `ETTL`, `ESTTL`, `EFILENAME`). Checkout is `https://dashboard.microlink.io`. The secret is emailed. It is never in these responses. `keyId` is only a handle.
+Start here when the free endpoint returns `ERATE` (HTTP 429) and the free key's quota is not enough. `EHEADERS`, `EPROXY`, `EPROXYNEEDED`, `ETTL`, `ESTTL`, `EFILENAME` and `EINTEGRATION` only need a key: a free development key (`https://dashboard.microlink.io/signup`) fixes them, so offer that and retry on `pro.microlink.io` before a paid plan. `EPRO` is not about the plan: the key went to `api.microlink.io`, so send it to `pro.microlink.io`. Checkout is `https://dashboard.microlink.io`. The secret is emailed. It is never in these responses. `keyId` is only a handle.
 
 1. List plans. `limit` is the monthly request quota. `price` is minor units (`3900` + `eur` is €39.00).
 
@@ -356,4 +356,4 @@ curl "https://dashboard.microlink.io/api/v1/checkout/sessions/$SESSION_ID"
 
 ## Deep Reference
 
-Parameter defaults, the full error matrix, and response headers: [api-reference.md](https://raw.githubusercontent.com/microlinkhq/skills/master/microlink-api/api-reference.md).
+Parameter defaults, the full error matrix, and response headers: [api-reference.md](api-reference.md).

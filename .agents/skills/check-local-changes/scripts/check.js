@@ -6,14 +6,15 @@
  * the uncommitted changes.
  */
 
-const { execSync } = require('child_process')
+const { execSync, spawnSync } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 
 const ROOT = execSync('git rev-parse --show-toplevel', { encoding: 'utf8' }).trim()
 const README = path.join(ROOT, 'README.md')
 
-const IGNORED_DIRS = new Set(['node_modules', '.git', '.agents', '.claude'])
+const IGNORED_DIRS = new Set(['node_modules', '.git', '.agents', '.claude', 'plugins'])
+const PLUGIN_SYNC = path.join(ROOT, 'plugins', 'sync.mjs')
 const KEBAB_CASE = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const MAX_DESCRIPTION = 1024
 const MIN_SUMMARY = 70
@@ -356,6 +357,14 @@ const checkSkill = (name, sections) => {
   }
 }
 
+const checkPluginsInSync = () => {
+  if (!fs.existsSync(PLUGIN_SYNC)) return
+  const { status, stdout, stderr } = spawnSync(process.execPath, [PLUGIN_SYNC, '--check'], { cwd: ROOT, encoding: 'utf8' })
+  if (status === 0) return
+  const drifted = (stdout + stderr).trim().split('\n').filter(Boolean).join('; ')
+  failures.push(`plugins/ is out of sync with the skills it bundles, run \`node plugins/sync.mjs\`: ${drifted}`)
+}
+
 const main = () => {
   const changed = changedPaths()
 
@@ -387,6 +396,8 @@ const main = () => {
     if (hasSkillFile(section)) continue
     failures.push(`README.md lists \`${section}\` but ${section}/SKILL.md does not exist`)
   }
+
+  checkPluginsInSync()
 
   for (const dir of dirs) {
     if (skills.includes(dir) || sections.has(dir)) continue

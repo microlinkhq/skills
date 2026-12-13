@@ -1,0 +1,61 @@
+{
+  "name": "microlink",
+  "displayName": "Microlink",
+  "version": "1.0.0",
+  "description": "Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo or structured data. Microlink renders each page in a real browser, so JavaScript-heavy sites work too.",
+  "author": {
+    "name": "Microlink",
+    "email": "hello@microlink.io",
+    "url": "https://microlink.io"
+  },
+  "homepage": "https://microlink.io",
+  "repository": "https://github.com/microlinkhq/skills",
+  "license": "MIT",
+  "keywords": [
+    "screenshot",
+    "pdf",
+    "markdown",
+    "scraping",
+    "metadata",
+    "link-preview",
+    "headless-browser",
+    "web"
+  ],
+  "icon": "./logo.png",
+  "documentationUrl": "https://microlink.io/docs/api/getting-started/overview",
+  "supportUrl": "https://microlink.io/contact",
+  "privacyPolicyUrl": "https://microlink.io/privacy",
+  "termsOfServiceUrl": "https://microlink.io/terms",
+  "network": {
+    "hosts": [
+      "microlink.io",
+      "*.microlink.io",
+      "registry.npmjs.org"
+    ]
+  },
+  "userConfig": {
+    "api_key": {
+      "type": "string",
+      "title": "Microlink API key",
+      "description": "Optional. Leave it empty to use the free endpoint (5 requests per day), or sign in later with the microlink_login tool. Keys: https://dashboard.microlink.io",
+      "sensitive": true,
+      "required": false,
+      "default": ""
+    }
+  },
+  "mcpServers": {
+    "microlink": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@microlink/mcp@2.18.0"
+      ],
+      "env": {
+        "MICROLINK_API_KEY": "${user_config.api_key}"
+      }
+    }
+  },
+  "metadata": {
+    "contentHash": "sha256:844515e2e37b5b9392a2b10b54b23fedc8911bc410a7718aad8c0780c6400ff1"
+  }
+}
