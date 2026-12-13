@@ -238,7 +238,7 @@ Queues the request instead of holding the connection open. The request gets 5 mi
 ## Pro-Only Parameters
 
 - `headers` (object): Custom HTTP headers for target URL. Use `x-api-header-*` prefix for sensitive headers (not exposed in URL)
-- `proxy` (string/object): Custom proxy URL or `{ url }` / `{ location }` (country). Reflected in `x-fetch-mode: prerender-proxy`
+- `proxy` (string/object): Custom proxy URL or `{ url }` / `{ location }` (country). Reflected in `x-fetch-mode: prerender-proxy`. With a Pro key, `meta` and `data` requests have fetched antibot-protected pages without it
 - `filename` (string): Custom filename for generated assets
 - `ttl`, `staleTtl`, `cacheKey`: Cache control
 
@@ -274,7 +274,7 @@ Free responses carry the current window:
 | ERATE           | Daily rate limit reached     | Wait for reset or upgrade                       |
 | EBRWSRTIMEOUT   | Browser navigation timeout   | Reduce page complexity or increase timeout      |
 | EFATAL          | Generic failure              | Contact support with request `id`               |
-| EFATALCLIENT    | Network unreachable          | Check connectivity to endpoint                  |
+| EFATALCLIENT    | Network unreachable, or the API firewall rejected the request | If the body is a Cloudflare block page (403), the firewall rejected the expression: write `catch {` with no binding in `evaluate`. Otherwise check connectivity to the endpoint |
 | EFORBIDDENURL   | Forbidden IP range           | Only unicast IPs allowed                        |
 | EINVALURL       | Invalid URL                  | Must be WHATWG URL with protocol                |
 | EINVALPROXY     | Invalid proxy URL            | Must be parseable WHATWG URL                    |
@@ -285,7 +285,7 @@ Free responses carry the current window:
 | EMAXREDIRECTS   | Too many redirects           | Max 10 hops allowed                             |
 | EPRO            | Auth on free endpoint        | Use pro.microlink.io for authenticated requests |
 | EPROXY          | Proxy requires a key         | Send with an API key; the free one works        |
-| EPROXYNEEDED    | Anti-bot protection detected | Send with an API key; the free one works        |
+| EPROXYNEEDED    | Anti-bot protection detected | Send with an API key; the free one works. With a Pro key, `meta` and `data` then worked without `proxy` |
 | EFILENAME       | Filename requires a key      | Send with an API key; the free one works        |
 | EHEADERS        | Headers requires a key       | Send with an API key; the free one works        |
 | ETIMEOUT        | Request timeout              | Resolve before timeout limit                    |

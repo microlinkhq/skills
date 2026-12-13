@@ -143,7 +143,7 @@ Each `data.<field>` key is a field on `data`. Rule properties:
 | `selectorAll` | `querySelectorAll` — result is an array. Same list form as `selector` |
 | `attr` | HTML attribute, or `html`, `outerHTML`, `text`, `markdown`, `val`. A list reads several attributes. An object nests more rules. |
 | `type` | `auto`, `string`, `number`, `boolean`, `date`, `url`, `image`, `audio`, `video`, `email`, `ip`, `lang`, `logo`, `object`, `regexp`, `author`, `description`, `publisher`, `title` |
-| `evaluate` | JavaScript expression in the page |
+| `evaluate` | JavaScript expression in the page. Sent as plain text: the API firewall blocks a catch with a binding such as `catch (err) {`, so write `catch {` with no binding |
 
 `type=url` returns a URL string. `type=image`, `audio`, `video`, and `logo` return an asset.
 
