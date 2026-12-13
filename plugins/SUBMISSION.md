@@ -12,7 +12,7 @@ Before you start:
 - **Test on each surface** (build.md, "Test the plugin on each surface"): upload `plugins/microlink` as a zip with **Add > Upload plugin** on claude.ai. In chat, ask "Take a full-page screenshot of https://example.com" once with network access to `microlink.io` off and once on. Do the same in Cowork. The Claude Code side is covered by the evals and live runs in the pull request.
 - **Met: a current `@microlink/mcp` release.** Since 2.18.0, the pinned server depends on `@modelcontextprotocol/sdk@1.32.2` and `zod@~4.6.7` and sets `destructiveHint` on every tool, `microlink_function` included (Policies 5G and 5E). The `audit` job in `.github/workflows/plugin.yml` (`node plugins/audit-mcp.mjs`) checks every future pin for high-severity advisories.
 - Run the portal's **Validate** once early: the repository root has `.gitattributes` with `* text=auto`. The checklist stops on attributes that rewrite file contents (it names `filter`); `text=auto` most likely passes, but only the portal can say.
-- **Hard precondition:** https://microlink.io/privacy covers the API, MCP and plugin flows and states how long request logs are kept. Today it does neither (Policy 3A). The draft section at the end of this file covers what to add; publish it, then put the retention period into the "How long does it keep data?" answer below.
+- **Hard precondition:** https://microlink.io/privacy covers the API, MCP and plugin flows and states how long request logs are kept (Policy 3A). https://github.com/microlinkhq/www/pull/2589 adds the 15-day request-log retention; merge and deploy it before you submit. The rest of the flows still need the draft section at the end of this file, after its `[confirm]` items are settled.
 - **Settle first:** whether a non-Verified organization may ship a pinned `npx` server. The checklist says "If your organization has Verified status, a plugin can run packages from npm or PyPI", and elsewhere treats a pinned npx server as a reviewer hold without mentioning Verified. Either ask for Verified status first (**Submissions** page > **Help and appeals** > **Request verified**; it needs a paid plan and a proven domain, microlink.io), or confirm with Anthropic that the hold is enough.
 
 Likely reviewer questions. The first row is a documented hold; the others are questions a reviewer may ask, not report titles:
@@ -80,9 +80,9 @@ Yes. The plugin declares no remote connector. Its local MCP server and its skill
 
 **How long does it keep data?**
 
-> On the user's machine, the plugin keeps the API key the user saves and the npm cache of @microlink/mcp (~/.npm/_npx). Keys live in two separate places, each kept until the user removes it: the plugin's API key setting, in Claude Code's credential store (cleared from the plugin's settings), and a key saved by microlink_login or the CLI, in $XDG_CONFIG_HOME/microlink/config.json or ~/.config/microlink/config.json when XDG_CONFIG_HOME is unset (removed with microlink logout or by deleting that file). Clearing one leaves the other, and the saved login wins while it exists. In chat, a key the user pastes stays in that conversation and in the sandbox command text for as long as the conversation is kept. On Microlink's side, a response and the files it generated (screenshots, PDFs) are cached for the request's ttl: 24 hours by default, adjustable from 1 minute to 31 days on paid plans. Request logs are kept for [N days, from the updated privacy policy].
+> On the user's machine, the plugin keeps the API key the user saves and the npm cache of @microlink/mcp (~/.npm/_npx). Keys live in two separate places, each kept until the user removes it: the plugin's API key setting, in Claude Code's credential store (cleared from the plugin's settings), and a key saved by microlink_login or the CLI, in $XDG_CONFIG_HOME/microlink/config.json or ~/.config/microlink/config.json when XDG_CONFIG_HOME is unset (removed with microlink logout or by deleting that file). Clearing one leaves the other, and the saved login wins while it exists. In chat, a key the user pastes stays in that conversation and in the sandbox command text for as long as the conversation is kept. On Microlink's side, a response and the files it generated (screenshots, PDFs) are cached for the request's ttl: 24 hours by default, adjustable from 1 minute to 31 days on paid plans. Request logs are kept for 15 days.
 
-Before you submit, update https://microlink.io/privacy (Policy 3A asks it to explain data collection, use and retention). Today it does not mention API request contents, forwarded headers, cached files, feedback reports or client identification, and it gives no retention period. A draft section is at the end of this file. Once the policy states a log retention period, add it to this answer.
+Before you submit, update https://microlink.io/privacy (Policy 3A asks it to explain data collection, use and retention). Today it does not mention API request contents, forwarded headers, cached files, feedback reports or client identification. https://github.com/microlinkhq/www/pull/2589 adds the 15-day request-log retention this answer quotes; the draft section at the end of this file covers the rest.
 
 **Is it intended for people under 18?**
 
@@ -122,13 +122,13 @@ In claude.ai chat the local MCP server does not load, so the skills call the HTT
 
 ## Draft privacy policy section for microlink.io/privacy
 
-Every `[confirm]` and `[N days]` is a fact this repository cannot check. Settle each one before publishing.
+Every `[confirm]` and `[or N days]` is a fact this repository cannot check. The 15-day request-log retention is confirmed (https://github.com/microlinkhq/www/pull/2589). Settle each one before publishing.
 
 > **When you use the API, the MCP server or the Claude plugin**
 >
 > - We receive the URL you ask about, the options of the request, and any headers you ask us to forward to that site, such as a cookie. We use them only to load the page and return the result. Forwarded headers and proxy settings are never stored. [confirm]
 > - Each response and the files it generates (screenshots, PDFs) are cached for the request's TTL: 24 hours by default, from 1 minute to 31 days on paid plans. After that they are deleted. [confirm]
 > - Requests from the MCP server identify the server version, the tool used and the AI client's name, so we can see which integrations people use.
-> - We log each API request with an anonymized IP address to detect errors and improve response times, and keep those logs for [N days].
+> - We log each API request with an anonymized IP address to detect errors and improve response times, and keep those logs for 15 days.
 > - When you or your AI assistant send a problem report to feedback.microlink.io, we keep the report, and the email address only if you chose to include it, until the issue is resolved [or N days].
 > - Code you run with the function product executes in an isolated browser on our servers and is not kept after the request. [confirm]
