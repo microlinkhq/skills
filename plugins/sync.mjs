@@ -236,10 +236,11 @@ const main = async () => {
   let drifted = false
   for (const [name, { mcpPackage }] of Object.entries(PLUGINS)) {
     const resolved = mcpVersion === 'latest' ? await latestVersion(mcpPackage) : mcpVersion
-    const plan = planSync({ name, mcpVersion: resolved, onlyUpgrade: mcpVersion === 'latest' })
+    const planOptions = { name, mcpVersion: resolved, onlyUpgrade: mcpVersion === 'latest' }
+    let plan = planSync(planOptions)
     if (resolved && !check) {
       pinSkillExamples({ name, mcpVersion: resolved })
-      Object.assign(plan, planSync({ name, mcpVersion: resolved, onlyUpgrade: mcpVersion === 'latest' }))
+      plan = planSync(planOptions)
     }
     for (const { path: relative, content } of plan.changes) {
       console.log(`${content === null ? 'delete' : 'write '} plugins/${name}/${relative}`)
