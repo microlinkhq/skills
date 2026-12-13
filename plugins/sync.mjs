@@ -197,6 +197,15 @@ const removeEmptyParents = (dir, stopAt) => {
   }
 }
 
+const removeLeftoverDirectory = dir => {
+  for (const entry of fs.readdirSync(dir)) {
+    if (IGNORED_FILES.has(entry)) fs.rmSync(path.join(dir, entry))
+  }
+  const kept = fs.readdirSync(dir)
+  if (kept.length > 0) throw new Error(`cannot replace the folder ${dir} with a file: it still holds ${kept.join(', ')}, which sync does not track. Move them out and run sync again`)
+  fs.rmdirSync(dir)
+}
+
 export const applyChanges = ({ pluginDir, changes }) => {
   for (const { path: relative, content } of changes) {
     const target = path.join(pluginDir, relative)
@@ -206,7 +215,7 @@ export const applyChanges = ({ pluginDir, changes }) => {
       continue
     }
     fs.mkdirSync(path.dirname(target), { recursive: true })
-    if (fs.lstatSync(target, { throwIfNoEntry: false })?.isDirectory()) fs.rmSync(target, { recursive: true })
+    if (fs.lstatSync(target, { throwIfNoEntry: false })?.isDirectory()) removeLeftoverDirectory(target)
     fs.writeFileSync(target, content)
   }
 }

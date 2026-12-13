@@ -13,7 +13,7 @@ A run without the plugin would not measure the plugin: on a machine with the sta
 
 | Case | Checks |
 | --- | --- |
-| `link-preview-uses-mcp` | A link-preview request calls `microlink_metadata` and answers from its result. |
+| `link-preview-uses-mcp` | A link-preview request calls `microlink_metadata` and answers from its result, without contradicting it (LLM-graded). |
 | `screenshot-options-reach-the-tool` | "full-page" and "dark mode" become `screenshot.fullPage` and `colorScheme: dark` on the same `microlink_screenshot` call. |
 | `screenshot-command` | `/microlink:screenshot https://vercel.com full page, dark mode` reaches the tool with the same options. |
 | `chat-without-mcp-calls-http` | With no MCP server, as in claude.ai chat, a screenshot request that never names Microlink still goes to the HTTP API with `screenshot.fullPage=true`, and the reply reports the outcome honestly, rate limit included. |

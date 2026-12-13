@@ -247,6 +247,18 @@ test('a source folder replaced by a file syncs even when OS junk keeps the old p
   assert.equal(fs.readFileSync(pluginFile('skills/microlink-api/common-workflows'), 'utf8'), 'now a file')
 })
 
+test('a source folder replaced by a file never deletes an untracked file in the old plugin folder', t => {
+  const { root, sync, write, pluginFile } = fixture(t)
+  execFileSync('git', ['init', '-q'], { cwd: root })
+  write('.gitignore', '*.local\n')
+  sync()
+  write('plugins/microlink/skills/microlink-api/common-workflows/notes.local', 'private notes')
+  fs.rmSync(path.join(root, 'microlink-api/common-workflows'), { recursive: true })
+  write('microlink-api/common-workflows', 'now a file')
+  assert.throws(() => sync(), /cannot replace the folder .*common-workflows with a file: it still holds notes\.local/)
+  assert.equal(fs.readFileSync(pluginFile('skills/microlink-api/common-workflows/notes.local'), 'utf8'), 'private notes')
+})
+
 test('a CRLF checkout of the plugin is not drift', t => {
   const { sync, pluginFile } = fixture(t)
   sync()

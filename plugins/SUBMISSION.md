@@ -100,7 +100,7 @@ No.
 | Field | Value | Why |
 | --- | --- | --- |
 | How new versions reach the directory | **GitHub push webhook** | Each merge to `master` that changes `plugins/microlink` becomes a new version. |
-| Auto-publish passing versions | Off, for now | `master` has no branch protection today, so a direct push would publish. Protect `master`: require a pull request with at least one approving review, and require the `test` and `audit` checks from `.github/workflows/plugin.yml`. Then turn this on: every version will then have passed review, the plugin tests and `claude plugin validate`, and the directory scans it again. |
+| Auto-publish passing versions | Off, for now | `master` has no branch protection today, so a direct push would publish. Protect `master` with a ruleset that has no bypass actors (or branch protection with "Do not allow bypassing the above settings"): require a pull request with at least one approving review, dismiss stale approvals when new commits are pushed, and require the `test` and `audit` checks from `.github/workflows/plugin.yml`. Then turn this on: every version will then have passed review, the plugin tests and `claude plugin validate`, and the directory scans it again. |
 
 Click **Submit for review**. Status meanings: https://claude.com/docs/directory/submission-status.md
 
