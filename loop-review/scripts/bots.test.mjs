@@ -683,3 +683,64 @@ test('a closed pull request, a GitLab merge request and bad input', () => {
   assert.equal(failed.code, 2)
   assert.match(failed.out, /^STATUS=blocked\nREASON=`gh api graphql .*` failed: HTTP 502$/m)
 })
+
+const LAPSED_NOTICE = [{
+  ...NOTICE_45[0],
+  body: [
+    '<!-- This is an auto-generated comment: summarize by coderabbit.ai -->',
+    '<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->',
+    '',
+    '> [!WARNING]',
+    '> ## Review limit reached',
+    '> ',
+    "> This organization's CodeRabbit subscription is cancelled. Resubscribe in [Billing](https://app.coderabbit.ai/settings/billing) to continue reviews beyond the free-tier limit.",
+    '> ',
+    '> **Next included review available in 45 minutes.**'
+  ].join('\n')
+}]
+const bugbotReviewed45 = bugbot({ started: '2026-12-07T13:35:22Z' })
+
+test('gateway pull request 561: CodeRabbit says its subscription is cancelled, so it is unavailable and not waited for', () => {
+  const { code, out } = pullRequest45({
+    now: '2026-12-07T13:37:55Z',
+    comments: LAPSED_NOTICE,
+    current: { body: LAPSED_NOTICE[0].body },
+    checks: [[coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started: '2026-12-07T13:35:25Z' }), bugbotReviewed45]]
+  })
+  assert.equal(code, 0)
+  assert.deepEqual(lines(out), [
+    'HEAD=ba37f62',
+    'BOT=coderabbitai[bot] STATE=unavailable CHECK=CodeRabbit: Review rate limited',
+    'BOT=cursor[bot] STATE=reviewed CHECK=Cursor Bugbot: Bugbot Review',
+    'STATUS=reviewed'
+  ])
+})
+
+test('a lapsed CodeRabbit that still reviews the head counts as reviewed', () => {
+  const { out } = pullRequest45({
+    now: '2026-12-07T13:37:55Z',
+    comments: LAPSED_NOTICE,
+    checks: [[coderabbit({ title: 'Review completed', started: '2026-12-07T13:35:25Z' }), bugbotReviewed45]]
+  })
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'reviewed')
+})
+
+test('a rate limit notice without a lapsed subscription still waits it out', () => {
+  const { code, out } = pullRequest45({
+    now: '2026-12-07T13:37:55Z',
+    checks: [[coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started: '2026-12-07T13:35:25Z' }), bugbotReviewed45]]
+  })
+  assert.equal(code, 3)
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'skipped')
+  assert.match(out, /^RETRY=coderabbitai\[bot\] \d+$/m)
+})
+
+test('a lapsed notice that the bot has since edited into a plain rate limit is skipped, not unavailable', () => {
+  const { out } = pullRequest45({
+    now: '2026-12-07T13:37:55Z',
+    comments: LAPSED_NOTICE,
+    current: { body: NOTICE_45[0].body },
+    checks: [[coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started: '2026-12-07T13:35:25Z' }), bugbotReviewed45]]
+  })
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'skipped')
+})
