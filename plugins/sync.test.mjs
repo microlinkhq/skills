@@ -177,6 +177,33 @@ test('a gitignored symlink in a source skill is ignored; a tracked one is refuse
   assert.throws(() => sync(), /symlinks are not allowed/)
 })
 
+test('a source folder replaced by a file, staged or not, syncs into the plugin', t => {
+  const { root, sync, write, pluginFile } = fixture(t)
+  execFileSync('git', ['init', '-q'], { cwd: root })
+  write('microlink-api/common-workflows/embed.md', 'embed')
+  execFileSync('git', ['add', '-A'], { cwd: root })
+  sync()
+  fs.rmSync(path.join(root, 'microlink-api/common-workflows'), { recursive: true })
+  write('microlink-api/common-workflows', 'now a file')
+  sync()
+  assert.equal(fs.readFileSync(pluginFile('skills/microlink-api/common-workflows'), 'utf8'), 'now a file')
+  execFileSync('git', ['add', '-A'], { cwd: root })
+  sync()
+  assert.equal(fs.readFileSync(pluginFile('skills/microlink-api/common-workflows'), 'utf8'), 'now a file')
+})
+
+test('a source file replaced by a folder, staged or not, syncs into the plugin', t => {
+  const { root, sync, write, pluginFile } = fixture(t)
+  execFileSync('git', ['init', '-q'], { cwd: root })
+  write('microlink-api/notes', 'a file')
+  execFileSync('git', ['add', '-A'], { cwd: root })
+  sync()
+  fs.rmSync(path.join(root, 'microlink-api/notes'))
+  write('microlink-api/notes/inside.md', 'inside')
+  sync()
+  assert.equal(fs.readFileSync(pluginFile('skills/microlink-api/notes/inside.md'), 'utf8'), 'inside')
+})
+
 test('a CRLF checkout of the plugin is not drift', t => {
   const { sync, pluginFile } = fixture(t)
   sync()

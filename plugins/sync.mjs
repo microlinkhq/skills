@@ -92,14 +92,23 @@ const gitFiles = (repoRoot, dir) => {
   return stdout.split('\0').filter(Boolean)
 }
 
+const lstatListed = absolute => {
+  try {
+    return fs.lstatSync(absolute, { throwIfNoEntry: false })
+  } catch (error) {
+    if (error.code === 'ENOTDIR') return undefined
+    throw error
+  }
+}
+
 export const readSource = (repoRoot, dir) => {
   const listed = gitFiles(repoRoot, dir)
   if (listed === null) return readTree(path.join(repoRoot, dir))
   const files = new Map()
   for (const file of listed.sort()) {
     const absolute = path.join(repoRoot, file)
-    const stats = fs.lstatSync(absolute, { throwIfNoEntry: false })
-    if (!stats || IGNORED_FILES.has(path.basename(file))) continue
+    const stats = lstatListed(absolute)
+    if (!stats || stats.isDirectory() || IGNORED_FILES.has(path.basename(file))) continue
     if (stats.isSymbolicLink()) throw new Error(`symlinks are not allowed in a plugin: ${absolute}`)
     files.set(path.posix.relative(dir, file), fs.readFileSync(absolute))
   }
@@ -173,12 +182,12 @@ export const planSync = ({ repoRoot = REPO_ROOT, name, mcpVersion, onlyUpgrade =
   desired.set(MANIFEST, Buffer.from(`${JSON.stringify(releasedManifest(manifest, desired), null, 2)}\n`))
 
   const changes = []
+  for (const relative of current.keys()) {
+    if (!desired.has(relative)) changes.push({ path: relative, content: null })
+  }
   for (const [relative, content] of desired) {
     const existing = current.get(relative)
     if (!existing || !withLineFeeds(existing).equals(withLineFeeds(content))) changes.push({ path: relative, content })
-  }
-  for (const relative of current.keys()) {
-    if (!desired.has(relative)) changes.push({ path: relative, content: null })
   }
   return { pluginDir, changes }
 }
@@ -198,6 +207,7 @@ export const applyChanges = ({ pluginDir, changes }) => {
       continue
     }
     fs.mkdirSync(path.dirname(target), { recursive: true })
+    if (fs.lstatSync(target, { throwIfNoEntry: false })?.isDirectory()) fs.rmSync(target, { recursive: true })
     fs.writeFileSync(target, content)
   }
 }

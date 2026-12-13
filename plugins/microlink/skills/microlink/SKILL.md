@@ -303,7 +303,7 @@ const page = await microlink.search('Lotus Elise S2')
 | `page` | Page number, default `1`. `page.next()` fetches the next page with the same options |
 | `location` | Two-letter country code, e.g. `'es'` |
 | `period` | `'hour'`, `'day'`, `'week'`, `'month'`, `'year'` |
-| `html` / `markdown` | boolean, default `false`. Fetch that content for the page and every result up front |
+| `html` / `markdown` | boolean, default `false`. Fetch that content for the page and every result up front. SDK only: `microlink_search` rejects them, so call `microlink_markdown` or `microlink_html` on the result URLs instead |
 
 The page has `results`, plus `knowledgeGraph`, `peopleAlsoAsk`, and `relatedSearches` when the vertical returns them.
 
@@ -444,6 +444,7 @@ The body is JSend. Read the product from `data`. `status` is `success`, `fail`, 
 | `technologies` | `insights.technologies=true` |
 | `lighthouse` | `insights.lighthouse=true`, `insights.lighthouse.onlyCategories` |
 | `function` | `function=<source>`. Compress with an `lz#`, `gz#`, or `br#` prefix |
+| `search` | `pro.microlink.io` with the key, `url=https://microlink.google/<query>` (spaces as `+`, then optional `/<limit>/<location>`), plus `type`, `period`, `page` inside that URL's own query. Results are in `data.results` |
 
 `meta=false` when the caller only wants the asset or `data` fields. A fallback list is numbered: `data.title.0.selector=h1`, `data.title.1.selector=title`. The Pro key is the `x-api-key` header.
 
@@ -474,7 +475,7 @@ await microlink.markdown('https://x.com/some/article', {
 - Free: `https://api.microlink.io` — no key, 5 requests per day
 - Pro: `https://pro.microlink.io` — set `apiKey` (or `endpoint` to override). A free development key gets 25 requests per day; paid plans start at 45,500 per month
 
-A key sent to `api.microlink.io` returns `EPRO`. `x-pricing-plan` is `free` or `pro`. Free responses include `x-rate-limit-limit`, `x-rate-limit-remaining`, and `x-rate-limit-reset` (UTC epoch seconds). Parallel requests are allowed inside the quota. HTTP 429 is `ERATE`.
+A key sent to `api.microlink.io` returns `EPRO`. `x-pricing-plan` is `free` or `pro`. Free responses include `x-rate-limit-limit`, `x-rate-limit-remaining`, and `x-rate-limit-reset` (UTC epoch seconds). HTTP 429 is `ERATE` (quota spent) or `ECONCURRENCY` (the free endpoint and free key run 2 requests at once; wait a second and retry). Paid plans run as many parallel requests as the quota allows.
 
 Never expose `apiKey` in client-side code. Proxy through a server (`microlinkhq/proxy` or `microlinkhq/edge-proxy`).
 
@@ -527,7 +528,7 @@ curl -X POST https://feedback.microlink.io/api/v1/feedback \
 | `category` | Required: `bug`, `quality_degradation`, `docs_mismatch`, `friction`, `feature_gap` or `other` |
 | `note` | Required: what happened and what you expected, up to 4000 characters |
 | `request_id` | The `x-request-id` response header (`client.last.response.headers`) |
-| `request_url` | The full API URL you called (`client.last.requestUrl`). Values of `headers.*` and `proxy` are redacted before storing |
+| `request_url` | The full API URL you called (`client.last.requestUrl`). Values of `headers.*` and `proxy` are redacted before storing; the target `url` is not. Prefer `request_id` when you have it, and ask the human before sending a target URL that holds a token, signature or other private value |
 | `error_code` | The error `code`, e.g. `EFATAL` |
 | `contact_email` | Only with the user's consent: where the team can say when it is fixed |
 
@@ -580,6 +581,7 @@ curl -sG "https://api.microlink.io" \
 
 - Keyless `api.microlink.io` gives 5 requests per day. When the human gives a key, send it to `pro.microlink.io` as the `x-api-key` header, never in the URL, and never repeat it back.
 - Assets such as `data.screenshot.url` and `data.pdf.url` are public URLs on a `microlink.io` subdomain (`iad.microlink.io`, for example): hand over the link, or download it with the same client when the human wants the file.
+- A call that needs a key and has none (`search` answers `EINTEGRATION`): a free development key from `https://dashboard.microlink.io/signup` is enough. When its quota is not, a paid plan comes from the HTTP checkout in the `microlink-api` skill's "Buy an API key". The key is emailed to the human, who pastes it here.
 - A connection error or a proxy refusal means the sandbox blocks the host. Ask the human to allow `microlink.io` and its subdomains in the sandbox network settings (on claude.ai: Settings > Capabilities; on Team and Enterprise plans an admin sets it), then retry. Tell the human before using another service instead.
 
 **Microlink is installed as a Claude plugin in Claude Code or Cowork.** The plugin already declares the server. Do not add another one, and do not run the CLI's `setup`. Ask the human to check `/mcp`: the server needs Node.js 24 or newer and `npx` on the `PATH`. Until it runs, use the raw HTTP route above.

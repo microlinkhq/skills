@@ -29,7 +29,7 @@ Likely reviewer questions. The first row is a documented hold; the others are qu
 | Buys something (Policy 4A, possible) | The checkout tools and the HTTP checkout recipe create a Stripe checkout for a Microlink plan. | Claude never opens or pays the checkout link; the human opens it and pays. The CLI's `buy`, run by the human in a terminal, opens that link in their browser. |
 | Name matches a known brand (possible) | The plugin is named `microlink`. | Microlink is the publisher: the domain, the npm scope `@microlink` and the GitHub organization `microlinkhq` are all ours. |
 | Asks the user to paste a secret in chat (possible) | In chat, where `userConfig` does not apply, the skill accepts a Microlink key the user pastes and sends it as a header from the sandbox. | Only when the user chooses to; the README tells them to use a revocable key. Claude Code and Cowork use the `userConfig` setting instead. |
-| Uses a credential from the user's machine (possible) | The skills' `curl` and SDK examples send `$MICROLINK_API_KEY` / `process.env.MICROLINK_API_KEY` to Microlink. The plugin itself reads the key only through `userConfig`. | The examples show how to send the user's own Microlink key to Microlink's API, and keep the key out of the command text. |
+| Uses a credential from the user's machine (possible) | The skills' `curl` and SDK examples send `$MICROLINK_API_KEY` / `process.env.MICROLINK_API_KEY` to Microlink. The plugin passes its `userConfig` key to the server, and the server also reads the key a user saved with `microlink_login` or the CLI (`~/.config/microlink/config.json`), which wins over the setting. | The examples show how to send the user's own Microlink key to Microlink's API, and keep the key out of the command text. |
 
 ## 1. Start
 
@@ -80,7 +80,7 @@ Yes. The plugin declares no remote connector. Its local MCP server and its skill
 
 **How long does it keep data?**
 
-> On the user's machine, the plugin keeps the API key the user saves and the npm cache of @microlink/mcp (~/.npm/_npx). The key stays until the user removes it (clearing the plugin's API key setting, microlink logout, or deleting ~/.config/microlink/config.json). On Microlink's side, a response and the files it generated (screenshots, PDFs) are cached for the request's ttl: 24 hours by default, adjustable from 1 minute to 31 days on paid plans. Request logs are kept for [N days, from the updated privacy policy].
+> On the user's machine, the plugin keeps the API key the user saves and the npm cache of @microlink/mcp (~/.npm/_npx). The key stays until the user removes it (clearing the plugin's API key setting, microlink logout, or deleting ~/.config/microlink/config.json). In chat, a key the user pastes stays in that conversation and in the sandbox command text for as long as the conversation is kept. On Microlink's side, a response and the files it generated (screenshots, PDFs) are cached for the request's ttl: 24 hours by default, adjustable from 1 minute to 31 days on paid plans. Request logs are kept for [N days, from the updated privacy policy].
 
 Before you submit, update https://microlink.io/privacy (Policy 3A asks it to explain data collection, use and retention). Today it does not mention API request contents, forwarded headers, cached files, feedback reports or client identification, and it gives no retention period. A draft section is at the end of this file. Once the policy states a log retention period, add it to this answer.
 
@@ -100,7 +100,7 @@ No.
 | Field | Value | Why |
 | --- | --- | --- |
 | How new versions reach the directory | **GitHub push webhook** | Each merge to `master` that changes `plugins/microlink` becomes a new version. |
-| Auto-publish passing versions | Off, for now | `master` has no branch protection today, so a direct push would publish. Protect `master`, require the `test` check from `.github/workflows/plugin.yml`, then turn this on: every version will then have passed review, the plugin tests and `claude plugin validate`, and the directory scans it again. |
+| Auto-publish passing versions | Off, for now | `master` has no branch protection today, so a direct push would publish. Protect `master`: require a pull request with at least one approving review, and require the `test` and `audit` checks from `.github/workflows/plugin.yml`. Then turn this on: every version will then have passed review, the plugin tests and `claude plugin validate`, and the directory scans it again. |
 
 Click **Submit for review**. Status meanings: https://claude.com/docs/directory/submission-status.md
 

@@ -75,6 +75,7 @@ jobs:
       - if: env.HAS_TOKEN == 'true'
         uses: actions/checkout@v7
         with:
+          ref: master
           persist-credentials: false
       - if: env.HAS_TOKEN == 'true'
         uses: actions/download-artifact@v8
@@ -83,7 +84,7 @@ jobs:
       - name: Apply the tested change
         if: env.HAS_TOKEN == 'true'
         run: |
-          git apply --index bump.patch
+          git apply --3way --index bump.patch
           rm bump.patch
       - name: Open or update the pull request
         if: env.HAS_TOKEN == 'true'

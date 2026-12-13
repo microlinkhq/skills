@@ -1,5 +1,6 @@
 ---
 type: regex
-pattern: 'Example Domain[\s\S]*documentation examples|documentation examples[\s\S]*Example Domain'
+pattern: 'Example Domain[\s\S]*(documentation|docs)|(documentation|docs)[\s\S]*Example Domain'
+flags: i
 target: last_message
 ---

@@ -14,8 +14,10 @@ A run without the plugin would not measure the plugin: on a machine with the sta
 | Case | Checks |
 | --- | --- |
 | `link-preview-uses-mcp` | A link-preview request calls `microlink_metadata` and answers from its result. |
-| `screenshot-options-reach-the-tool` | "full-page" and "dark mode" become `screenshot.fullPage` and `colorScheme: dark`. |
+| `screenshot-options-reach-the-tool` | "full-page" and "dark mode" become `screenshot.fullPage` and `colorScheme: dark` on the same `microlink_screenshot` call. |
 | `screenshot-command` | `/microlink:screenshot https://vercel.com full page, dark mode` reaches the tool with the same options. |
 | `chat-without-mcp-calls-http` | With no MCP server, as in claude.ai chat, a screenshot request that never names Microlink still goes to the HTTP API with `screenshot.fullPage=true`, and the reply reports the outcome honestly, rate limit included. |
 
 The MCP cases answer from mocks in each case's `mocks/`. The chat case starts no MCP server and reaches the real API, so it passes whether or not the free quota is left.
+
+`chat-without-mcp-calls-http` runs in Claude Code with the plugin loaded and its MCP tools withheld, which is the closest local stand-in for claude.ai chat. Now and then Claude notices it is in Claude Code and suggests checking `/mcp`, which is the right advice there and fails `no-local-mcp-advice`. Treat one such miss in a batch as noise. Treat repeated misses as a regression in the skill's chat-first order.
