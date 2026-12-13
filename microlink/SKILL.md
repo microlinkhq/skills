@@ -573,6 +573,8 @@ If those tools are missing:
 2. Cursor / Claude Desktop: `.cursor/mcp.json` or `~/Library/Application Support/Claude/claude_desktop_config.json` with `mcpServers`. VS Code: `.vscode/mcp.json` with `servers` and `"type": "stdio"`.
 3. Reload MCP if the client requires it, then call the tools.
 
+In Claude Desktop the human can instead install the extension: download `microlink.mcpb` from the latest [`@microlink/mcp` release](https://github.com/microlinkhq/microlink/releases?q=%40microlink%2Fmcp&expanded=true) and double-click it. No Node.js or config file needed.
+
 ```json
 {
   "mcpServers": {
@@ -588,7 +590,7 @@ Tool names are `microlink_<method>` (`screenshot` → `microlink_screenshot`). A
 
 `microlink_function` takes `code` as a source string (`"async ({ page }) => page.title()"`). `microlink_search` takes `query` and requires a key. `microlink_docs({ product })` returns this same reference; do not call it to discover options you already have here.
 
-No key goes in the client config. Keys come from the dashboard through `microlink_login`, below.
+No key goes in a JSON client config. Keys come from the dashboard through `microlink_login`, below, or from the Claude Desktop extension's API key setting (a saved login wins over it).
 
 Success is `{ data }` under `structuredContent` — the direct result (`markdown` is a string, `screenshot` is an asset, `links` is `string[]`). Failure is MCP `isError` plus `{ error: { message, code?, status?, statusCode?, hint?, reason? } }`. `reason: "upgrade_required"` means a Pro capability (`EPROXYNEEDED`, `EINTEGRATION`). `reason: "quota_exceeded"` is the free quota. `reason: "invalid_api_key"` (`EAUTH`) means run `microlink_login`. Read `hint` before retrying.
 
