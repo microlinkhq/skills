@@ -501,8 +501,9 @@ try {
 | `ERATE` | Quota spent. Wait for `x-rate-limit-reset` or use a key |
 | `EINVALURL` | URL must be a WHATWG URL with `http` or `https` |
 | `EBRWSRTIMEOUT` / `ETIMEOUT` | Simplify the page, or raise `timeout` (pro: up to 60s) |
-| `EPRO` / `EHEADERS` / `EPROXY` / `ETTL` / `ESTTL` / `EFILENAME` | That option needs Pro (`apiKey` → `pro.microlink.io`) |
-| `EPROXYNEEDED` | The target blocked the datacenter IP. Use Pro `proxy` |
+| `EPRO` | The key went to `api.microlink.io`. Send it to `pro.microlink.io` |
+| `EHEADERS` / `EPROXY` / `ETTL` / `ESTTL` / `EFILENAME` / `EINTEGRATION` | That option needs an API key (`apiKey` → `pro.microlink.io`); a free development key works |
+| `EPROXYNEEDED` | The target blocked the datacenter IP. Retry with an API key; a free development key works |
 | `EMAXREDIRECTS` | More than 10 redirects |
 | `EINVALTTL` / `EINVALSTTL` | `ttl` is `1m`–`31d`. `staleTtl` must be below `ttl` |
 | `EDETACHQUEUE` | The queue could not take the request. Send it again |

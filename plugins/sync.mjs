@@ -255,9 +255,9 @@ const main = async () => {
   }
 }
 
-const invokedDirectly = () => process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+export const invokedDirectly = moduleUrl => Boolean(process.argv[1]) && fs.realpathSync(process.argv[1]) === fileURLToPath(moduleUrl)
 
-if (invokedDirectly()) {
+if (invokedDirectly(import.meta.url)) {
   main().catch(error => {
     console.error(error.message)
     process.exit(1)

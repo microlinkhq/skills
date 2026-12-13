@@ -256,7 +256,7 @@ Quota depends on the endpoint. See [Rate limit](https://microlink.io/docs/api/ba
 
 HTTP 429 (`ERATE`) when the quota is spent. Wait for reset, or upgrade.
 
-The keyless endpoint and the free API key run up to 2 concurrent requests (per IP without a key, per key with one). Requests above that also get 429 with quota left: wait a second and retry instead of waiting for the reset. Paid plans don't throttle: parallel requests are allowed inside the quota.
+The keyless endpoint and the free API key run up to 2 concurrent requests (per IP without a key, per key with one). Requests above that also get 429 (`ECONCURRENCY`) with quota left: wait a second and retry instead of waiting for the reset. Paid plans don't throttle: parallel requests are allowed inside the quota.
 
 Free responses carry the current window:
 
@@ -285,7 +285,7 @@ Free responses carry the current window:
 | EMAXREDIRECTS   | Too many redirects           | Max 10 hops allowed                             |
 | EPRO            | Auth on free endpoint        | Use pro.microlink.io for authenticated requests |
 | EPROXY          | Proxy requires a key         | Send with an API key; the free one works        |
-| EPROXYNEEDED    | Anti-bot protection detected | Send with an API key; the free one included     |
+| EPROXYNEEDED    | Anti-bot protection detected | Send with an API key; the free one works        |
 | EFILENAME       | Filename requires a key      | Send with an API key; the free one works        |
 | EHEADERS        | Headers requires a key       | Send with an API key; the free one works        |
 | ETIMEOUT        | Request timeout              | Resolve before timeout limit                    |

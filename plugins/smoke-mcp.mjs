@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline'
 
-import { REPO_ROOT } from './sync.mjs'
+import { REPO_ROOT, invokedDirectly } from './sync.mjs'
 
 const PLUGIN = 'microlink'
 const STARTUP_TIMEOUT_MS = 180_000
@@ -37,36 +37,33 @@ const parseMessage = line => {
   }
 }
 
-const listTools = ({ command, args, env = {} }) =>
+export const listTools = ({ command, args, env = {} }) =>
   new Promise((resolve, reject) => {
     const unresolvedEnv = Object.fromEntries(Object.keys(env).map(key => [key, '']))
-    let answered = false
+    const label = `${command} ${args.join(' ')}`
+    let settled = false
     const server = spawn(command, args, { env: { ...process.env, ...unresolvedEnv }, stdio: ['pipe', 'pipe', 'inherit'] })
-    const timer = setTimeout(() => {
+    const settle = (callback, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
       server.kill()
-      reject(new Error(`${command} ${args.join(' ')} did not answer tools/list within ${STARTUP_TIMEOUT_MS / 1000}s`))
-    }, STARTUP_TIMEOUT_MS)
+      callback(value)
+    }
+    const timer = setTimeout(() => settle(reject, new Error(`${label} did not answer tools/list within ${STARTUP_TIMEOUT_MS / 1000}s`)), STARTUP_TIMEOUT_MS)
     server.stdin.on('error', () => {})
     const send = message => server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
     readline.createInterface({ input: server.stdout }).on('line', line => {
       const message = parseMessage(line)
+      if (message?.error) return settle(reject, new Error(`${label} answered request ${message.id} with an error: ${message.error.message}`))
       if (message?.id === 1) {
         send({ method: 'notifications/initialized' })
         send({ id: 2, method: 'tools/list' })
       }
-      if (message?.id === 2) {
-        answered = true
-        clearTimeout(timer)
-        server.kill()
-        resolve(message.result.tools.map(tool => tool.name))
-      }
+      if (message?.id === 2) settle(resolve, message.result.tools.map(tool => tool.name))
     })
-    server.on('error', reject)
-    server.on('exit', code => {
-      if (answered) return
-      clearTimeout(timer)
-      reject(new Error(`${command} ${args.join(' ')} exited with code ${code} before answering tools/list`))
-    })
+    server.on('error', error => settle(reject, error))
+    server.on('exit', code => settle(reject, new Error(`${label} exited with code ${code} before answering tools/list`)))
     send({ id: 1, method: 'initialize', params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: 'plugin-smoke-test', version: '1.0.0' } } })
   })
 
@@ -82,7 +79,9 @@ const main = async () => {
   }
 }
 
-main().catch(error => {
-  console.error(error.message)
-  process.exit(1)
-})
+if (invokedDirectly(import.meta.url)) {
+  main().catch(error => {
+    console.error(error.message)
+    process.exit(1)
+  })
+}

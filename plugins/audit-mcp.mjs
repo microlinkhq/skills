@@ -18,9 +18,9 @@ for (const [name, { mcpPackage }] of Object.entries(PLUGINS)) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-audit-'))
   fs.writeFileSync(path.join(dir, 'package.json'), '{"private":true}')
   const install = npm(dir, ['install', pinned, '--ignore-scripts', '--no-audit', '--no-fund', '--silent'])
-  if (install.status !== 0) throw new Error(`npm install ${pinned} failed`)
-  const audit = npm(dir, ['audit', '--omit=dev', `--audit-level=${AUDIT_LEVEL}`])
+  const audit = install.status === 0 ? npm(dir, ['audit', '--omit=dev', `--audit-level=${AUDIT_LEVEL}`]) : null
   fs.rmSync(dir, { recursive: true })
+  if (!audit) throw new Error(`npm install ${pinned} failed`)
   console.log(`${pinned}: ${audit.status === 0 ? `no ${AUDIT_LEVEL} or critical advisories` : 'advisories found'}`)
   if (audit.status !== 0) {
     console.log(audit.stdout)
