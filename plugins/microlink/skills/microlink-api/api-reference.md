@@ -238,7 +238,7 @@ Queues the request instead of holding the connection open. The request gets 5 mi
 ## Pro-Only Parameters
 
 - `headers` (object): Custom HTTP headers for target URL. Use `x-api-header-*` prefix for sensitive headers (not exposed in URL)
-- `proxy` (string/object): Custom proxy URL or `{ url }` / `{ location }` (country). Reflected in `x-fetch-mode: prerender-proxy`. Pro only. Antibot resolution is built into Pro plans without it; use `{ location }` to choose the country
+- `proxy` (string/object): Custom proxy URL or `{ url }` / `{ location }` (country). Reflected in `x-fetch-mode: prerender-proxy`. Pro only. Forces a specific exit, such as `{ location: 'es' }`. Rarely needed: Pro detects antibot protection and picks a proxy on its own
 - `filename` (string): Custom filename for generated assets
 - `ttl`, `staleTtl`, `cacheKey`: Cache control
 
@@ -285,7 +285,7 @@ Free responses carry the current window:
 | EMAXREDIRECTS   | Too many redirects           | Max 10 hops allowed                             |
 | EPRO            | Auth on free endpoint        | Use pro.microlink.io for authenticated requests |
 | EPROXY          | Proxy requires Pro           | Send with a Pro key                             |
-| EPROXYNEEDED    | Anti-bot protection detected | Send with a Pro key: antibot resolution is built in, no `proxy` needed |
+| EPROXYNEEDED    | Anti-bot protection detected | Send with a Pro key and no `proxy`: Pro picks a proxy on its own |
 | EFILENAME       | Filename requires a key      | Send with an API key; the free one works        |
 | EHEADERS        | Headers requires a key       | Send with an API key; the free one works        |
 | ETIMEOUT        | Request timeout              | Resolve before timeout limit                    |
