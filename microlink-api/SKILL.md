@@ -304,7 +304,7 @@ Free responses include the current window:
 
 ## Buy an API key
 
-Start here when the free endpoint returns `ERATE` (HTTP 429) and the free key's quota is not enough. `EHEADERS`, `EPROXY`, `EPROXYNEEDED`, `ETTL`, `ESTTL`, `EFILENAME` and `EINTEGRATION` only need a key: a free development key (`https://dashboard.microlink.io/signup`) fixes them, so offer that and retry on `pro.microlink.io` before a paid plan. `EPRO` is not about the plan: the key went to `api.microlink.io`, so send it to `pro.microlink.io`. Checkout is `https://dashboard.microlink.io`. The secret is emailed. It is never in these responses. `keyId` is only a handle.
+Start here when the free endpoint returns `ERATE` (HTTP 429) and the free key's quota is not enough. `EHEADERS`, `ETTL`, `ESTTL` and `EFILENAME` only need a key: a free development key (`https://dashboard.microlink.io/signup`) fixes them, so offer that and retry on `pro.microlink.io` before a paid plan. `EPROXYNEEDED`, `EPROXY` and `EINTEGRATION` need a Pro plan: antibot resolution and the `proxy` option are Pro features. `EPRO` is not about the plan: the key went to `api.microlink.io`, so send it to `pro.microlink.io`. Checkout is `https://dashboard.microlink.io`. The secret is emailed. It is never in these responses. `keyId` is only a handle.
 
 1. List plans. `limit` is the monthly request quota. `price` is minor units (`3900` + `eur` is €39.00).
 

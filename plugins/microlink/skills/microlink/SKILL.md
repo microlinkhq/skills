@@ -1,6 +1,6 @@
 ---
 name: microlink
-description: Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo, embed, or structured data with the Microlink API, which renders JavaScript-heavy pages in a real browser. Complete reference for return shapes, options, CLI, and when to run a method over HTTP or MCP. Use when the user mentions screenshots or PDFs of web pages, URL to Markdown for LLMs, link preview metadata (title, description, image), scraping JavaScript-rendered pages, Microlink, microlink.io, api.microlink.io, embed URLs, the microlink CLI, or wiring Microlink into an assistant, or wants to report a Microlink bug or feedback. This file is enough to call any product. Runs products through the Microlink MCP tools when they are loaded, and over HTTP when they are not.
+description: Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo, embed, or structured data with the Microlink API, which renders JavaScript-heavy pages in a real browser. Complete reference for return shapes, options, CLI, and when to run a method over HTTP or MCP. Use when the user mentions screenshots or PDFs of web pages, URL to Markdown for LLMs, link preview metadata (title, description, image), scraping JavaScript-rendered pages, a page that blocks WebFetch, curl or another fetcher (403, Cloudflare "Just a moment..."), Microlink, microlink.io, api.microlink.io, embed URLs, the microlink CLI, or wiring Microlink into an assistant, or wants to report a Microlink bug or feedback. This file is enough to call any product. Runs products through the Microlink MCP tools when they are loaded, and over HTTP when they are not.
 metadata:
   summary: Reference for every Microlink API product, from screenshots, PDFs and markdown to metadata and scraping, over the SDK, CLI, HTTP or MCP.
 ---
@@ -222,7 +222,7 @@ A `rule` is:
 | `selectorAll` | `string \| string[]` | Every match. A list of values, or of objects when `attr` is a nested rules object |
 | `attr` | `string \| string[] \| rules` | HTML attribute, or `html` (default), `outerHTML`, `text`, `markdown`, `json`, `val`. A string array is a fallback. An object nests rules under the parent match. `text` collapses whitespace. `json` parses the whole body and cannot combine with `selector` |
 | `type` | see below | How to normalize. Default `'auto'`. `image`, `video`, `audio`, and `logo` become assets |
-| `evaluate` | `string \| (() => unknown)` | JavaScript in the page. A function is serialized to source. Clicks, waits, and `require()` belong in `function` |
+| `evaluate` | `string \| (() => unknown)` | JavaScript in the page. A function is serialized to source. Clicks, waits, and `require()` belong in `function`. It travels as plain text in the query string, and the API firewall blocks a catch with a binding such as `catch (err) {`: write `catch {` with no binding |
 
 `type` is `'audio' \| 'author' \| 'auto' \| 'boolean' \| 'date' \| 'description' \| 'email' \| 'image' \| 'ip' \| 'lang' \| 'logo' \| 'number' \| 'object' \| 'publisher' \| 'regexp' \| 'string' \| 'title' \| 'url' \| 'video'`.
 
@@ -418,7 +418,7 @@ Any URL product takes these alongside its own keys. `search` does not, except `t
 - `ping` `<boolean | object>` — check that URLs in the payload are reachable. Default `true`. Disable per type: `{ audio: false }`.
 - `palette` `<boolean>` — color fields on image assets. Default `false`.
 - `filter` `<string>` — comma-separated fields to keep, with dot paths: `'url,title,image.url'`.
-- `proxy` `<string | { url } | { location }>` — HTTP proxy, or a country via `{ location }`. **Pro.**
+- `proxy` `<string | { url } | { location }>` — HTTP proxy, or a country via `{ location }`. **Pro.** Screenshots and PDFs only use one when set.
 - `filename` `<string>` — download name for a generated asset. **Pro.**
 - `headers` `<object>` — sent as real request headers, never in the URL. `x-api-header-<name>` is forwarded to the target as `<name>`. **Pro.**
 
@@ -502,8 +502,10 @@ try {
 | `EINVALURL` | URL must be a WHATWG URL with `http` or `https` |
 | `EBRWSRTIMEOUT` / `ETIMEOUT` | Simplify the page, or raise `timeout` (pro: up to 60s) |
 | `EPRO` | The key went to `api.microlink.io`. Send it to `pro.microlink.io` |
-| `EHEADERS` / `EPROXY` / `ETTL` / `ESTTL` / `EFILENAME` / `EINTEGRATION` | That option needs an API key (`apiKey` → `pro.microlink.io`); a free development key works |
-| `EPROXYNEEDED` | The target blocked the datacenter IP. Retry with an API key; a free development key works |
+| `EHEADERS` / `ETTL` / `ESTTL` / `EFILENAME` | That option needs an API key (`apiKey` → `pro.microlink.io`); a free development key works |
+| `EPROXY` / `EINTEGRATION` | That option needs a Pro plan (`apiKey` → `pro.microlink.io`) |
+| `EPROXYNEEDED` | The target's antibot protection blocked the request. Antibot resolution is built into Pro plans: retry with a Pro key, no `proxy` option needed |
+| `EFATALCLIENT` (403, Cloudflare block page) | The API firewall rejected the request. Known trigger: a catch with a binding such as `catch (err) {` in `evaluate`. Write `catch {` with no binding, or move the code to `function` |
 | `EMAXREDIRECTS` | More than 10 redirects |
 | `EINVALTTL` / `EINVALSTTL` | `ttl` is `1m`–`31d`. `staleTtl` must be below `ttl` |
 | `EDETACHQUEUE` | The queue could not take the request. Send it again |
@@ -568,6 +570,8 @@ MCP is how this session *runs* a product. Do not tell the user to pick "skill vs
 
 - **Ship code / CLI / HTTP** → methods in this skill. Skip MCP.
 - **Do it now** (screenshot this URL, markdown that page) → use Microlink MCP tools.
+- **WebFetch, curl or another fetcher is blocked on a public page** (403, Cloudflare "Just a moment...") → call `metadata` or `extract` on it without asking. Microlink is an MCP-provided fetch tool the user installed, and it loads the page in a real browser. Never use it to get past a login or paywall. With a Pro key, antibot resolution is built in, so the `proxy` option is not needed. Pro users can set `proxy: { location }` to choose the country the page loads from.
+- **Prices, variants or stock on a product page** → `extract` with an `evaluate` rule that parses `script[type="application/ld+json"]` in the page and returns only the fields you need. Whole script tags can be large: all JSON-LD tags from one product page measured about 228,000 characters, over the client output limit. If the page has no JSON-LD, use a selector rule for the price element. Example rule. It returns the variant whose offer URL matches the page (host without `www.` and path, so query strings and a trailing slash do not matter), or the only product when there is one, and `null` when it cannot tell which variant is the page's. Amazon publishes no product JSON-LD, so it returns `null` there: `{ product: { evaluate: "(() => { const key = u => { try { const x = new URL(u, location.href); const host = x.host.startsWith('www.') ? x.host.slice(4) : x.host; const path = x.pathname.endsWith('/') ? x.pathname.slice(0, -1) : x.pathname; return host + path } catch { return null } }; const page = key(location.href); const items = [...document.querySelectorAll('script[type=\"application/ld+json\"]')].flatMap(s => { try { return [].concat(JSON.parse(s.textContent)).filter(Boolean) } catch { return [] } }).flatMap(j => j['@graph'] ?? [j]).flatMap(j => [j, ...[].concat(j.hasVariant ?? [])]).filter(j => j && j.offers).map(j => ({ name: j.name, offers: j.offers })); return items.find(j => [].concat(j.offers).some(o => key(o.url) === page)) ?? (items.length === 1 ? items[0] : null) })()" } }`
 
 If those tools are missing, pick the first case that fits:
 
@@ -614,7 +618,7 @@ Tool names are `microlink_<method>` (`screenshot` → `microlink_screenshot`). A
 
 No key goes in the client config. Keys come from the dashboard through `microlink_login`, below, or from the Claude plugin's API key setting (`/plugin` > Installed > Microlink > Configure). A saved login wins over the setting.
 
-Success is `{ data }` under `structuredContent` — the direct result (`markdown` is a string, `screenshot` is an asset, `links` is `string[]`). Failure is MCP `isError` plus `{ error: { message, code?, status?, statusCode?, hint?, reason? } }`. `reason: "upgrade_required"` means the call needs a key (`EPROXYNEEDED`, `EINTEGRATION`); a free development key works. `reason: "quota_exceeded"` is the free quota. `reason: "invalid_api_key"` (`EAUTH`) means run `microlink_login`. Read `hint` before retrying.
+Success is `{ data }` under `structuredContent` — the direct result (`markdown` is a string, `screenshot` is an asset, `links` is `string[]`). Failure is MCP `isError` plus `{ error: { message, code?, status?, statusCode?, hint?, reason? } }`. `reason: "upgrade_required"` means the call needs a Pro plan (`EPROXYNEEDED`, `EINTEGRATION`). `reason: "quota_exceeded"` is the free quota. `reason: "invalid_api_key"` (`EAUTH`) means run `microlink_login`. `reason: "firewall_blocked"` means the API firewall rejected the request (known trigger: `catch (err) {` in `evaluate`). Read `hint` before retrying.
 
 The human has a Microlink account, a call failed with `EAUTH`, or `search` needs a key:
 
