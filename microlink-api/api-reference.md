@@ -274,14 +274,14 @@ Free responses carry the current window:
 | ERATE           | Daily rate limit reached     | Wait for reset or upgrade                       |
 | EBRWSRTIMEOUT   | Browser navigation timeout   | Reduce page complexity or increase timeout      |
 | EFATAL          | Generic failure              | Contact support with request `id`               |
-| EFATALCLIENT    | Network unreachable, or the API firewall rejected the request | If the body is a Cloudflare block page (403), the firewall rejected the expression: write `catch {` with no binding in `evaluate`. Otherwise check connectivity to the endpoint |
+| EFATALCLIENT    | Network unreachable, or the API firewall rejected the request | If the body is a Cloudflare block page (403), the firewall rejected the expression: write `catch {` with no binding in `evaluate` when the handler does not read the error. Otherwise check connectivity to the endpoint |
 | EFORBIDDENURL   | Forbidden IP range           | Only unicast IPs allowed                        |
 | EINVALURL       | Invalid URL                  | Must be WHATWG URL with protocol                |
 | EINVALPROXY     | Invalid proxy URL            | Must be parseable WHATWG URL                    |
 | EINVALTTL       | Invalid TTL                  | Must be between 1m and 31d                      |
 | EINVALSTTL      | Invalid staleTtl             | Must be less than current TTL                   |
 | EINVALOVERLAYBG | Invalid gradient             | Follow CSS gradient syntax                      |
-| EINTEGRATION    | Target needs an integration  | Send with a Pro key                             |
+| EINTEGRATION    | Target needs an integration  | Send with an API key; the free one works        |
 | EMAXREDIRECTS   | Too many redirects           | Max 10 hops allowed                             |
 | EPRO            | Auth on free endpoint        | Use pro.microlink.io for authenticated requests |
 | EPROXY          | Proxy requires Pro           | Send with a Pro key                             |
