@@ -120,7 +120,7 @@ PDF keys (`pdf.<key>`): `format`, `margin`, `scale`, `landscape`, `pageRanges`, 
 
 ### Pro-only
 
-`headers`, `proxy`, `filename`, `ttl`, `staleTtl`, `cacheKey`. Prefer `x-api-header-*` request headers over a `headers` query object for secrets. `proxy` is a URL, `proxy.url`, or `proxy.location` (country).
+`headers`, `proxy`, `filename`, `ttl`, `staleTtl`, `cacheKey`. Prefer `x-api-header-*` request headers over a `headers` query object for secrets. `proxy` is a URL, `proxy.url`, or `proxy.location` (country); it forces a specific exit and is rarely needed, since Pro picks a proxy on its own when it detects antibot protection.
 
 ```bash
 curl -G "https://api.microlink.io" \
@@ -143,7 +143,7 @@ Each `data.<field>` key is a field on `data`. Rule properties:
 | `selectorAll` | `querySelectorAll` — result is an array. Same list form as `selector` |
 | `attr` | HTML attribute, or `html`, `outerHTML`, `text`, `markdown`, `val`. A list reads several attributes. An object nests more rules. |
 | `type` | `auto`, `string`, `number`, `boolean`, `date`, `url`, `image`, `audio`, `video`, `email`, `ip`, `lang`, `logo`, `object`, `regexp`, `author`, `description`, `publisher`, `title` |
-| `evaluate` | JavaScript expression in the page |
+| `evaluate` | JavaScript expression in the page. Sent as plain text: the API firewall blocks a catch with a binding such as `catch (err) {`, so write `catch {` with no binding, which works only when the handler does not read the error |
 
 `type=url` returns a URL string. `type=image`, `audio`, `video`, and `logo` return an asset.
 
@@ -304,7 +304,7 @@ Free responses include the current window:
 
 ## Buy an API key
 
-Start here when the free endpoint returns `ERATE` (HTTP 429) and the free key's quota is not enough. `EHEADERS`, `EPROXY`, `EPROXYNEEDED`, `ETTL`, `ESTTL`, `EFILENAME` and `EINTEGRATION` only need a key: a free development key (`https://dashboard.microlink.io/signup`) fixes them, so offer that and retry on `pro.microlink.io` before a paid plan. `EPRO` is not about the plan: the key went to `api.microlink.io`, so send it to `pro.microlink.io`. Checkout is `https://dashboard.microlink.io`. The secret is emailed. It is never in these responses. `keyId` is only a handle.
+Start here when the free endpoint returns `ERATE` (HTTP 429) and the free key's quota is not enough. `EHEADERS`, `ETTL`, `ESTTL`, `EFILENAME` and `EINTEGRATION` only need a key: a free development key (`https://dashboard.microlink.io/signup`) fixes them, so offer that and retry on `pro.microlink.io` before a paid plan. `EPROXYNEEDED` and `EPROXY` need a Pro plan: Pro detects antibot protection and picks a proxy on its own, and the `proxy` option, which forces a specific exit, is Pro only. `EPRO` is not about the plan: the key went to `api.microlink.io`, so send it to `pro.microlink.io`. Checkout is `https://dashboard.microlink.io`. The secret is emailed. It is never in these responses. `keyId` is only a handle.
 
 1. List plans. `limit` is the monthly request quota. `price` is minor units (`3900` + `eur` is €39.00).
 
