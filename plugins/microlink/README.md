@@ -68,7 +68,7 @@ The key is optional. Pick one way:
 
 - The MCP server reads the saved key in `~/.config/microlink/config.json` and the `MICROLINK_API_KEY` variable the plugin passes to it.
 - During `microlink_login` or checkout, it listens on `127.0.0.1` on a random port until the Microlink dashboard sends the key back, then stops.
-- When the MCP tools are missing outside the plugin, Claude asks you before it edits an MCP client config such as `.mcp.json` or `claude_desktop_config.json`.
+- When the MCP tools are missing outside the plugin, Claude asks you before it adds an MCP server, with a command such as `claude mcp add` or by editing a client config such as `.mcp.json` or `claude_desktop_config.json`.
 - The CLI reads a file only when you point it at one, such as `--file ./fn.js`.
 
 **Sends**
