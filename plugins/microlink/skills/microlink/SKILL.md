@@ -571,7 +571,7 @@ MCP is how this session *runs* a product. Do not tell the user to pick "skill vs
 
 If those tools are missing, pick the first case that fits:
 
-**No client config is reachable** (claude.ai chat, a cloud code sandbox). Local MCP servers never load there, so do not mention `/mcp`, Node.js or installing a server. Send the [Raw HTTP](#raw-http) request from the code sandbox with `curl` or `fetch`, and read the product from `data`:
+**No client config is reachable** (claude.ai chat, a cloud code sandbox). Local MCP servers never load there, so do not mention `/mcp`, Node.js or installing a server. Do not try to add a connector either: a chat app cannot add one to itself. To use the tools in a later chat, the human connects Microlink from https://microlink.io/integrations, which has the steps for each app (claude.ai, ChatGPT, Grok). For this request, send the [Raw HTTP](#raw-http) request from the code sandbox with `curl` or `fetch`, and read the product from `data`:
 
 ```bash
 curl -sG "https://api.microlink.io" \
@@ -589,7 +589,7 @@ curl -sG "https://api.microlink.io" \
 
 **A `microlink` server is configured but its tools are not loaded.** Do not add another server. When it points at `https://mcp.microlink.io`, the person has not signed in yet. Ask them to sign in to Microlink: in Claude Code, `/mcp`, pick **microlink**, and restart the session if the tools do not appear; in Codex, `codex mcp login microlink`; in Gemini CLI, `/mcp auth microlink`; in Cursor and VS Code, sign in when the editor asks. When it runs `@microlink/mcp` locally, it needs Node.js 24 or newer and `npx` on the `PATH`: ask them to check the client's MCP status. Until then, use the raw HTTP route above.
 
-**This session can add an MCP server** (Claude Code, Codex, Gemini CLI, Cursor, VS Code). Ask the human first, then add the hosted server. It signs in with OAuth, so never ask for an API key:
+**This session can add an MCP server** (Claude Code, Codex, Gemini CLI, Cursor, VS Code). Ask the human first. When they want a key-based setup or the client cannot reach a remote server, add the local server below instead. Otherwise add the hosted server. It signs in with OAuth, so never ask for an API key:
 
 | Client | Add it with | Then |
 | --- | --- | --- |
@@ -599,9 +599,9 @@ curl -sG "https://api.microlink.io" \
 | Cursor | merge `{ "mcpServers": { "microlink": { "url": "https://mcp.microlink.io" } } }` into `~/.cursor/mcp.json`, keeping the other servers | the human signs in when Cursor asks |
 | VS Code | `code --add-mcp '{"name":"microlink","type":"http","url":"https://mcp.microlink.io"}'` | the human signs in when VS Code asks |
 
-Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Streamable HTTP). Chat apps (claude.ai, ChatGPT, Grok) cannot add a connector to themselves: send the human to https://microlink.io/integrations for the steps in each app. The tools load after the sign-in, so do not claim they work until a call succeeds.
+Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Streamable HTTP). The tools load after the sign-in, so do not claim they work until a call succeeds.
 
-**Local server with an API key.** Use it only when the human wants a key-based setup or the client cannot reach a remote server. Merge a `microlink` server into the client config (`.mcp.json` in a Claude Code project, `.cursor/mcp.json`, or `~/Library/Application Support/Claude/claude_desktop_config.json`), keeping the other servers:
+**Local server with an API key.** Use it only when the human wants a key-based setup or the client cannot reach a remote server. Ask the human first, then merge a `microlink` server into the client config (`.mcp.json` in a Claude Code project, `.cursor/mcp.json`, or `~/Library/Application Support/Claude/claude_desktop_config.json`), keeping the other servers:
 
 ```json
 {
