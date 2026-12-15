@@ -7,7 +7,7 @@ metadata:
 
 # @microlink/mcp
 
-Runtime opened from the [microlink](https://raw.githubusercontent.com/microlinkhq/skills/master/microlink/SKILL.md) skill. Not a separate product or install. The microlink skill installs this server when the assistant must execute a call. Product tools wrap `microlink.io` methods (same inputs, same direct result). `microlink_docs` loads canonical product markdown. Checkout tools buy a key without returning the secret.
+Runtime opened from the [microlink](https://raw.githubusercontent.com/microlinkhq/skills/master/microlink/SKILL.md) skill. Not a separate product or install. The microlink skill installs this server when the assistant must execute a call and the human wants a key-based setup or the client cannot reach a remote server. Product tools wrap `microlink.io` methods (same inputs, same direct result). `microlink_docs` loads canonical product markdown. Checkout tools buy a key without returning the secret.
 
 Most assistants should use the hosted server at `https://mcp.microlink.io` instead: same tools, OAuth sign-in, no API key, nothing to install. This page covers the local server.
 

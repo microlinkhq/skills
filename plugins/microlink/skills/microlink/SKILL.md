@@ -539,7 +539,7 @@ The response holds a `receipt` URL. `GET` it to follow up: it returns your store
 
 ## CLI
 
-`npx microlink.io` works without a global install. `buy` purchases a key; `login` saves one; `logout` clears it. Key order: `--api-key`, then the saved login, then `MICROLINK_API_KEY` (the same order as MCP, so a login replaces a stale env key). `setup` downloads this skill from GitHub, installs it into every coding agent it detects (`~/.claude/skills`, `~/.agents/skills`, Codex, Cursor, Gemini CLI, OpenCode, Copilot) and adds the hosted MCP server to Claude Code, Codex, Cursor, Gemini CLI and VS Code. It never replaces a `microlink` server that is already configured. Never run it when Microlink is installed as a Claude plugin, which already bundles the skill and a server. A bare URL defaults to `metadata`. `<product> docs` prints canonical parameter markdown.
+`npx microlink.io` works without a global install. `buy` purchases a key; `login` saves one; `logout` clears it. Key order: `--api-key`, then the saved login, then `MICROLINK_API_KEY` (the same order as MCP, so a login replaces a stale env key). `setup` downloads this skill from GitHub and installs it into every coding agent it detects (`~/.claude/skills`, `~/.agents/skills`, Codex, Cursor, OpenCode, Copilot); never run it when Microlink is installed as a Claude plugin, which already bundles the skill. A bare URL defaults to `metadata`. `<product> docs` prints canonical parameter markdown.
 
 ```bash
 npx microlink.io buy
@@ -587,7 +587,7 @@ curl -sG "https://api.microlink.io" \
 
 **Microlink is installed as a Claude plugin in Claude Code or Cowork.** The plugin already declares the server. Do not add another one, and do not run the CLI's `setup`. Ask the human to check `/mcp`: the server needs Node.js 24 or newer and `npx` on the `PATH`. Until it runs, use the raw HTTP route above.
 
-**A `microlink` server is configured but its tools are not loaded.** The person has not signed in yet. Do not add another server. Ask them to sign in to Microlink: in Claude Code, `/mcp`, pick **microlink**, and restart the session if the tools do not appear; in Codex, `codex mcp login microlink`; in Gemini CLI, `/mcp auth microlink`; in Cursor and VS Code, sign in when the editor asks. Until then, use the raw HTTP route above.
+**A `microlink` server is configured but its tools are not loaded.** Do not add another server. When it points at `https://mcp.microlink.io`, the person has not signed in yet. Ask them to sign in to Microlink: in Claude Code, `/mcp`, pick **microlink**, and restart the session if the tools do not appear; in Codex, `codex mcp login microlink`; in Gemini CLI, `/mcp auth microlink`; in Cursor and VS Code, sign in when the editor asks. When it runs `@microlink/mcp` locally, it needs Node.js 24 or newer and `npx` on the `PATH`: ask them to check the client's MCP status. Until then, use the raw HTTP route above.
 
 **This session can add an MCP server** (Claude Code, Codex, Gemini CLI, Cursor, VS Code). Ask the human first, then add the hosted server. It signs in with OAuth, so never ask for an API key:
 
