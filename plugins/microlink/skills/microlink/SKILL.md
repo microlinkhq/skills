@@ -571,7 +571,7 @@ MCP is how this session *runs* a product. Do not tell the user to pick "skill vs
 
 If those tools are missing, pick the first case that fits:
 
-**No client config is reachable** (claude.ai chat, a cloud code sandbox). Local MCP servers never load there, so do not mention `/mcp`, Node.js or installing a server. Do not try to add a connector either: a chat app cannot add one to itself. To use the tools in a later chat, the human connects Microlink from https://microlink.io/integrations, which has the steps for each app (claude.ai, ChatGPT, Grok). For this request, send the [Raw HTTP](#raw-http) request from the code sandbox with `curl` or `fetch`, and read the product from `data`:
+**No client config is reachable** (claude.ai chat, a cloud code sandbox). Local MCP servers never load there, so do not mention `/mcp`, Node.js or installing a server. Send the [Raw HTTP](#raw-http) request from the code sandbox with `curl` or `fetch`, and read the product from `data`:
 
 ```bash
 curl -sG "https://api.microlink.io" \
@@ -584,6 +584,7 @@ curl -sG "https://api.microlink.io" \
 - Assets such as `data.screenshot.url` and `data.pdf.url` are public URLs on a `microlink.io` subdomain (`iad.microlink.io`, for example): hand over the link, or download it with the same client when the human wants the file.
 - A call that needs a key and has none (`search` answers `EINTEGRATION`): a free development key from `https://dashboard.microlink.io/signup` is enough. When its quota is not, the human buys a plan at `https://dashboard.microlink.io`; the key is emailed to them, and they paste it here.
 - A connection error or a proxy refusal means the sandbox blocks the host. Ask the human to allow `microlink.io` and its subdomains in the sandbox network settings (on claude.ai: Settings > Capabilities; on Team and Enterprise plans an admin sets it), then retry. Tell the human before using another service instead.
+- Only when the human asks to use Microlink as tools in their chat app: a chat app cannot add a connector to itself, so point them to https://microlink.io/integrations, which has the steps for each app (claude.ai, ChatGPT, Grok).
 
 **Microlink is installed as a Claude plugin in Claude Code or Cowork.** The plugin already declares the server. Do not add another one, and do not run the CLI's `setup`. Ask the human to check `/mcp`: the server needs Node.js 24 or newer and `npx` on the `PATH`. Until it runs, use the raw HTTP route above.
 
