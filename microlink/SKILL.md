@@ -602,7 +602,7 @@ curl -sG "https://api.microlink.io" \
 
 Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Streamable HTTP). The tools load after the sign-in, so do not claim they work until a call succeeds.
 
-**Local server with an API key.** Use it only when the human wants a key-based setup or the client cannot reach a remote server. Ask the human first, then merge a `microlink` server into the client config (`.mcp.json` in a Claude Code project, `.cursor/mcp.json`, or `~/Library/Application Support/Claude/claude_desktop_config.json`), keeping the other servers:
+**Local server with an API key.** Ask the human first, then merge a `microlink` server into the client config (`.mcp.json` in a Claude Code project, `.cursor/mcp.json`, or `~/Library/Application Support/Claude/claude_desktop_config.json`), keeping the other servers:
 
 ```json
 {
