@@ -408,9 +408,9 @@ export const setAsideIssue = ({ current, skipped }) =>
 export const UPCOMING_SHOWN = 5
 
 const ISSUE_NUMBER = /^#?([1-9]\d*)$/
-const ISSUE_URL = /^(.+?)\/(?:-\/(?:issues|work_items)|issues)\/([1-9]\d*)(?:[/?#].*)?$/
+const ISSUE_URL = /^(.+?)\/(?:-\/(?:issues(?:\/incident)?|work_items)|issues)\/([1-9]\d*)(?:[/?#].*)?$/
 const REFERENCE_SEPARATORS = /[\s,;]+/
-const TRAILING_PUNCTUATION = /[.,;:)]+$/
+const SURROUNDING_PUNCTUATION = /^\(+|[.:)]+$/g
 
 const issueOf = (reference, repo) => {
   const number = reference.match(ISSUE_NUMBER)?.[1]
@@ -423,7 +423,7 @@ export const parseIssueScope = (references, repo) => {
   const issues = new Set()
   const invalid = []
   for (const reference of references.flatMap(value => value.split(REFERENCE_SEPARATORS))) {
-    const token = reference.replace(TRAILING_PUNCTUATION, '')
+    const token = reference.replace(SURROUNDING_PUNCTUATION, '')
     if (!token) continue
     const number = issueOf(token, repo)
     if (number) issues.add(number)

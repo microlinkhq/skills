@@ -1298,6 +1298,9 @@ test('scope refuses what is not an issue of this repo, and an empty list', t => 
   assert.equal(other.status, 1)
   assert.match(other.stderr, /not an issue of gitlab\.com\/acme\/api: https:\/\/gitlab\.com\/acme\/web\/-\/issues\/3/)
   assert.equal(resolve(['scope'], GITLAB_NEXT).status, 1)
+  const both = resolve(['scope', '2', '--all'], GITLAB_NEXT)
+  assert.equal(both.status, 1)
+  assert.match(both.stderr, /not both/)
   assert.equal(state()?.scope, undefined)
 })
 

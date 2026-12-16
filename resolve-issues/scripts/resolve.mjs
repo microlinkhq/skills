@@ -412,6 +412,7 @@ const next = async () => {
 
 const setScope = (references, all) => {
   const { repo, stateFile } = checkout()
+  if (all && references.length) throw new Failure('pass the issues to work on, or --all, not both')
   if (all) {
     writeState(stateFile, { ...readState(stateFile), scope: null })
     return { scope: null }

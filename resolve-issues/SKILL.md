@@ -2,13 +2,13 @@
 name: resolve-issues
 description: >-
   Works through a repository's open GitHub or GitLab issues on its own, most
-  urgent first, or only the issues named after the command: fixes one issue per pull request, has another agent review
-  each pull request with the loop-review skill through Orca, which
-  squash-merges each one once every comment is addressed. An issue that
-  needs a person's decision becomes a draft pull request, or a labeled issue
-  comment when there is no code yet, saying what is done, what remains and
-  what to decide, and the run moves on. Bugs found on the way become new
-  issues, not extra changes. Use when the user invokes /resolve-issues.
+  urgent first, or only the issues named after the command: fixes one issue
+  per pull request, has another agent review each pull request with the
+  loop-review skill through Orca, which squash-merges each one once every
+  comment is addressed. An issue that needs a person's decision becomes a
+  draft pull request, or a labeled issue comment when there is no code yet,
+  saying what is done, what remains and what to decide, and the run moves
+  on. Bugs found on the way become new issues, not extra changes. Use when the user invokes /resolve-issues.
 disable-model-invocation: true
 metadata:
   summary: Fix a repo's open GitHub or GitLab issues, or the ones you name, one pull request at a time, most urgent first, each reviewed by another agent in Orca.
@@ -37,7 +37,6 @@ Run it from a checkout of the repository. `issues` limits the run to the issues 
 5. The reviewer can work without a person: its permission settings let it edit files, run tests, and commit and push. A reviewer stopped at a permission prompt is escalated (step 4), which costs that issue. A grok reviewer would also stop at grok's folder-trust question, so `resolve.mjs review` trusts the pull request's workspace for grok first (`grok --trust --cwd <workspace> models`, which starts no session).
 6. Read the repo's `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` for how to test, lint, and name branches and commits there.
 7. `node <skill-dir>/scripts/resolve.mjs preflight` passes (it needs git 2.36 or newer), and prints the `style` command that invokes poteto-mode here. Every run works in pstack's poteto-mode, so pstack must be installed: in Claude Code, `/plugin marketplace add michael-denyer/pstack-claude`, then `/plugin install pstack@pstack-claude`.
-
 8. Set the run's scope. When the user named issues, pass every one, as numbers or issue URLs: `node <skill-dir>/scripts/resolve.mjs scope 231 232`. When they named none, run `node <skill-dir>/scripts/resolve.mjs scope --all`, so a scope left by an earlier run does not narrow this one. The scope lives in the run's state, so it survives a compaction. It refuses a reference that is not an issue of this repository: fix the list, or ask nothing and drop that reference, saying so in the final report.
 
 If a check fails, stop and report which one.
