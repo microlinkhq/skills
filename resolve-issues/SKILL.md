@@ -8,7 +8,8 @@ description: >-
   comment is addressed. An issue that needs a person's decision becomes a
   draft pull request, or a labeled issue comment when there is no code yet,
   saying what is done, what remains and what to decide, and the run moves
-  on. Bugs found on the way become new issues, not extra changes. Use when the user invokes /resolve-issues.
+  on. Bugs found on the way become new issues, not extra changes. Use when
+  the user invokes /resolve-issues.
 disable-model-invocation: true
 metadata:
   summary: Fix a repo's open GitHub or GitLab issues, or the ones you name, one pull request at a time, most urgent first, each reviewed by another agent in Orca.
