@@ -229,6 +229,7 @@ test('parseIssueScope reads numbers, #numbers and issue URLs of this repo, in an
   assert.deepEqual(parseIssueScope(['https://gitlab.com/acme/api/-/issues/15/'], 'gitlab.com/acme/api'), { issues: [15], invalid: [] })
   assert.deepEqual(parseIssueScope(['https://gitlab.com/acme/group/api/-/issues/8'], 'gitlab.com/acme/group/api'), { issues: [8], invalid: [] })
   assert.deepEqual(parseIssueScope(['https://github.com/acme/issues/issues/14'], 'github.com/acme/issues'), { issues: [14], invalid: [] })
+  assert.deepEqual(parseIssueScope(['https://github.com/acme/api/issues/9/issues/10'], 'github.com/acme/api'), { issues: [9], invalid: [] })
   assert.deepEqual(parseIssueScope(['https://github.com/acme/api/-/work_items/5', 'https://github.com/acme/api/-/issues/16'], 'github.com/acme/api'), { issues: [], invalid: ['https://github.com/acme/api/-/work_items/5', 'https://github.com/acme/api/-/issues/16'] })
   const unsafe = ['9007199254740993', '#9007199254740993', '1'.repeat(400), 'https://github.com/acme/api/issues/9007199254740993']
   assert.deepEqual(parseIssueScope(unsafe, 'github.com/acme/api'), { issues: [], invalid: unsafe })
