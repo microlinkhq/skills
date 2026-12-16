@@ -209,7 +209,10 @@ test('parseIssueScope reads numbers, #numbers and issue URLs of this repo, in an
     { issues: [231, 232, 254, 255], invalid: ['https://github.com/acme/api/issues/9'] }
   )
   assert.deepEqual(parseIssueScope(['https://github.com/Acme/API/issues/7'], 'github.com/acme/api'), { issues: [7], invalid: [] })
-  assert.deepEqual(parseIssueScope(['these', 'issues', '0', '#07'], 'github.com/acme/api'), { issues: [], invalid: ['these', 'issues', '0', '#07'] })
+  assert.deepEqual(
+    parseIssueScope(['these', 'issues', '0', '#07', '12abc', 'https://github.com/acme/api/issues/12abc'], 'github.com/acme/api'),
+    { issues: [], invalid: ['these', 'issues', '0', '#07', '12abc', 'https://github.com/acme/api/issues/12abc'] }
+  )
   assert.deepEqual(
     parseIssueScope(['3 4;5', '(#6)', '#7.', '#8:', 'https://github.com/acme/api/issues/9/', 'https://github.com/acme/api/issues/10?x=1'], 'github.com/acme/api'),
     { issues: [3, 4, 5, 6, 7, 8, 9, 10], invalid: [] }
