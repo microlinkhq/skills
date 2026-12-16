@@ -436,6 +436,7 @@ const next = async () => {
     pullRequest.issue === state.current.issue &&
     pullRequest.head === branch &&
     pullRequest.url &&
+    pullRequestRepo(pullRequest.url) === repo &&
     !state.pullRequests[pullRequestKey(pullRequest.url)]
   )
   if (handoff) {

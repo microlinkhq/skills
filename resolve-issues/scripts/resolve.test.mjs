@@ -1813,6 +1813,16 @@ test('next names an unrecorded pull request that closes the current issue when t
   assert.equal(other.status, 0, other.stderr)
   assert.equal(other.json.next, null)
   assert.equal(state().current, null)
+  const foreignUrl = 'https://github.com/acme/web/pull/7'
+  setState({ current: { issue: 1500, pickedAt: 1 }, scope: [1500], pullRequests: {} })
+  const foreign = resolve(['next'], {
+    ...replies('main'),
+    'gh issue view 1500': { stdout: { number: 1500, title: 'scoped', url: 'https://github.com/acme/api/issues/1500', createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [], state: 'OPEN', closedByPullRequestsReferences: [{ number: 7, repository: { name: 'web', owner: { login: 'acme' } } }] } },
+    'gh pr view 7 --repo acme/web ': { stdout: { state: 'OPEN', url: foreignUrl, headRefName: 'main' } }
+  })
+  assert.equal(foreign.status, 0, foreign.stderr)
+  assert.equal(foreign.json.next, null)
+  assert.equal(state().current, null)
 })
 
 test('next looks up no issue when the list is whole', t => {
