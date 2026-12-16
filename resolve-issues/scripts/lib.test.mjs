@@ -426,6 +426,7 @@ test('unrecordedPullRequest finds the open pull request that closes the current 
   assert.deepEqual(unrecordedPullRequest({ current: { issue: 2 }, closing, pullRequests: {}, branch: 'b' }), { url: 'u2', head: 'b', issues: [2, 3] })
   assert.equal(unrecordedPullRequest({ current: { issue: 2 }, closing, pullRequests: { u2: {} }, branch: 'b' }), null)
   assert.equal(unrecordedPullRequest({ current: null, closing, pullRequests: {}, branch: 'b' }), null)
+  assert.equal(unrecordedPullRequest({ current: { issue: 2 }, closing: [{ url: 'fork', head: 'b', issues: [2], fork: true }], pullRequests: {}, branch: 'b' }), null)
 })
 
 test('summarizeQueue keeps the output short however many issues are open', () => {

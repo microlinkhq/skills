@@ -1749,7 +1749,7 @@ test('when GitHub cuts the issue list, next looks up the scoped issues it left o
   const lookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh issue view')).map(line => line.split(' ')[3])
   assert.deepEqual(lookups.sort(), ['1500', '1501', '1502', '1503'])
   assert.ok(calls().filter(call => call.join(' ').startsWith('gh issue view')).every(call => call.join(' ').includes('closedByPullRequestsReferences')))
-  assert.ok(calls().some(call => call.join(' ') === 'gh pr view 9 --repo acme/web --json state,url,headRefName'))
+  assert.ok(calls().some(call => call.join(' ') === 'gh pr view 9 --repo acme/web --json state,url,headRefName,isCrossRepository'))
   const failing = resolve(['next'], { ...replies, 'gh issue view 1500': { code: 1, stderr: 'HTTP 502: Bad Gateway' } })
   assert.equal(failing.status, 1)
   assert.match(failing.stderr, /502/)
@@ -1784,10 +1784,10 @@ test('when GitHub cuts both lists, a scoped issue it looked up is skipped only w
   assert.ok(json.upcoming.some(({ number }) => number === 1502))
   const prLookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh pr view'))
   assert.deepEqual(prLookups.sort(), [
-    'gh pr view 10 --repo acme/api --json state,url,headRefName',
-    'gh pr view 7 --repo acme/api --json state,url,headRefName',
-    'gh pr view 8 --repo acme/api --json state,url,headRefName',
-    'gh pr view 9 --repo acme/web --json state,url,headRefName'
+    'gh pr view 10 --repo acme/api --json state,url,headRefName,isCrossRepository',
+    'gh pr view 7 --repo acme/api --json state,url,headRefName,isCrossRepository',
+    'gh pr view 8 --repo acme/api --json state,url,headRefName,isCrossRepository',
+    'gh pr view 9 --repo acme/web --json state,url,headRefName,isCrossRepository'
   ])
   assert.ok(calls().filter(call => call.join(' ').startsWith('gh issue view')).every(call => call.join(' ').includes('closedByPullRequestsReferences')))
   const failing = resolve(['next'], { ...replies, 'gh pr view 7 ': { code: 1, stderr: 'HTTP 502: Bad Gateway' } })
@@ -1849,6 +1849,60 @@ test('next names an unrecorded pull request that closes the current issue when t
   assert.equal(noUrl.status, 0, noUrl.stderr)
   assert.equal(noUrl.json.next, null)
   assert.equal(state().current, null)
+  setState({ current: { issue: 1500, pickedAt: 1 }, scope: [1500], pullRequests: {} })
+  const fork = resolve(['next'], {
+    ...replies('main'),
+    'gh pr view 7 ': { stdout: { state: 'OPEN', url, headRefName: 'main', isCrossRepository: true } }
+  })
+  assert.equal(fork.status, 0, fork.stderr)
+  assert.equal(fork.json.next, null)
+  assert.equal(state().current, null)
+})
+
+test('next still demands check-pr for the current issue when the scope no longer names it', t => {
+  const { resolve, setState, state } = setup(t, { remote: 'https://github.com/acme/api.git' })
+  const issues = Array.from({ length: 1000 }, (_, index) => ({ number: index + 1, title: 't', url: `https://github.com/acme/api/issues/${index + 1}`, createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [] }))
+  const pullRequests = Array.from({ length: 1000 }, (_, index) => ({ number: index + 2000, url: `https://github.com/acme/api/pull/${index + 2000}`, headRefName: `b${index}`, closingIssuesReferences: [] }))
+  const url = 'https://github.com/acme/api/pull/7'
+  setState({ current: { issue: 1500, pickedAt: 1 }, scope: null, pullRequests: {} })
+  const kept = resolve(['next'], {
+    'gh api user': { stdout: 'kiko' },
+    'gh issue list': { stdout: issues },
+    'gh pr list': { stdout: pullRequests },
+    'gh issue view 1500': { stdout: { number: 1500, title: 'scoped', url: 'https://github.com/acme/api/issues/1500', createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [], state: 'OPEN', closedByPullRequestsReferences: [{ number: 7, repository: { name: 'api', owner: { login: 'acme' } } }] } },
+    'gh pr view 7 ': { stdout: { state: 'OPEN', url, headRefName: 'main', isCrossRepository: false } }
+  })
+  assert.match(kept.stderr, new RegExp(`${literal(url)} closes #1500, the issue this run is on, but check-pr has not passed it`))
+  assert.equal(state().current.issue, 1500)
+})
+
+test('next still names a labeled current issue the new scope leaves out of the cut list', t => {
+  const { resolve, setState, calls } = setup(t, { remote: 'https://github.com/acme/api.git' })
+  const issues = Array.from({ length: 1000 }, (_, index) => ({ number: index + 1, title: 't', url: `https://github.com/acme/api/issues/${index + 1}`, createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [] }))
+  setState({ current: { issue: 1500, pickedAt: 1 }, scope: [1], pullRequests: {} })
+  const result = resolve(['next'], {
+    'gh api user': { stdout: 'kiko' },
+    'gh issue list': { stdout: issues },
+    'gh pr list': { stdout: [] },
+    'gh issue view 1500': { stdout: { number: 1500, title: 'scoped', url: 'https://github.com/acme/api/issues/1500', createdAt: '2026-11-01T00:00:00Z', labels: [{ name: 'needs input' }], assignees: [], state: 'OPEN', closedByPullRequestsReferences: [] } }
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.json.setAside, 1500)
+  assert.equal(result.json.next.number, 1)
+  assert.ok(calls().some(call => call.join(' ').startsWith('gh issue view 1500')))
+})
+
+test('next does not claim a fork pull request whose branch is named like this checkout', t => {
+  const { resolve, setState } = setup(t, { remote: 'https://github.com/acme/api.git' })
+  const issue = { number: 2, title: 't', url: 'https://github.com/acme/api/issues/2', createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [] }
+  setState({ current: { issue: 2, pickedAt: 1 }, pullRequests: {} })
+  const fork = resolve(['next'], {
+    'gh api user': { stdout: 'kiko' },
+    'gh issue list': { stdout: [issue] },
+    'gh pr list': { stdout: [{ number: 7, url: 'https://github.com/acme/api/pull/7', headRefName: 'main', isCrossRepository: true, closingIssuesReferences: [{ number: 2, repository: { name: 'api', owner: { login: 'acme' } } }] }] }
+  })
+  assert.equal(fork.status, 0, fork.stderr)
+  assert.equal(fork.json.next, null)
 })
 
 test('next looks up no issue when the list is whole', t => {

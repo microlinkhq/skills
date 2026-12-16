@@ -296,7 +296,7 @@ const githubScopedIssue = (tree, repo, number) =>
 
 const githubPullRequestOpen = async (tree, repo, number) => {
   try {
-    const pullRequest = await jsonAsync('gh', ['pr', 'view', String(number), '--repo', repoPath(repo), '--json', 'state,url,headRefName'], tree)
+    const pullRequest = await jsonAsync('gh', ['pr', 'view', String(number), '--repo', repoPath(repo), '--json', 'state,url,headRefName,isCrossRepository'], tree)
     return pullRequest.state === 'OPEN' ? pullRequest : null
   } catch (error) {
     if (GITHUB_PULL_REQUEST_NOT_FOUND.test(error.message)) return null
@@ -331,7 +331,7 @@ const githubIssuesWithOpenClosingPullRequest = async (tree, issues) => {
   const closedIssues = [...new Set(links.filter(({ pullRequest }) => !pullRequest || viewed.has(closingKey(pullRequest))).map(({ issue }) => issue))]
   const openPullRequests = links.flatMap(({ issue, pullRequest }) => {
     const found = pullRequest && viewed.get(closingKey(pullRequest))
-    return found ? [{ issue, url: found.url, head: found.headRefName }] : []
+    return found ? [{ issue, url: found.url, head: found.headRefName, fork: found.isCrossRepository === true }] : []
   })
   return { issues: closedIssues, pullRequests: openPullRequests }
 }
@@ -345,8 +345,8 @@ const FORGE = {
     scopedIssue: githubScopedIssue,
     openlyClosed: githubIssuesWithOpenClosingPullRequest,
     closed: async (tree, repo) => {
-      const pullRequests = await githubOpenPullRequests(tree, repo, 'number,url,headRefName,closingIssuesReferences')
-      return pullRequests.map(pr => ({ url: pr.url, head: pr.headRefName, issues: githubClosedIssues(pr.closingIssuesReferences, repo) }))
+      const pullRequests = await githubOpenPullRequests(tree, repo, 'number,url,headRefName,isCrossRepository,closingIssuesReferences')
+      return pullRequests.map(pr => ({ url: pr.url, head: pr.headRefName, fork: pr.isCrossRepository === true, issues: githubClosedIssues(pr.closingIssuesReferences, repo) }))
     },
     pullRequest: async (tree, repo, url) => {
       const number = githubPullRequestNumber(url)
@@ -427,7 +427,9 @@ const next = async () => {
   const listedOpenIssues = issues.map(raw => normalizeIssue(forge, raw))
   const listedNumbers = new Set(listedOpenIssues.map(({ number }) => number))
   const unlistedScope = issuesCut && state.scope ? state.scope.filter(number => !listedNumbers.has(number)) : []
-  const unlistedScoped = await mapWithLimit(unlistedScope, CLOSING_LOOKUP_CONCURRENCY, number => (api.scopedIssue ?? api.openIssue)(tree, repo, number))
+  const omittedCurrent = issuesCut && state.current && !listedNumbers.has(state.current.issue) ? [state.current.issue] : []
+  const unlistedNumbers = [...new Set([...omittedCurrent, ...unlistedScope])]
+  const unlistedScoped = await mapWithLimit(unlistedNumbers, CLOSING_LOOKUP_CONCURRENCY, number => (api.scopedIssue ?? api.openIssue)(tree, repo, number))
   const foundScoped = unlistedScoped.filter(Boolean)
   const openIssues = [...listedOpenIssues, ...foundScoped.map(raw => normalizeIssue(forge, raw))]
   const scopedClosed = foundScoped.length && api.openlyClosed ? await api.openlyClosed(tree, foundScoped) : { issues: [], pullRequests: [] }
@@ -437,6 +439,7 @@ const next = async () => {
     pullRequest.head === branch &&
     pullRequest.url &&
     pullRequestRepo(pullRequest.url) === repo &&
+    !pullRequest.fork &&
     !state.pullRequests[pullRequestKey(pullRequest.url)]
   )
   if (handoff) {

@@ -397,7 +397,7 @@ export const orphanLaunch = ({ busy, elapsedSeconds }) => {
 
 export const unrecordedPullRequest = ({ current, closing, pullRequests, branch }) =>
   current
-    ? closing.find(({ url, head, issues }) => head === branch && issues.includes(current.issue) && !pullRequests[pullRequestKey(url)]) ?? null
+    ? closing.find(({ url, head, issues, fork }) => head === branch && !fork && issues.includes(current.issue) && !pullRequests[pullRequestKey(url)]) ?? null
     : null
 
 const SET_ASIDE_REASON = 'labeled as waiting on a person'
