@@ -75,6 +75,8 @@ test('remoteRepo reads ssh, https, ports and the forges\' ssh-over-443 hosts', (
   assert.equal(remoteRepo('ssh://git@gitlab.com:2222/a/b.git'), 'gitlab.com/a/b')
   assert.equal(remoteRepo('ssh://git@ssh.github.com:443/acme/api.git'), 'github.com/acme/api')
   assert.equal(remoteRepo('ssh://git@altssh.gitlab.com:443/acme/api.git'), 'gitlab.com/acme/api')
+  assert.equal(remoteRepo('https://www.github.com/acme/api.git'), 'github.com/acme/api')
+  assert.equal(remoteRepo('https://www.gitlab.com/acme/api.git'), 'gitlab.com/acme/api')
   assert.equal(remoteRepo('not a remote'), null)
 })
 
@@ -218,17 +220,33 @@ test('parseIssueScope reads numbers, #numbers and issue URLs of this repo, in an
     { issues: [3, 4, 5, 6, 7, 8, 9, 10], invalid: [] }
   )
   assert.deepEqual(parseIssueScope(['https://gitlab.com/acme/api/-/issues/incident/11'], 'gitlab.com/acme/api'), { issues: [11], invalid: [] })
+  assert.deepEqual(parseIssueScope(['https://www.github.com/acme/api/issues/12'], 'github.com/acme/api'), { issues: [12], invalid: [] })
+  assert.deepEqual(parseIssueScope(['https://www.gitlab.com/acme/api/-/issues/13'], 'gitlab.com/acme/api'), { issues: [13], invalid: [] })
 })
 
 test('scopeQueue keeps only the scoped issues, in urgency order, and names the ones that are not open', () => {
   const queue = rankIssues({
     me: 'kiko',
     closed: [3, 5],
-    issues: [issue(1, ['priority::low']), issue(2, ['priority::high']), issue(3), issue(4), issue(5)]
+    issues: [
+      issue(1, ['priority::low']),
+      issue(2, ['priority::high']),
+      issue(3),
+      issue(4),
+      issue(5),
+      issue(6, ['blocked']),
+      issue(7, ['blocked']),
+      issue(8, [], { assignees: ['ada'] }),
+      issue(10, [], { assignees: ['ada'] })
+    ]
   })
-  const scoped = scopeQueue({ ...queue, scope: [1, 2, 3, 9] })
+  const scoped = scopeQueue({ ...queue, scope: [1, 2, 3, 6, 8, 9] })
   assert.deepEqual(order(scoped), [2, 1])
-  assert.deepEqual(scoped.skipped.map(({ number }) => number), [3])
+  assert.deepEqual(scoped.skipped.map(({ number, reason }) => [number, reason]), [
+    [3, 'an open pull request already closes it'],
+    [6, 'labeled as waiting on a person'],
+    [8, 'assigned to ada']
+  ])
   assert.deepEqual(scoped.notOpen, [9])
   assert.deepEqual(scopeQueue({ ...queue, scope: null }), queue)
 })

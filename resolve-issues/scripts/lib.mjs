@@ -36,7 +36,7 @@ const SKIP_PHRASES = [
   ['wont', 'fix'],
   ["won't", 'fix']
 ]
-const FORGE_HOST_ALIASES = { 'ssh.github.com': 'github.com', 'altssh.gitlab.com': 'gitlab.com' }
+const FORGE_HOST_ALIASES = { 'ssh.github.com': 'github.com', 'www.github.com': 'github.com', 'altssh.gitlab.com': 'gitlab.com', 'www.gitlab.com': 'gitlab.com' }
 const SCP_REMOTE = /^(?:[^@/]+@)?([^/:]+):(.+?)(?:\.git)?\/?$/
 const UNDELIVERED_PROMPT = 'not-delivered'
 const LOOP_REVIEW_SKILL = 'loop-review'

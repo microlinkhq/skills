@@ -1287,10 +1287,44 @@ test('scope keeps next on the named issues, after a compaction too, until scope 
   assert.deepEqual(json.skipped, [])
   assert.deepEqual(json.scope, [1, 2, 7])
   assert.deepEqual(json.notOpen, [7])
+  assert.deepEqual(state().scope, [1, 2, 7])
   assert.deepEqual(resolve(['scope', '--all'], GITLAB_NEXT).json, { scope: null })
   const unscoped = resolve(['next'], GITLAB_NEXT).json
   assert.equal(unscoped.candidates, 3)
   assert.equal(unscoped.scope, undefined)
+  assert.equal(resolve(['scope', '2'], GITLAB_NEXT).status, 0)
+  const openOnly = resolve(['next'], GITLAB_NEXT).json
+  assert.equal(openOnly.next.number, 2)
+  assert.deepEqual(openOnly.notOpen, [])
+  assert.equal(resolve(['scope', '3'], GITLAB_NEXT).status, 0)
+  const held = resolve(['next'], GITLAB_NEXT).json
+  assert.equal(held.next, null)
+  assert.equal(held.candidates, 0)
+  assert.deepEqual(held.notOpen, [])
+  assert.deepEqual(held.skipped, [{ number: 3, reason: 'an open pull request already closes it' }])
+})
+
+test('scope replaces the list it stored and keeps the rest of the run', t => {
+  const { resolve, setState, state } = setup(t)
+  const kept = {
+    current: { issue: 4, pickedAt: 1 },
+    review: { url: MR },
+    stopped: { url: MR, forced: true },
+    reviews: { [MR]: 1 },
+    pullRequests: { [MR]: { issue: 4, reviewed: false } },
+    upstream: { [MR]: { workspace: 'w' } }
+  }
+  setState(kept)
+  assert.equal(resolve(['scope', '2', '4'], GITLAB_NEXT).status, 0)
+  assert.deepEqual(state().scope, [2, 4])
+  assert.equal(resolve(['scope', '1'], GITLAB_NEXT).status, 0)
+  assert.deepEqual(state().scope, [1])
+  const refused = resolve(['scope', 'https://gitlab.com/acme/web/-/issues/9'], GITLAB_NEXT)
+  assert.equal(refused.status, 1)
+  assert.deepEqual(state().scope, [1])
+  assert.deepEqual(resolve(['scope', '--all'], GITLAB_NEXT).json, { scope: null })
+  assert.equal(state().scope, null)
+  for (const [key, value] of Object.entries(kept)) assert.deepEqual(state()[key], value, key)
 })
 
 test('scope refuses what is not an issue of this repo, and an empty list', t => {
