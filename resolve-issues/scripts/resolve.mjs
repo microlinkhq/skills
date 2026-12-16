@@ -275,6 +275,7 @@ const githubOpenPullRequests = (tree, repo, fields) =>
 
 const GITHUB_ISSUE_FIELDS = 'number,title,url,createdAt,labels,assignees'
 const GITHUB_ISSUE_NOT_FOUND = /could not resolve to an issue/i
+const GITHUB_PULL_REQUEST_NOT_FOUND = /could not resolve to a pull ?request/i
 
 const githubOpenIssue = async (tree, repo, number) => {
   try {
@@ -286,8 +287,14 @@ const githubOpenIssue = async (tree, repo, number) => {
   }
 }
 
-const githubPullRequestOpen = async (tree, repo, number) =>
-  (await jsonAsync('gh', ['pr', 'view', String(number), '--repo', repoPath(repo), '--json', 'state'], tree)).state === 'OPEN'
+const githubPullRequestOpen = async (tree, repo, number) => {
+  try {
+    return (await jsonAsync('gh', ['pr', 'view', String(number), '--repo', repoPath(repo), '--json', 'state'], tree)).state === 'OPEN'
+  } catch (error) {
+    if (GITHUB_PULL_REQUEST_NOT_FOUND.test(error.message)) return false
+    throw error
+  }
+}
 
 const githubIssuesWithOpenClosingPullRequest = async (tree, repo, issues) => {
   const links = issues.flatMap(issue => githubClosedIssues(issue.closedByPullRequestsReferences, repo).map(pullRequest => ({ issue: issue.number, pullRequest })))

@@ -1765,14 +1765,20 @@ test('when GitHub cuts both lists, a scoped issue it looked up is skipped only w
     'gh issue view 1500': { stdout: found(1500, [sameRepo(7)]) },
     'gh issue view 1501': { stdout: found(1501, [sameRepo(8), { number: 9, repository: { name: 'web', owner: { login: 'acme' } } }]) },
     'gh pr view 7 ': { stdout: { state: 'OPEN' } },
-    'gh pr view 8 ': { stdout: { state: 'MERGED' } }
+    'gh pr view 8 ': { stdout: { state: 'MERGED' } },
+    'gh issue view 1502': { stdout: found(1502, [sameRepo(10)]) },
+    'gh pr view 10 ': { code: 1, stderr: 'GraphQL: Could not resolve to a Pull Request with the number of 10. (repository.pullRequest)' }
   }
-  assert.equal(resolve(['scope', '1500', '1501'], replies).status, 0)
+  assert.equal(resolve(['scope', '1500', '1501', '1502'], replies).status, 0)
   const { json, stderr } = resolve(['next'], replies)
   assert.equal(json?.next.number, 1501, stderr)
   assert.deepEqual(json.skipped, [{ number: 1500, reason: 'an open pull request already closes it' }])
+  assert.ok(json.upcoming.some(({ number }) => number === 1502))
   const prLookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh pr view')).map(line => line.split(' ')[3])
-  assert.deepEqual(prLookups.sort(), ['7', '8'])
+  assert.deepEqual(prLookups.sort(), ['10', '7', '8'])
+  const failing = resolve(['next'], { ...replies, 'gh pr view 7 ': { code: 1, stderr: 'HTTP 502: Bad Gateway' } })
+  assert.equal(failing.status, 1)
+  assert.match(failing.stderr, /502/)
 })
 
 test('next looks up no issue when the list is whole', t => {
