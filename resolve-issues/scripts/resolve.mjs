@@ -277,15 +277,22 @@ const GITHUB_ISSUE_FIELDS = 'number,title,url,createdAt,labels,assignees'
 const GITHUB_ISSUE_NOT_FOUND = /could not resolve to an issue/i
 const GITHUB_PULL_REQUEST_NOT_FOUND = /could not resolve to a pullrequest/i
 
-const githubOpenIssue = async (tree, repo, number) => {
+const githubIssue = async (tree, repo, number, fields) => {
   try {
-    const issue = await jsonAsync('gh', ['issue', 'view', String(number), '--repo', repoPath(repo), '--json', `${GITHUB_ISSUE_FIELDS},state,closedByPullRequestsReferences`], tree)
+    const issue = await jsonAsync('gh', ['issue', 'view', String(number), '--repo', repoPath(repo), '--json', fields], tree)
     return issue.state === 'OPEN' && /\/issues\/\d+$/.test(issue.url) ? issue : null
   } catch (error) {
     if (GITHUB_ISSUE_NOT_FOUND.test(error.message)) return null
     throw error
   }
 }
+
+const GITHUB_ISSUE_STATE_FIELDS = `${GITHUB_ISSUE_FIELDS},state`
+
+const githubOpenIssue = (tree, repo, number) => githubIssue(tree, repo, number, GITHUB_ISSUE_STATE_FIELDS)
+
+const githubScopedIssue = (tree, repo, number) =>
+  githubIssue(tree, repo, number, `${GITHUB_ISSUE_STATE_FIELDS},closedByPullRequestsReferences`)
 
 const githubPullRequestOpen = async (tree, repo, number) => {
   try {
@@ -296,12 +303,21 @@ const githubPullRequestOpen = async (tree, repo, number) => {
   }
 }
 
-const githubIssuesWithOpenClosingPullRequest = async (tree, repo, issues) => {
-  const links = issues.flatMap(issue => githubClosedIssues(issue.closedByPullRequestsReferences, repo).map(pullRequest => ({ issue: issue.number, pullRequest })))
-  const pullRequests = [...new Set(links.map(({ pullRequest }) => pullRequest))]
-  const open = await mapWithLimit(pullRequests, CLOSING_LOOKUP_CONCURRENCY, pullRequest => githubPullRequestOpen(tree, repo, pullRequest))
-  const openPullRequests = new Set(pullRequests.filter((_, index) => open[index]))
-  return [...new Set(links.filter(({ pullRequest }) => openPullRequests.has(pullRequest)).map(({ issue }) => issue))]
+const closingPullRequest = reference => {
+  const owner = reference?.repository?.owner?.login
+  const name = reference?.repository?.name
+  if (!owner || !name || !Number.isSafeInteger(reference.number)) return null
+  return { number: reference.number, repo: `github.com/${owner}/${name}`.toLowerCase() }
+}
+
+const githubIssuesWithOpenClosingPullRequest = async (tree, issues) => {
+  const links = issues.flatMap(issue =>
+    (issue.closedByPullRequestsReferences ?? []).map(reference => ({ issue: issue.number, pullRequest: closingPullRequest(reference) }))
+  )
+  const pullRequests = [...new Map(links.flatMap(({ pullRequest }) => (pullRequest ? [[`${pullRequest.repo}#${pullRequest.number}`, pullRequest]] : []))).values()]
+  const open = await mapWithLimit(pullRequests, CLOSING_LOOKUP_CONCURRENCY, pullRequest => githubPullRequestOpen(tree, pullRequest.repo, pullRequest.number))
+  const openPullRequests = new Set(pullRequests.filter((_, index) => open[index]).map(pullRequest => `${pullRequest.repo}#${pullRequest.number}`))
+  return [...new Set(links.filter(({ pullRequest }) => !pullRequest || openPullRequests.has(`${pullRequest.repo}#${pullRequest.number}`)).map(({ issue }) => issue))]
 }
 
 const FORGE = {
@@ -310,6 +326,7 @@ const FORGE = {
     issues: (tree, repo) =>
       jsonAsync('gh', ['issue', 'list', '--repo', repoPath(repo), '--state', 'open', '--limit', String(GITHUB_LIMIT), '--json', GITHUB_ISSUE_FIELDS], tree),
     openIssue: githubOpenIssue,
+    scopedIssue: githubScopedIssue,
     openlyClosed: githubIssuesWithOpenClosingPullRequest,
     closed: async (tree, repo) => {
       const pullRequests = await githubOpenPullRequests(tree, repo, 'number,url,headRefName,closingIssuesReferences')
@@ -394,10 +411,11 @@ const next = async () => {
   const listedOpenIssues = issues.map(raw => normalizeIssue(forge, raw))
   const listedNumbers = new Set(listedOpenIssues.map(({ number }) => number))
   const unlistedScope = issuesCut && state.scope ? state.scope.filter(number => !listedNumbers.has(number)) : []
-  const unlistedScoped = await mapWithLimit(unlistedScope, CLOSING_LOOKUP_CONCURRENCY, number => api.openIssue(tree, repo, number))
+  const scopedLookup = pullRequestsCut && api.scopedIssue ? api.scopedIssue : api.openIssue
+  const unlistedScoped = await mapWithLimit(unlistedScope, CLOSING_LOOKUP_CONCURRENCY, number => scopedLookup(tree, repo, number))
   const foundScoped = unlistedScoped.filter(Boolean)
   const openIssues = [...listedOpenIssues, ...foundScoped.map(raw => normalizeIssue(forge, raw))]
-  const scopedClosed = pullRequestsCut ? await api.openlyClosed(tree, repo, foundScoped) : []
+  const scopedClosed = pullRequestsCut ? await api.openlyClosed(tree, foundScoped) : []
   const listedIssues = new Set(openIssues.map(issue => issue.number))
   const unlisted = issuesCut ? unlistedWaitingIssues({ pullRequests: state.pullRequests, openUrls: open, openIssues: listedIssues }) : []
   const unlistedOpen = await Promise.all(unlisted.map(issue => api.openIssue(tree, repo, issue)))

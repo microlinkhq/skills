@@ -408,7 +408,8 @@ export const setAsideIssue = ({ current, skipped }) =>
 export const UPCOMING_SHOWN = 5
 
 const ISSUE_NUMBER = /^#?([1-9]\d*)$/
-const ISSUE_PATH = /^(.+?)\/(?:-\/(?:issues(?:\/incident)?|work_items)|issues)\/([1-9]\d*)(?:\/.*)?$/
+const GITHUB_ISSUE_PATH = /^(\/[^/]+\/[^/]+)\/issues\/([1-9]\d*)(?:\/.*)?$/
+const GITLAB_ISSUE_PATH = /^(\/.+)\/-\/(?:issues(?:\/incident)?|work_items)\/([1-9]\d*)(?:\/.*)?$/
 const REFERENCE_SEPARATORS = /[\s,;]+/
 const SURROUNDING_PUNCTUATION = /^\(+|[.:)]+$/g
 
@@ -420,7 +421,7 @@ const exactNumber = digits => {
 const issueOfUrl = (reference, repo) => {
   if (!URL.canParse(reference)) return null
   const url = new URL(reference)
-  const [, project, number] = url.pathname.match(ISSUE_PATH) ?? []
+  const [, project, number] = url.pathname.match(GITLAB_ISSUE_PATH) ?? url.pathname.match(GITHUB_ISSUE_PATH) ?? []
   return number && remoteRepo(`${url.protocol}//${url.host}${project}`) === repo ? exactNumber(number) : null
 }
 

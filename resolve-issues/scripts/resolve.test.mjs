@@ -1719,7 +1719,7 @@ test('when GitHub cuts the issue list, next looks up a waiting pull request\'s i
   setState({ pullRequests: { [GITHUB_PR]: { issue: 1500, reviewed: true, stillWaitingOn: 'waiting: CI' }, 'https://github.com/acme/api/pull/6': { issue: 2, reviewed: true, stillWaitingOn: 'waiting: CI' } } })
   assert.match(resolve(['next'], replies('OPEN')).stderr, /is no longer open while it was waiting: CI, and #(2|1500) still is/)
   const lookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh issue view'))
-  assert.deepEqual(lookups, ['gh issue view 1500 --repo acme/api --json number,title,url,createdAt,labels,assignees,state,closedByPullRequestsReferences'], 'only the issue missing from the list is looked up')
+  assert.deepEqual(lookups, ['gh issue view 1500 --repo acme/api --json number,title,url,createdAt,labels,assignees,state'], 'only the issue missing from the list is looked up')
   setState({ pullRequests: { [GITHUB_PR]: { issue: 1500, reviewed: true, stillWaitingOn: 'waiting: CI' } } })
   assert.match(resolve(['next'], replies('OPEN')).stderr, /pull\/5 \(closes #1500\) is no longer open while it was waiting: CI, and #1500 still is/)
   const merged = resolve(['next'], replies('CLOSED'))
@@ -1746,6 +1746,10 @@ test('when GitHub cuts the issue list, next looks up the scoped issues it left o
   assert.deepEqual(json.notOpen, [1501, 1502, 1503])
   const lookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh issue view')).map(line => line.split(' ')[3])
   assert.deepEqual(lookups.sort(), ['1500', '1501', '1502', '1503'])
+  assert.ok(
+    calls().filter(call => call.join(' ').startsWith('gh issue view')).every(call => !call.join(' ').includes('closedByPullRequestsReferences')),
+    'a whole pull request list needs no closer field'
+  )
   assert.ok(!calls().some(call => call.join(' ').startsWith('gh pr view')), 'a whole pull request list needs no closing lookup')
   const failing = resolve(['next'], { ...replies, 'gh issue view 1500': { code: 1, stderr: 'HTTP 502: Bad Gateway' } })
   assert.equal(failing.status, 1)
@@ -1766,16 +1770,24 @@ test('when GitHub cuts both lists, a scoped issue it looked up is skipped only w
     'gh issue view 1501': { stdout: found(1501, [sameRepo(8), { number: 9, repository: { name: 'web', owner: { login: 'acme' } } }]) },
     'gh pr view 7 ': { stdout: { state: 'OPEN' } },
     'gh pr view 8 ': { stdout: { state: 'MERGED' } },
+    'gh pr view 9 --repo acme/web ': { stdout: { state: 'OPEN' } },
     'gh issue view 1502': { stdout: found(1502, [sameRepo(10)]) },
-    'gh pr view 10 ': { code: 1, stderr: 'GraphQL: Could not resolve to a PullRequest with the number of 10. (repository.pullRequest)' }
+    'gh pr view 10 ': { code: 1, stderr: 'GraphQL: Could not resolve to a PullRequest with the number of 10. (repository.pullRequest)' },
+    'gh issue view 1504': { stdout: found(1504, [{ number: 11 }]) }
   }
-  assert.equal(resolve(['scope', '1500', '1501', '1502'], replies).status, 0)
+  assert.equal(resolve(['scope', '1500', '1501', '1502', '1504'], replies).status, 0)
   const { json, stderr } = resolve(['next'], replies)
-  assert.equal(json?.next.number, 1501, stderr)
-  assert.deepEqual(json.skipped, [{ number: 1500, reason: 'an open pull request already closes it' }])
+  assert.equal(json?.next.number, 1502, stderr)
+  assert.deepEqual(json.skipped.map(({ number }) => number).sort((a, b) => a - b), [1500, 1501, 1504])
   assert.ok(json.upcoming.some(({ number }) => number === 1502))
-  const prLookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh pr view')).map(line => line.split(' ')[3])
-  assert.deepEqual(prLookups.sort(), ['10', '7', '8'])
+  const prLookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh pr view'))
+  assert.deepEqual(prLookups.sort(), [
+    'gh pr view 10 --repo acme/api --json state',
+    'gh pr view 7 --repo acme/api --json state',
+    'gh pr view 8 --repo acme/api --json state',
+    'gh pr view 9 --repo acme/web --json state'
+  ])
+  assert.ok(calls().filter(call => call.join(' ').startsWith('gh issue view')).every(call => call.join(' ').includes('closedByPullRequestsReferences')))
   const failing = resolve(['next'], { ...replies, 'gh pr view 7 ': { code: 1, stderr: 'HTTP 502: Bad Gateway' } })
   assert.equal(failing.status, 1)
   assert.match(failing.stderr, /502/)
