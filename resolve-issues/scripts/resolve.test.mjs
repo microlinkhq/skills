@@ -1735,7 +1735,7 @@ test('when GitHub cuts the issue list, next looks up the scoped issues it left o
     'gh api user': { stdout: 'kiko' },
     'gh issue list': { stdout: issues },
     'gh pr list': { stdout: [] },
-    'gh issue view 1500': { stdout: found(1500) },
+    'gh issue view 1500': { stdout: { ...found(1500), closedByPullRequestsReferences: [{ number: 77, repository: { name: 'api', owner: { login: 'acme' } } }] } },
     'gh issue view 1501': { stdout: { ...found(1501), state: 'CLOSED' } },
     'gh issue view 1502': { stdout: { ...found(1502), url: 'https://github.com/acme/api/pull/1502' } },
     'gh issue view 1503': { code: 1, stderr: 'GraphQL: Could not resolve to an issue or pull request with the number of 1503. (repository.issue)' }
