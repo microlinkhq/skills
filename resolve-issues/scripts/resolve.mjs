@@ -390,7 +390,7 @@ const next = async () => {
   const unlistedScoped = await mapWithLimit(unlistedScope, CLOSING_LOOKUP_CONCURRENCY, number => api.openIssue(tree, repo, number))
   const foundScoped = unlistedScoped.filter(Boolean)
   const openIssues = [...listedOpenIssues, ...foundScoped.map(raw => normalizeIssue(forge, raw))]
-  const scopedClosed = pullRequestsCut && foundScoped.length ? await api.openlyClosed(tree, repo, foundScoped) : []
+  const scopedClosed = pullRequestsCut ? await api.openlyClosed(tree, repo, foundScoped) : []
   const listedIssues = new Set(openIssues.map(issue => issue.number))
   const unlisted = issuesCut ? unlistedWaitingIssues({ pullRequests: state.pullRequests, openUrls: open, openIssues: listedIssues }) : []
   const unlistedOpen = await Promise.all(unlisted.map(issue => api.openIssue(tree, repo, issue)))
