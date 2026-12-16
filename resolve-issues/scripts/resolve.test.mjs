@@ -1767,7 +1767,7 @@ test('when GitHub cuts both lists, a scoped issue it looked up is skipped only w
     'gh pr view 7 ': { stdout: { state: 'OPEN' } },
     'gh pr view 8 ': { stdout: { state: 'MERGED' } },
     'gh issue view 1502': { stdout: found(1502, [sameRepo(10)]) },
-    'gh pr view 10 ': { code: 1, stderr: 'GraphQL: Could not resolve to a Pull Request with the number of 10. (repository.pullRequest)' }
+    'gh pr view 10 ': { code: 1, stderr: 'GraphQL: Could not resolve to a PullRequest with the number of 10. (repository.pullRequest)' }
   }
   assert.equal(resolve(['scope', '1500', '1501', '1502'], replies).status, 0)
   const { json, stderr } = resolve(['next'], replies)

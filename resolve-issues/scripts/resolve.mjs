@@ -275,7 +275,7 @@ const githubOpenPullRequests = (tree, repo, fields) =>
 
 const GITHUB_ISSUE_FIELDS = 'number,title,url,createdAt,labels,assignees'
 const GITHUB_ISSUE_NOT_FOUND = /could not resolve to an issue/i
-const GITHUB_PULL_REQUEST_NOT_FOUND = /could not resolve to a pull ?request/i
+const GITHUB_PULL_REQUEST_NOT_FOUND = /could not resolve to a pullrequest/i
 
 const githubOpenIssue = async (tree, repo, number) => {
   try {
