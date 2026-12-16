@@ -314,10 +314,17 @@ const githubIssuesWithOpenClosingPullRequest = async (tree, issues) => {
   const links = issues.flatMap(issue =>
     (issue.closedByPullRequestsReferences ?? []).map(reference => ({ issue: issue.number, pullRequest: closingPullRequest(reference) }))
   )
-  const pullRequests = [...new Map(links.flatMap(({ pullRequest }) => (pullRequest ? [[`${pullRequest.repo}#${pullRequest.number}`, pullRequest]] : []))).values()]
+  const closingKey = pullRequest => `${pullRequest.repo}#${pullRequest.number}`
+  const pullRequests = []
+  const seen = new Set()
+  for (const { pullRequest } of links) {
+    if (!pullRequest || seen.has(closingKey(pullRequest))) continue
+    seen.add(closingKey(pullRequest))
+    pullRequests.push(pullRequest)
+  }
   const open = await mapWithLimit(pullRequests, CLOSING_LOOKUP_CONCURRENCY, pullRequest => githubPullRequestOpen(tree, pullRequest.repo, pullRequest.number))
-  const openPullRequests = new Set(pullRequests.filter((_, index) => open[index]).map(pullRequest => `${pullRequest.repo}#${pullRequest.number}`))
-  return [...new Set(links.filter(({ pullRequest }) => !pullRequest || openPullRequests.has(`${pullRequest.repo}#${pullRequest.number}`)).map(({ issue }) => issue))]
+  const openPullRequests = new Set(pullRequests.filter((_, index) => open[index]).map(closingKey))
+  return [...new Set(links.filter(({ pullRequest }) => !pullRequest || openPullRequests.has(closingKey(pullRequest))).map(({ issue }) => issue))]
 }
 
 const FORGE = {
