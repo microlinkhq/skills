@@ -372,10 +372,11 @@ const next = async () => {
     const { issue } = state.current
     throw new Failure(`${unrecorded.url} closes #${issue}, the issue this run is on, but check-pr has not passed it: run check-pr ${unrecorded.url} ${issue}, then review it (or settle it if you escalated it)`)
   }
-  const listedNumbers = new Set(issues.map(raw => normalizeIssue(forge, raw).number))
+  const listedOpenIssues = issues.map(raw => normalizeIssue(forge, raw))
+  const listedNumbers = new Set(listedOpenIssues.map(({ number }) => number))
   const unlistedScope = issuesCut && state.scope ? state.scope.filter(number => !listedNumbers.has(number)) : []
   const unlistedScoped = await mapWithLimit(unlistedScope, CLOSING_LOOKUP_CONCURRENCY, number => api.openIssue(tree, repo, number))
-  const openIssues = [...issues, ...unlistedScoped.filter(Boolean)].map(raw => normalizeIssue(forge, raw))
+  const openIssues = [...listedOpenIssues, ...unlistedScoped.filter(Boolean).map(raw => normalizeIssue(forge, raw))]
   const listedIssues = new Set(openIssues.map(issue => issue.number))
   const unlisted = issuesCut ? unlistedWaitingIssues({ pullRequests: state.pullRequests, openUrls: open, openIssues: listedIssues }) : []
   const unlistedOpen = await Promise.all(unlisted.map(issue => api.openIssue(tree, repo, issue)))
