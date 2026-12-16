@@ -273,13 +273,25 @@ const gitlabMergeRequestNumber = url => url.match(/merge_requests\/(\d+)/)?.[1] 
 const githubOpenPullRequests = (tree, repo, fields) =>
   jsonAsync('gh', ['pr', 'list', '--repo', repoPath(repo), '--state', 'open', '--limit', String(GITHUB_LIMIT), '--json', fields], tree)
 
+const GITHUB_ISSUE_FIELDS = 'number,title,url,createdAt,labels,assignees'
+const GITHUB_ISSUE_NOT_FOUND = /could not resolve to an issue/i
+
+const githubOpenIssue = async (tree, repo, number) => {
+  try {
+    const issue = await jsonAsync('gh', ['issue', 'view', String(number), '--repo', repoPath(repo), '--json', `${GITHUB_ISSUE_FIELDS},state`], tree)
+    return issue.state === 'OPEN' && /\/issues\/\d+$/.test(issue.url) ? issue : null
+  } catch (error) {
+    if (GITHUB_ISSUE_NOT_FOUND.test(error.message)) return null
+    throw error
+  }
+}
+
 const FORGE = {
   github: {
     me: tree => runAsync('gh', ['api', 'user', '--jq', '.login'], tree),
-    issues: async (tree, repo) => {
-      const fields = 'number,title,url,createdAt,labels,assignees'
-      return jsonAsync('gh', ['issue', 'list', '--repo', repoPath(repo), '--state', 'open', '--limit', String(GITHUB_LIMIT), '--json', fields], tree)
-    },
+    issues: (tree, repo) =>
+      jsonAsync('gh', ['issue', 'list', '--repo', repoPath(repo), '--state', 'open', '--limit', String(GITHUB_LIMIT), '--json', GITHUB_ISSUE_FIELDS], tree),
+    openIssue: githubOpenIssue,
     issueOpen: async (tree, repo, number) =>
       (await jsonAsync('gh', ['issue', 'view', String(number), '--repo', repoPath(repo), '--json', 'state'], tree)).state === 'OPEN',
     closed: async (tree, repo) => {
@@ -362,7 +374,10 @@ const next = async () => {
     const { issue } = state.current
     throw new Failure(`${unrecorded.url} closes #${issue}, the issue this run is on, but check-pr has not passed it: run check-pr ${unrecorded.url} ${issue}, then review it (or settle it if you escalated it)`)
   }
-  const openIssues = issues.map(raw => normalizeIssue(forge, raw))
+  const listedNumbers = new Set(issues.map(raw => normalizeIssue(forge, raw).number))
+  const unlistedScope = issuesCut && state.scope ? state.scope.filter(number => !listedNumbers.has(number)) : []
+  const unlistedScoped = await mapWithLimit(unlistedScope, CLOSING_LOOKUP_CONCURRENCY, number => api.openIssue(tree, repo, number))
+  const openIssues = [...issues, ...unlistedScoped.filter(Boolean)].map(raw => normalizeIssue(forge, raw))
   const listedIssues = new Set(openIssues.map(issue => issue.number))
   const unlisted = issuesCut ? unlistedWaitingIssues({ pullRequests: state.pullRequests, openUrls: open, openIssues: listedIssues }) : []
   const unlistedOpen = await Promise.all(unlisted.map(issue => api.issueOpen(tree, repo, issue)))

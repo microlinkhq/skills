@@ -60,9 +60,10 @@ const simulate = mode => {
   return createWorktree(mode)
 }
 if (!key) { process.stderr.write('no fake reply for ' + line); process.exitCode = 2 } else {
-  const { stdout = '', code = 0, orca: mode } = replies[key]
+  const { stdout = '', stderr = '', code = 0, orca: mode } = replies[key]
   const { reply, code: exit } = mode ? simulate(mode) : { reply: stdout, code }
   process.stdout.write(typeof reply === 'string' ? reply : JSON.stringify(reply))
+  process.stderr.write(stderr)
   process.exitCode = exit
 }
 `
@@ -1683,6 +1684,30 @@ test('when GitHub cuts the issue list, next looks up a waiting pull request\'s i
   const merged = resolve(['next'], replies('CLOSED'))
   assert.equal(merged.status, 0, merged.stderr)
   assert.deepEqual(state().pullRequests, {})
+})
+
+test('when GitHub cuts the issue list, next looks up the scoped issues it left out', t => {
+  const { resolve, calls } = setup(t, { remote: 'https://github.com/acme/api.git' })
+  const issues = Array.from({ length: 1000 }, (_, index) => ({ number: index + 1, title: 't', url: `https://github.com/acme/api/issues/${index + 1}`, createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [] }))
+  const found = number => ({ number, title: 'scoped', url: `https://github.com/acme/api/issues/${number}`, createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [], state: 'OPEN' })
+  const replies = {
+    'gh api user': { stdout: 'kiko' },
+    'gh issue list': { stdout: issues },
+    'gh pr list': { stdout: [] },
+    'gh issue view 1500': { stdout: found(1500) },
+    'gh issue view 1501': { stdout: { ...found(1501), state: 'CLOSED' } },
+    'gh issue view 1502': { stdout: { ...found(1502), url: 'https://github.com/acme/api/pull/1502' } },
+    'gh issue view 1503': { code: 1, stderr: 'GraphQL: Could not resolve to an issue or pull request with the number of 1503. (repository.issue)' }
+  }
+  assert.equal(resolve(['scope', '2', '1500', '1501', '1502', '1503'], replies).status, 0)
+  const { json, stderr } = resolve(['next'], replies)
+  assert.deepEqual(json?.upcoming.map(({ number }) => number), [2, 1500], stderr)
+  assert.deepEqual(json.notOpen, [1501, 1502, 1503])
+  const lookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh issue view')).map(line => line.split(' ')[3])
+  assert.deepEqual(lookups.sort(), ['1500', '1501', '1502', '1503'])
+  const failing = resolve(['next'], { ...replies, 'gh issue view 1500': { code: 1, stderr: 'HTTP 502: Bad Gateway' } })
+  assert.equal(failing.status, 1)
+  assert.match(failing.stderr, /502/)
 })
 
 test('next looks up no issue when the list is whole', t => {
