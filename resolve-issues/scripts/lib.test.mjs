@@ -209,7 +209,7 @@ test('parseIssueScope reads numbers, #numbers and issue URLs of this repo, in an
     { issues: [231, 232, 254, 255], invalid: ['https://github.com/acme/api/issues/9'] }
   )
   assert.deepEqual(parseIssueScope(['https://github.com/Acme/API/issues/7'], 'github.com/acme/api'), { issues: [7], invalid: [] })
-  assert.deepEqual(parseIssueScope(['these', 'issues', '0'], 'github.com/acme/api'), { issues: [], invalid: ['these', 'issues', '0'] })
+  assert.deepEqual(parseIssueScope(['these', 'issues', '0', '#07'], 'github.com/acme/api'), { issues: [], invalid: ['these', 'issues', '0', '#07'] })
   assert.deepEqual(
     parseIssueScope(['3 4;5', '(#6)', '#7.', '#8:', 'https://github.com/acme/api/issues/9/', 'https://github.com/acme/api/issues/10?x=1'], 'github.com/acme/api'),
     { issues: [3, 4, 5, 6, 7, 8, 9, 10], invalid: [] }
@@ -220,8 +220,8 @@ test('parseIssueScope reads numbers, #numbers and issue URLs of this repo, in an
 test('scopeQueue keeps only the scoped issues, in urgency order, and names the ones that are not open', () => {
   const queue = rankIssues({
     me: 'kiko',
-    closed: [3],
-    issues: [issue(1, ['priority::low']), issue(2, ['priority::high']), issue(3), issue(4)]
+    closed: [3, 5],
+    issues: [issue(1, ['priority::low']), issue(2, ['priority::high']), issue(3), issue(4), issue(5)]
   })
   const scoped = scopeQueue({ ...queue, scope: [1, 2, 3, 9] })
   assert.deepEqual(order(scoped), [2, 1])
