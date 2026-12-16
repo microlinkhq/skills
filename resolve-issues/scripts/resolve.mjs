@@ -296,9 +296,10 @@ const githubScopedIssue = (tree, repo, number) =>
 
 const githubPullRequestOpen = async (tree, repo, number) => {
   try {
-    return (await jsonAsync('gh', ['pr', 'view', String(number), '--repo', repoPath(repo), '--json', 'state'], tree)).state === 'OPEN'
+    const pullRequest = await jsonAsync('gh', ['pr', 'view', String(number), '--repo', repoPath(repo), '--json', 'state,url,headRefName'], tree)
+    return pullRequest.state === 'OPEN' ? pullRequest : null
   } catch (error) {
-    if (GITHUB_PULL_REQUEST_NOT_FOUND.test(error.message)) return false
+    if (GITHUB_PULL_REQUEST_NOT_FOUND.test(error.message)) return null
     throw error
   }
 }
@@ -323,8 +324,16 @@ const githubIssuesWithOpenClosingPullRequest = async (tree, issues) => {
     pullRequests.push(pullRequest)
   }
   const open = await mapWithLimit(pullRequests, CLOSING_LOOKUP_CONCURRENCY, pullRequest => githubPullRequestOpen(tree, pullRequest.repo, pullRequest.number))
-  const openPullRequests = new Set(pullRequests.filter((_, index) => open[index]).map(closingKey))
-  return [...new Set(links.filter(({ pullRequest }) => !pullRequest || openPullRequests.has(closingKey(pullRequest))).map(({ issue }) => issue))]
+  const viewed = new Map()
+  for (let index = 0; index < pullRequests.length; index++) {
+    if (open[index]) viewed.set(closingKey(pullRequests[index]), open[index])
+  }
+  const closedIssues = [...new Set(links.filter(({ pullRequest }) => !pullRequest || viewed.has(closingKey(pullRequest))).map(({ issue }) => issue))]
+  const openPullRequests = links.flatMap(({ issue, pullRequest }) => {
+    const found = pullRequest && viewed.get(closingKey(pullRequest))
+    return found ? [{ issue, url: found.url, head: found.headRefName }] : []
+  })
+  return { issues: closedIssues, pullRequests: openPullRequests }
 }
 
 const FORGE = {
@@ -418,11 +427,21 @@ const next = async () => {
   const listedOpenIssues = issues.map(raw => normalizeIssue(forge, raw))
   const listedNumbers = new Set(listedOpenIssues.map(({ number }) => number))
   const unlistedScope = issuesCut && state.scope ? state.scope.filter(number => !listedNumbers.has(number)) : []
-  const scopedLookup = pullRequestsCut && api.scopedIssue ? api.scopedIssue : api.openIssue
-  const unlistedScoped = await mapWithLimit(unlistedScope, CLOSING_LOOKUP_CONCURRENCY, number => scopedLookup(tree, repo, number))
+  const unlistedScoped = await mapWithLimit(unlistedScope, CLOSING_LOOKUP_CONCURRENCY, number => (api.scopedIssue ?? api.openIssue)(tree, repo, number))
   const foundScoped = unlistedScoped.filter(Boolean)
   const openIssues = [...listedOpenIssues, ...foundScoped.map(raw => normalizeIssue(forge, raw))]
-  const scopedClosed = pullRequestsCut ? await api.openlyClosed(tree, foundScoped) : []
+  const scopedClosed = foundScoped.length && api.openlyClosed ? await api.openlyClosed(tree, foundScoped) : { issues: [], pullRequests: [] }
+  const handoff = scopedClosed.pullRequests.find(pullRequest =>
+    state.current &&
+    pullRequest.issue === state.current.issue &&
+    pullRequest.head === branch &&
+    pullRequest.url &&
+    !state.pullRequests[pullRequestKey(pullRequest.url)]
+  )
+  if (handoff) {
+    const { issue } = state.current
+    throw new Failure(`${handoff.url} closes #${issue}, the issue this run is on, but check-pr has not passed it: run check-pr ${handoff.url} ${issue}, then review it (or settle it if you escalated it)`)
+  }
   const listedIssues = new Set(openIssues.map(issue => issue.number))
   const unlisted = issuesCut ? unlistedWaitingIssues({ pullRequests: state.pullRequests, openUrls: open, openIssues: listedIssues }) : []
   const unlistedOpen = await Promise.all(unlisted.map(issue => api.openIssue(tree, repo, issue)))
@@ -443,7 +462,7 @@ const next = async () => {
     }
     throw new Failure(`${url} (closes #${issue}) was opened by this run and is not reviewed yet: run review on it, or settle it if it was escalated`)
   }
-  const closed = [...closing.flatMap(({ issues }) => issues), ...scopedClosed, ...recordedIssues({ pullRequests: state.pullRequests, openUrls: open })]
+  const closed = [...closing.flatMap(({ issues }) => issues), ...scopedClosed.issues, ...recordedIssues({ pullRequests: state.pullRequests, openUrls: open })]
   const queue = rankIssues({ issues: openIssues, closed, me })
   const { ranked, skipped, notOpen } = scopeQueue({ ...queue, scope: state.scope })
   const resumed = ranked.find(issue => issue.number === state.current?.issue)

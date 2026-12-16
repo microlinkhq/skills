@@ -1735,22 +1735,21 @@ test('when GitHub cuts the issue list, next looks up the scoped issues it left o
     'gh api user': { stdout: 'kiko' },
     'gh issue list': { stdout: issues },
     'gh pr list': { stdout: [] },
-    'gh issue view 1500': { stdout: { ...found(1500), closedByPullRequestsReferences: [{ number: 77, repository: { name: 'api', owner: { login: 'acme' } } }] } },
+    'gh issue view 1500': { stdout: { ...found(1500), closedByPullRequestsReferences: [{ number: 9, repository: { name: 'web', owner: { login: 'acme' } } }] } },
+    'gh pr view 9 --repo acme/web ': { stdout: { state: 'OPEN', url: 'https://github.com/acme/web/pull/9', headRefName: 'elsewhere' } },
     'gh issue view 1501': { stdout: { ...found(1501), state: 'CLOSED' } },
     'gh issue view 1502': { stdout: { ...found(1502), url: 'https://github.com/acme/api/pull/1502' } },
     'gh issue view 1503': { code: 1, stderr: 'GraphQL: Could not resolve to an issue or pull request with the number of 1503. (repository.issue)' }
   }
   assert.equal(resolve(['scope', '2', '1500', '1501', '1502', '1503'], replies).status, 0)
   const { json, stderr } = resolve(['next'], replies)
-  assert.deepEqual(json?.upcoming.map(({ number }) => number), [2, 1500], stderr)
+  assert.deepEqual(json?.upcoming.map(({ number }) => number), [2], stderr)
+  assert.deepEqual(json.skipped, [{ number: 1500, reason: 'an open pull request already closes it' }])
   assert.deepEqual(json.notOpen, [1501, 1502, 1503])
   const lookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh issue view')).map(line => line.split(' ')[3])
   assert.deepEqual(lookups.sort(), ['1500', '1501', '1502', '1503'])
-  assert.ok(
-    calls().filter(call => call.join(' ').startsWith('gh issue view')).every(call => !call.join(' ').includes('closedByPullRequestsReferences')),
-    'a whole pull request list needs no closer field'
-  )
-  assert.ok(!calls().some(call => call.join(' ').startsWith('gh pr view')), 'a whole pull request list needs no closing lookup')
+  assert.ok(calls().filter(call => call.join(' ').startsWith('gh issue view')).every(call => call.join(' ').includes('closedByPullRequestsReferences')))
+  assert.ok(calls().some(call => call.join(' ') === 'gh pr view 9 --repo acme/web --json state,url,headRefName'))
   const failing = resolve(['next'], { ...replies, 'gh issue view 1500': { code: 1, stderr: 'HTTP 502: Bad Gateway' } })
   assert.equal(failing.status, 1)
   assert.match(failing.stderr, /502/)
@@ -1782,15 +1781,38 @@ test('when GitHub cuts both lists, a scoped issue it looked up is skipped only w
   assert.ok(json.upcoming.some(({ number }) => number === 1502))
   const prLookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh pr view'))
   assert.deepEqual(prLookups.sort(), [
-    'gh pr view 10 --repo acme/api --json state',
-    'gh pr view 7 --repo acme/api --json state',
-    'gh pr view 8 --repo acme/api --json state',
-    'gh pr view 9 --repo acme/web --json state'
+    'gh pr view 10 --repo acme/api --json state,url,headRefName',
+    'gh pr view 7 --repo acme/api --json state,url,headRefName',
+    'gh pr view 8 --repo acme/api --json state,url,headRefName',
+    'gh pr view 9 --repo acme/web --json state,url,headRefName'
   ])
   assert.ok(calls().filter(call => call.join(' ').startsWith('gh issue view')).every(call => call.join(' ').includes('closedByPullRequestsReferences')))
   const failing = resolve(['next'], { ...replies, 'gh pr view 7 ': { code: 1, stderr: 'HTTP 502: Bad Gateway' } })
   assert.equal(failing.status, 1)
   assert.match(failing.stderr, /502/)
+})
+
+test('next names an unrecorded pull request that closes the current issue when the pull request list leaves it out', t => {
+  const { resolve, setState, state } = setup(t, { remote: 'https://github.com/acme/api.git' })
+  const issues = Array.from({ length: 1000 }, (_, index) => ({ number: index + 1, title: 't', url: `https://github.com/acme/api/issues/${index + 1}`, createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [] }))
+  const pullRequests = Array.from({ length: 1000 }, (_, index) => ({ number: index + 2000, url: `https://github.com/acme/api/pull/${index + 2000}`, headRefName: `b${index}`, closingIssuesReferences: [] }))
+  const url = 'https://github.com/acme/api/pull/7'
+  const replies = head => ({
+    'gh api user': { stdout: 'kiko' },
+    'gh issue list': { stdout: issues },
+    'gh pr list': { stdout: pullRequests },
+    'gh issue view 1500': { stdout: { number: 1500, title: 'scoped', url: 'https://github.com/acme/api/issues/1500', createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [], state: 'OPEN', closedByPullRequestsReferences: [{ number: 7, repository: { name: 'api', owner: { login: 'acme' } } }] } },
+    'gh pr view 7 ': { stdout: { state: 'OPEN', url, headRefName: head } }
+  })
+  setState({ current: { issue: 1500, pickedAt: 1 }, scope: [1500], pullRequests: {} })
+  const owned = resolve(['next'], replies('main'))
+  assert.match(owned.stderr, new RegExp(`${literal(url)} closes #1500, the issue this run is on, but check-pr has not passed it`))
+  assert.equal(state().current.issue, 1500)
+  setState({ current: { issue: 1500, pickedAt: 1 }, scope: [1500], pullRequests: {} })
+  const other = resolve(['next'], replies('other'))
+  assert.equal(other.status, 0, other.stderr)
+  assert.equal(other.json.next, null)
+  assert.equal(state().current, null)
 })
 
 test('next looks up no issue when the list is whole', t => {

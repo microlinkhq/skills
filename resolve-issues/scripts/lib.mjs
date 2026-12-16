@@ -418,10 +418,18 @@ const exactNumber = digits => {
   return Number.isSafeInteger(number) ? number : null
 }
 
+const issueRoute = host => {
+  const canonical = FORGE_HOST_ALIASES[host.toLowerCase()] ?? host.toLowerCase()
+  if (canonical === 'gitlab.com') return GITLAB_ISSUE_PATH
+  if (canonical === 'github.com') return GITHUB_ISSUE_PATH
+  return null
+}
+
 const issueOfUrl = (reference, repo) => {
   if (!URL.canParse(reference)) return null
   const url = new URL(reference)
-  const [, project, number] = url.pathname.match(GITLAB_ISSUE_PATH) ?? url.pathname.match(GITHUB_ISSUE_PATH) ?? []
+  const pattern = issueRoute(url.host)
+  const [, project, number] = pattern ? url.pathname.match(pattern) ?? [] : []
   return number && remoteRepo(`${url.protocol}//${url.host}${project}`) === repo ? exactNumber(number) : null
 }
 
