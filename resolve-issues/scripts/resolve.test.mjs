@@ -1674,11 +1674,11 @@ test('a pull request closed unmerged while it waited on CI is escalated, never d
 test('when GitHub cuts the issue list, next looks up a waiting pull request\'s issue before dropping it', t => {
   const { resolve, setState, state, calls } = setup(t, { remote: 'https://github.com/acme/api.git' })
   const issues = Array.from({ length: 1000 }, (_, index) => ({ number: index + 1, title: 't', url: 'u', createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [] }))
-  const replies = state => ({ 'gh api user': { stdout: 'kiko' }, 'gh issue list': { stdout: issues }, 'gh pr list': { stdout: [] }, 'gh issue view 1500': { stdout: { state } } })
+  const replies = state => ({ 'gh api user': { stdout: 'kiko' }, 'gh issue list': { stdout: issues }, 'gh pr list': { stdout: [] }, 'gh issue view 1500': { stdout: { number: 1500, url: 'https://github.com/acme/api/issues/1500', state } } })
   setState({ pullRequests: { [GITHUB_PR]: { issue: 1500, reviewed: true, stillWaitingOn: 'waiting: CI' }, 'https://github.com/acme/api/pull/6': { issue: 2, reviewed: true, stillWaitingOn: 'waiting: CI' } } })
   assert.match(resolve(['next'], replies('OPEN')).stderr, /is no longer open while it was waiting: CI, and #(2|1500) still is/)
   const lookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh issue view'))
-  assert.deepEqual(lookups, ['gh issue view 1500 --repo acme/api --json state'], 'only the issue missing from the list is looked up')
+  assert.deepEqual(lookups, ['gh issue view 1500 --repo acme/api --json number,title,url,createdAt,labels,assignees,state'], 'only the issue missing from the list is looked up')
   setState({ pullRequests: { [GITHUB_PR]: { issue: 1500, reviewed: true, stillWaitingOn: 'waiting: CI' } } })
   assert.match(resolve(['next'], replies('OPEN')).stderr, /pull\/5 \(closes #1500\) is no longer open while it was waiting: CI, and #1500 still is/)
   const merged = resolve(['next'], replies('CLOSED'))

@@ -292,8 +292,6 @@ const FORGE = {
     issues: (tree, repo) =>
       jsonAsync('gh', ['issue', 'list', '--repo', repoPath(repo), '--state', 'open', '--limit', String(GITHUB_LIMIT), '--json', GITHUB_ISSUE_FIELDS], tree),
     openIssue: githubOpenIssue,
-    issueOpen: async (tree, repo, number) =>
-      (await jsonAsync('gh', ['issue', 'view', String(number), '--repo', repoPath(repo), '--json', 'state'], tree)).state === 'OPEN',
     closed: async (tree, repo) => {
       const pullRequests = await githubOpenPullRequests(tree, repo, 'number,url,headRefName,closingIssuesReferences')
       return pullRequests.map(pr => ({ url: pr.url, head: pr.headRefName, issues: githubClosedIssues(pr.closingIssuesReferences, repo) }))
@@ -380,7 +378,7 @@ const next = async () => {
   const openIssues = [...issues, ...unlistedScoped.filter(Boolean)].map(raw => normalizeIssue(forge, raw))
   const listedIssues = new Set(openIssues.map(issue => issue.number))
   const unlisted = issuesCut ? unlistedWaitingIssues({ pullRequests: state.pullRequests, openUrls: open, openIssues: listedIssues }) : []
-  const unlistedOpen = await Promise.all(unlisted.map(issue => api.issueOpen(tree, repo, issue)))
+  const unlistedOpen = await Promise.all(unlisted.map(issue => api.openIssue(tree, repo, issue)))
   const knownOpenIssues = new Set([...listedIssues, ...unlisted.filter((_, index) => unlistedOpen[index])])
   const [closedUnmerged] = closedWhileWaiting({ pullRequests: state.pullRequests, openUrls: open, openIssues: knownOpenIssues })
   if (closedUnmerged) {
