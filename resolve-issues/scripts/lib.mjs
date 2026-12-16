@@ -407,6 +407,42 @@ export const setAsideIssue = ({ current, skipped }) =>
 
 export const UPCOMING_SHOWN = 5
 
+const ISSUE_NUMBER = /^#?([1-9]\d*)$/
+const ISSUE_URL = /^(.+?)\/(?:-\/(?:issues|work_items)|issues)\/([1-9]\d*)(?:[/?#].*)?$/
+const REFERENCE_SEPARATORS = /[\s,;]+/
+const TRAILING_PUNCTUATION = /[.,;:)]+$/
+
+const issueOf = (reference, repo) => {
+  const number = reference.match(ISSUE_NUMBER)?.[1]
+  if (number) return Number(number)
+  const [, prefix, fromUrl] = reference.match(ISSUE_URL) ?? []
+  return fromUrl && remoteRepo(prefix) === repo ? Number(fromUrl) : null
+}
+
+export const parseIssueScope = (references, repo) => {
+  const issues = new Set()
+  const invalid = []
+  for (const reference of references.flatMap(value => value.split(REFERENCE_SEPARATORS))) {
+    const token = reference.replace(TRAILING_PUNCTUATION, '')
+    if (!token) continue
+    const number = issueOf(token, repo)
+    if (number) issues.add(number)
+    else invalid.push(token)
+  }
+  return { issues: [...issues].sort((a, b) => a - b), invalid }
+}
+
+export const scopeQueue = ({ ranked, skipped, scope }) => {
+  if (!scope) return { ranked, skipped }
+  const inScope = new Set(scope)
+  const listed = new Set([...ranked, ...skipped].map(({ number }) => number))
+  return {
+    ranked: ranked.filter(({ number }) => inScope.has(number)),
+    skipped: skipped.filter(({ number }) => inScope.has(number)),
+    notOpen: scope.filter(number => !listed.has(number))
+  }
+}
+
 export const summarizeQueue = ({ ranked, skipped }) => ({
   candidates: ranked.length,
   upcoming: ranked.slice(0, UPCOMING_SHOWN).map(({ number, title, priority, bug }) => ({ number, title, priority, bug })),

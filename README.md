@@ -101,7 +101,7 @@ Drives each pull request it is given to an empty code review and an empty simpli
 
 > `npx -y skills add microlinkhq/skills/resolve-issues`
 
-Works through a repository's open GitHub or GitLab issues on its own, most urgent first: fixes one issue per pull request, has another agent review each pull request with the loop-review skill through Orca, which squash-merges each one once every comment is addressed. An issue that needs a person's decision becomes a draft pull request, or a labeled issue comment when there is no code yet, saying what is done, what remains and what to decide, and the run moves on. Bugs found on the way become new issues, not extra changes. Use when the user invokes /resolve-issues.
+Works through a repository's open GitHub or GitLab issues on its own, most urgent first, or only the issues named after the command (`/resolve-issues work on #231 and #232`): fixes one issue per pull request, has another agent review each pull request with the loop-review skill through Orca, which squash-merges each one once every comment is addressed. An issue that needs a person's decision becomes a draft pull request, or a labeled issue comment when there is no code yet, saying what is done, what remains and what to decide, and the run moves on. Bugs found on the way become new issues, not extra changes. Use when the user invokes /resolve-issues.
 
 ### seo-link-building
 

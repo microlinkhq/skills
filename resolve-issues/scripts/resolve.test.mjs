@@ -1274,6 +1274,33 @@ test('next refuses to move on when an open pull request closes its issue but che
   assert.equal(resolve(['next'], GITLAB_WITH_OPEN([5], { 5: [2] })).status, 0)
 })
 
+test('scope keeps next on the named issues, after a compaction too, until scope --all', t => {
+  const { resolve, state } = setup(t)
+  const scoped = resolve(['scope', '#2', 'https://gitlab.com/acme/api/-/work_items/1,', '7'], GITLAB_NEXT)
+  assert.deepEqual(scoped.json, { scope: [1, 2, 7] }, scoped.stderr)
+  assert.deepEqual(state().scope, [1, 2, 7])
+  const { json, stderr } = resolve(['next'], GITLAB_NEXT)
+  assert.equal(json?.next.number, 2, stderr)
+  assert.equal(json.candidates, 2)
+  assert.deepEqual(json.upcoming.map(({ number }) => number), [2, 1])
+  assert.deepEqual(json.skipped, [])
+  assert.deepEqual(json.scope, [1, 2, 7])
+  assert.deepEqual(json.notOpen, [7])
+  assert.deepEqual(resolve(['scope', '--all'], GITLAB_NEXT).json, { scope: null })
+  const unscoped = resolve(['next'], GITLAB_NEXT).json
+  assert.equal(unscoped.candidates, 3)
+  assert.equal(unscoped.scope, undefined)
+})
+
+test('scope refuses what is not an issue of this repo, and an empty list', t => {
+  const { resolve, state } = setup(t)
+  const other = resolve(['scope', '2', 'https://gitlab.com/acme/web/-/issues/3'], GITLAB_NEXT)
+  assert.equal(other.status, 1)
+  assert.match(other.stderr, /not an issue of gitlab\.com\/acme\/api: https:\/\/gitlab\.com\/acme\/web\/-\/issues\/3/)
+  assert.equal(resolve(['scope'], GITLAB_NEXT).status, 1)
+  assert.equal(state()?.scope, undefined)
+})
+
 test('next keeps handing back its issue over a more urgent one filed since', t => {
   const { resolve, setState, state } = setup(t)
   setState({ current: { issue: 1, pickedAt: 7 } })

@@ -43,6 +43,8 @@ import {
   pullRequestKey,
   pullRequestRepo,
   rankIssues,
+  parseIssueScope,
+  scopeQueue,
   remoteRepo,
   REVIEW_CAP_SECONDS,
   reviewerState,
@@ -77,6 +79,7 @@ const GIT_IN_PROGRESS = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_P
 const USAGE = `usage:
   resolve.mjs preflight
   resolve.mjs next
+  resolve.mjs scope <issue number or url>... | --all
   resolve.mjs check-pr <pull request url> <issue number>
   resolve.mjs review <pull request url> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
   resolve.mjs review-upstream <pull request url> <workspace> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
@@ -187,7 +190,7 @@ const refuseReviewWorkspace = marker => {
 
 const treeContext = tree => ({ tree, gitPath: path => resolvePath(tree, runOrFail('git', ['rev-parse', '--git-path', path], tree)) })
 
-const EMPTY_STATE = { current: null, review: null, stopped: null, reviews: {}, pullRequests: {}, upstream: {} }
+const EMPTY_STATE = { scope: null, current: null, review: null, stopped: null, reviews: {}, pullRequests: {}, upstream: {} }
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -381,7 +384,7 @@ const next = async () => {
     throw new Failure(`${url} (closes #${issue}) was opened by this run and is not reviewed yet: run review on it, or settle it if it was escalated`)
   }
   const closed = [...closing.flatMap(({ issues }) => issues), ...recordedIssues({ pullRequests: state.pullRequests, openUrls: open })]
-  const { ranked, skipped } = rankIssues({ issues: openIssues, closed, me })
+  const { ranked, skipped, notOpen } = scopeQueue({ ...rankIssues({ issues: openIssues, closed, me }), scope: state.scope })
   const resumed = ranked.find(issue => issue.number === state.current?.issue)
   const dirty = isDirty(tree)
   if (dirty && !resumed) {
@@ -398,12 +401,26 @@ const next = async () => {
   return {
     repo,
     next: chosen,
+    ...(state.scope && { scope: state.scope, notOpen }),
     ...(resumed && { resumed: true, dirty }),
     ...(setAside && { setAside }),
     ...summarizeQueue({ ranked, skipped }),
     ...(stillWaiting(pullRequests).length && { stillWaiting: stillWaiting(pullRequests) }),
     ...(truncated && { truncated: true })
   }
+}
+
+const setScope = (references, all) => {
+  const { repo, stateFile } = checkout()
+  if (all) {
+    writeState(stateFile, { ...readState(stateFile), scope: null })
+    return { scope: null }
+  }
+  const { issues, invalid } = parseIssueScope(references, repo)
+  if (invalid.length) throw new Failure(`not an issue of ${repo}: ${invalid.join(', ')}`)
+  if (!issues.length) throw new Failure('name the issues to work on (numbers or issue URLs), or pass --all to work on every open issue')
+  writeState(stateFile, { ...readState(stateFile), scope: issues })
+  return { scope: issues }
 }
 
 const commitsOnlyIn = (tree, range) => Number(runOrFail('git', ['rev-list', '--count', ...range], tree))
@@ -1137,6 +1154,7 @@ const preflight = () => {
 const COMMANDS = {
   preflight: () => preflight(),
   next: () => next(),
+  scope: (references, values) => setScope(references, values.all),
   'check-pr': ([url, issue]) => checkPullRequest(url, issue),
   review: ([url], values) => review(url, values),
   'review-upstream': (args, values) => reviewUpstream(args, values),
@@ -1158,7 +1176,8 @@ const main = async () => {
       'retry-launch': { type: 'string' },
       'max-seconds': { type: 'string' },
       'abandon-launch': { type: 'boolean' },
-      waiting: { type: 'boolean' }
+      waiting: { type: 'boolean' },
+      all: { type: 'boolean' }
     }
   })
   const [subcommand, ...rest] = positionals

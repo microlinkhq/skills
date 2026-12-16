@@ -24,6 +24,8 @@ import {
   waitsOnCi,
   reviewFinished,
   rankIssues,
+  parseIssueScope,
+  scopeQueue,
   remoteRepo,
   REVIEW_CAP_SECONDS,
   reviewerState,
@@ -196,6 +198,31 @@ test('rankIssues skips issues a person must act on first', () => {
     [2, 'labeled as waiting on a person'],
     [3, 'assigned to someone']
   ])
+})
+
+test('parseIssueScope reads numbers, #numbers and issue URLs of this repo, in any separators', () => {
+  assert.deepEqual(
+    parseIssueScope(
+      ['#231,', '232', 'https://gitlab.com/acme/api/-/work_items/254', 'https://gitlab.com/acme/api/-/issues/255#note_1', 'https://github.com/acme/api/issues/9', '232'],
+      'gitlab.com/acme/api'
+    ),
+    { issues: [231, 232, 254, 255], invalid: ['https://github.com/acme/api/issues/9'] }
+  )
+  assert.deepEqual(parseIssueScope(['https://github.com/Acme/API/issues/7'], 'github.com/acme/api'), { issues: [7], invalid: [] })
+  assert.deepEqual(parseIssueScope(['these', 'issues', '0'], 'github.com/acme/api'), { issues: [], invalid: ['these', 'issues', '0'] })
+})
+
+test('scopeQueue keeps only the scoped issues, in urgency order, and names the ones that are not open', () => {
+  const queue = rankIssues({
+    me: 'kiko',
+    closed: [3],
+    issues: [issue(1, ['priority::low']), issue(2, ['priority::high']), issue(3), issue(4)]
+  })
+  const scoped = scopeQueue({ ...queue, scope: [1, 2, 3, 9] })
+  assert.deepEqual(order(scoped), [2, 1])
+  assert.deepEqual(scoped.skipped.map(({ number }) => number), [3])
+  assert.deepEqual(scoped.notOpen, [9])
+  assert.deepEqual(scopeQueue({ ...queue, scope: null }), queue)
 })
 
 test('installedSkillName finds loop-review under whatever prefix it was installed with', t => {
