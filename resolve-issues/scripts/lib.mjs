@@ -408,15 +408,25 @@ export const setAsideIssue = ({ current, skipped }) =>
 export const UPCOMING_SHOWN = 5
 
 const ISSUE_NUMBER = /^#?([1-9]\d*)$/
-const ISSUE_URL = /^(.+?)\/(?:-\/(?:issues(?:\/incident)?|work_items)|issues)\/([1-9]\d*)(?:[/?#].*)?$/
+const ISSUE_PATH = /^(.+?)\/(?:-\/(?:issues(?:\/incident)?|work_items)|issues)\/([1-9]\d*)(?:\/.*)?$/
 const REFERENCE_SEPARATORS = /[\s,;]+/
 const SURROUNDING_PUNCTUATION = /^\(+|[.:)]+$/g
 
+const exactNumber = digits => {
+  const number = Number(digits)
+  return Number.isSafeInteger(number) ? number : null
+}
+
+const issueOfUrl = (reference, repo) => {
+  if (!URL.canParse(reference)) return null
+  const url = new URL(reference)
+  const [, project, number] = url.pathname.match(ISSUE_PATH) ?? []
+  return number && remoteRepo(`${url.protocol}//${url.host}${project}`) === repo ? exactNumber(number) : null
+}
+
 const issueOf = (reference, repo) => {
   const number = reference.match(ISSUE_NUMBER)?.[1]
-  if (number) return Number(number)
-  const [, prefix, fromUrl] = reference.match(ISSUE_URL) ?? []
-  return fromUrl && remoteRepo(prefix) === repo ? Number(fromUrl) : null
+  return number ? exactNumber(number) : issueOfUrl(reference, repo)
 }
 
 export const parseIssueScope = (references, repo) => {

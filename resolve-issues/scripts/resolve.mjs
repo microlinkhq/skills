@@ -278,12 +278,23 @@ const GITHUB_ISSUE_NOT_FOUND = /could not resolve to an issue/i
 
 const githubOpenIssue = async (tree, repo, number) => {
   try {
-    const issue = await jsonAsync('gh', ['issue', 'view', String(number), '--repo', repoPath(repo), '--json', `${GITHUB_ISSUE_FIELDS},state`], tree)
+    const issue = await jsonAsync('gh', ['issue', 'view', String(number), '--repo', repoPath(repo), '--json', `${GITHUB_ISSUE_FIELDS},state,closedByPullRequestsReferences`], tree)
     return issue.state === 'OPEN' && /\/issues\/\d+$/.test(issue.url) ? issue : null
   } catch (error) {
     if (GITHUB_ISSUE_NOT_FOUND.test(error.message)) return null
     throw error
   }
+}
+
+const githubPullRequestOpen = async (tree, repo, number) =>
+  (await jsonAsync('gh', ['pr', 'view', String(number), '--repo', repoPath(repo), '--json', 'state'], tree)).state === 'OPEN'
+
+const githubIssuesWithOpenClosingPullRequest = async (tree, repo, issues) => {
+  const links = issues.flatMap(issue => githubClosedIssues(issue.closedByPullRequestsReferences, repo).map(pullRequest => ({ issue: issue.number, pullRequest })))
+  const pullRequests = [...new Set(links.map(({ pullRequest }) => pullRequest))]
+  const open = await mapWithLimit(pullRequests, CLOSING_LOOKUP_CONCURRENCY, pullRequest => githubPullRequestOpen(tree, repo, pullRequest))
+  const openPullRequests = new Set(pullRequests.filter((_, index) => open[index]))
+  return [...new Set(links.filter(({ pullRequest }) => openPullRequests.has(pullRequest)).map(({ issue }) => issue))]
 }
 
 const FORGE = {
@@ -292,6 +303,7 @@ const FORGE = {
     issues: (tree, repo) =>
       jsonAsync('gh', ['issue', 'list', '--repo', repoPath(repo), '--state', 'open', '--limit', String(GITHUB_LIMIT), '--json', GITHUB_ISSUE_FIELDS], tree),
     openIssue: githubOpenIssue,
+    openlyClosed: githubIssuesWithOpenClosingPullRequest,
     closed: async (tree, repo) => {
       const pullRequests = await githubOpenPullRequests(tree, repo, 'number,url,headRefName,closingIssuesReferences')
       return pullRequests.map(pr => ({ url: pr.url, head: pr.headRefName, issues: githubClosedIssues(pr.closingIssuesReferences, repo) }))
@@ -376,7 +388,9 @@ const next = async () => {
   const listedNumbers = new Set(listedOpenIssues.map(({ number }) => number))
   const unlistedScope = issuesCut && state.scope ? state.scope.filter(number => !listedNumbers.has(number)) : []
   const unlistedScoped = await mapWithLimit(unlistedScope, CLOSING_LOOKUP_CONCURRENCY, number => api.openIssue(tree, repo, number))
-  const openIssues = [...listedOpenIssues, ...unlistedScoped.filter(Boolean).map(raw => normalizeIssue(forge, raw))]
+  const foundScoped = unlistedScoped.filter(Boolean)
+  const openIssues = [...listedOpenIssues, ...foundScoped.map(raw => normalizeIssue(forge, raw))]
+  const scopedClosed = pullRequestsCut && foundScoped.length ? await api.openlyClosed(tree, repo, foundScoped) : []
   const listedIssues = new Set(openIssues.map(issue => issue.number))
   const unlisted = issuesCut ? unlistedWaitingIssues({ pullRequests: state.pullRequests, openUrls: open, openIssues: listedIssues }) : []
   const unlistedOpen = await Promise.all(unlisted.map(issue => api.openIssue(tree, repo, issue)))
@@ -397,16 +411,17 @@ const next = async () => {
     }
     throw new Failure(`${url} (closes #${issue}) was opened by this run and is not reviewed yet: run review on it, or settle it if it was escalated`)
   }
-  const closed = [...closing.flatMap(({ issues }) => issues), ...recordedIssues({ pullRequests: state.pullRequests, openUrls: open })]
-  const { ranked, skipped, notOpen } = scopeQueue({ ...rankIssues({ issues: openIssues, closed, me }), scope: state.scope })
+  const closed = [...closing.flatMap(({ issues }) => issues), ...scopedClosed, ...recordedIssues({ pullRequests: state.pullRequests, openUrls: open })]
+  const queue = rankIssues({ issues: openIssues, closed, me })
+  const { ranked, skipped, notOpen } = scopeQueue({ ...queue, scope: state.scope })
   const resumed = ranked.find(issue => issue.number === state.current?.issue)
   const dirty = isDirty(tree)
   if (dirty && !resumed) {
-    const lost = state.current && skipped.find(issue => issue.number === state.current.issue)
+    const lost = state.current && queue.skipped.find(issue => issue.number === state.current.issue)
     const why = lost ? `#${lost.number}, the issue this run was on, is no longer available (${lost.reason})` : 'they belong to no open issue of this run'
     throw new Failure(`${tree} has uncommitted changes, and ${why}: commit them where they belong, or run save-leftovers (never git stash)`)
   }
-  const setAside = setAsideIssue({ current: state.current, skipped })
+  const setAside = setAsideIssue({ current: state.current, skipped: queue.skipped })
   const chosen = resumed ?? ranked[0] ?? null
   const latest = readState(stateFile)
   refuseUnfinishedReview(latest)

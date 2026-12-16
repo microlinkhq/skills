@@ -222,6 +222,10 @@ test('parseIssueScope reads numbers, #numbers and issue URLs of this repo, in an
   assert.deepEqual(parseIssueScope(['https://gitlab.com/acme/api/-/issues/incident/11'], 'gitlab.com/acme/api'), { issues: [11], invalid: [] })
   assert.deepEqual(parseIssueScope(['https://www.github.com/acme/api/issues/12'], 'github.com/acme/api'), { issues: [12], invalid: [] })
   assert.deepEqual(parseIssueScope(['https://www.gitlab.com/acme/api/-/issues/13'], 'gitlab.com/acme/api'), { issues: [13], invalid: [] })
+  const unsafe = ['9007199254740993', '#9007199254740993', '1'.repeat(400), 'https://github.com/acme/api/issues/9007199254740993']
+  assert.deepEqual(parseIssueScope(unsafe, 'github.com/acme/api'), { issues: [], invalid: unsafe })
+  const notIssuePaths = ['https://github.com/acme/api?next=/issues/231', 'https://github.com/acme/api#/issues/232', 'https://github.com/acme/api/pull/5?from=/issues/6']
+  assert.deepEqual(parseIssueScope(notIssuePaths, 'github.com/acme/api'), { issues: [], invalid: notIssuePaths })
 })
 
 test('scopeQueue keeps only the scoped issues, in urgency order, and names the ones that are not open', () => {

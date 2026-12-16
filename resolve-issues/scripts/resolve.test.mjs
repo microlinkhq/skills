@@ -1449,13 +1449,20 @@ test('next treats a pull request another session opened for its issue as taken, 
 })
 
 test('next names the current issue when a label set it aside, so its record can be checked', t => {
-  const { resolve, setState } = setup(t)
+  const { resolve, setState, state, tree } = setup(t)
   setState({ current: { issue: 2, pickedAt: 1 } })
   const labeled = { ...GITLAB_NEXT, 'glab api --paginate projects/acme%2Fapi/issues': { stdout: [gitlabIssue(2, ['needs input']), gitlabIssue(4, [])] } }
   const result = resolve(['next'], labeled).json
   assert.deepEqual([result.setAside, result.next.number], [2, 4])
   setState({ current: { issue: 4, pickedAt: 1 } })
   assert.equal(resolve(['next'], labeled).json.setAside, undefined)
+  setState({ current: { issue: 2, pickedAt: 1 } })
+  assert.equal(resolve(['scope', '4'], labeled).status, 0)
+  const scoped = resolve(['next'], labeled).json
+  assert.deepEqual([scoped.setAside, scoped.next.number, scoped.skipped], [2, 4, []])
+  setState({ ...state(), current: { issue: 2, pickedAt: 1 } })
+  writeFileSync(join(tree, 'fix.js'), 'work in progress')
+  assert.match(resolve(['next'], labeled).stderr, /#2, the issue this run was on, is no longer available \(labeled as waiting on a person\)/)
 })
 
 test('review invokes loop-review with the sigil of the reviewer it launches', t => {
@@ -1712,7 +1719,7 @@ test('when GitHub cuts the issue list, next looks up a waiting pull request\'s i
   setState({ pullRequests: { [GITHUB_PR]: { issue: 1500, reviewed: true, stillWaitingOn: 'waiting: CI' }, 'https://github.com/acme/api/pull/6': { issue: 2, reviewed: true, stillWaitingOn: 'waiting: CI' } } })
   assert.match(resolve(['next'], replies('OPEN')).stderr, /is no longer open while it was waiting: CI, and #(2|1500) still is/)
   const lookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh issue view'))
-  assert.deepEqual(lookups, ['gh issue view 1500 --repo acme/api --json number,title,url,createdAt,labels,assignees,state'], 'only the issue missing from the list is looked up')
+  assert.deepEqual(lookups, ['gh issue view 1500 --repo acme/api --json number,title,url,createdAt,labels,assignees,state,closedByPullRequestsReferences'], 'only the issue missing from the list is looked up')
   setState({ pullRequests: { [GITHUB_PR]: { issue: 1500, reviewed: true, stillWaitingOn: 'waiting: CI' } } })
   assert.match(resolve(['next'], replies('OPEN')).stderr, /pull\/5 \(closes #1500\) is no longer open while it was waiting: CI, and #1500 still is/)
   const merged = resolve(['next'], replies('CLOSED'))
@@ -1739,9 +1746,33 @@ test('when GitHub cuts the issue list, next looks up the scoped issues it left o
   assert.deepEqual(json.notOpen, [1501, 1502, 1503])
   const lookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh issue view')).map(line => line.split(' ')[3])
   assert.deepEqual(lookups.sort(), ['1500', '1501', '1502', '1503'])
+  assert.ok(!calls().some(call => call.join(' ').startsWith('gh pr view')), 'a whole pull request list needs no closing lookup')
   const failing = resolve(['next'], { ...replies, 'gh issue view 1500': { code: 1, stderr: 'HTTP 502: Bad Gateway' } })
   assert.equal(failing.status, 1)
   assert.match(failing.stderr, /502/)
+})
+
+test('when GitHub cuts both lists, a scoped issue it looked up is skipped only while an open pull request closes it', t => {
+  const { resolve, calls } = setup(t, { remote: 'https://github.com/acme/api.git' })
+  const issues = Array.from({ length: 1000 }, (_, index) => ({ number: index + 1, title: 't', url: `https://github.com/acme/api/issues/${index + 1}`, createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [] }))
+  const pullRequests = Array.from({ length: 1000 }, (_, index) => ({ number: index + 2000, url: `https://github.com/acme/api/pull/${index + 2000}`, headRefName: `b${index}`, closingIssuesReferences: [] }))
+  const sameRepo = number => ({ number, repository: { name: 'api', owner: { login: 'acme' } } })
+  const found = (number, closers) => ({ number, title: 'scoped', url: `https://github.com/acme/api/issues/${number}`, createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [], state: 'OPEN', closedByPullRequestsReferences: closers })
+  const replies = {
+    'gh api user': { stdout: 'kiko' },
+    'gh issue list': { stdout: issues },
+    'gh pr list': { stdout: pullRequests },
+    'gh issue view 1500': { stdout: found(1500, [sameRepo(7)]) },
+    'gh issue view 1501': { stdout: found(1501, [sameRepo(8), { number: 9, repository: { name: 'web', owner: { login: 'acme' } } }]) },
+    'gh pr view 7 ': { stdout: { state: 'OPEN' } },
+    'gh pr view 8 ': { stdout: { state: 'MERGED' } }
+  }
+  assert.equal(resolve(['scope', '1500', '1501'], replies).status, 0)
+  const { json, stderr } = resolve(['next'], replies)
+  assert.equal(json?.next.number, 1501, stderr)
+  assert.deepEqual(json.skipped, [{ number: 1500, reason: 'an open pull request already closes it' }])
+  const prLookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh pr view')).map(line => line.split(' ')[3])
+  assert.deepEqual(prLookups.sort(), ['7', '8'])
 })
 
 test('next looks up no issue when the list is whole', t => {
