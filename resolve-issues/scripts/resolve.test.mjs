@@ -1735,6 +1735,7 @@ test('when GitHub cuts the issue list, next looks up the scoped issues it left o
     'gh api user': { stdout: 'kiko' },
     'gh issue list': { stdout: issues },
     'gh pr list': { stdout: [] },
+    'gh issue view 2': { stdout: { ...found(2), closedByPullRequestsReferences: [] } },
     'gh issue view 1500': { stdout: { ...found(1500), closedByPullRequestsReferences: [{ number: 9, repository: { name: 'web', owner: { login: 'acme' } } }] } },
     'gh pr view 9 --repo acme/web ': { stdout: { state: 'OPEN', url: 'https://github.com/acme/web/pull/9', headRefName: 'elsewhere' } },
     'gh issue view 1501': { stdout: { ...found(1501), state: 'CLOSED' } },
@@ -1747,7 +1748,7 @@ test('when GitHub cuts the issue list, next looks up the scoped issues it left o
   assert.deepEqual(json.skipped, [{ number: 1500, reason: 'an open pull request already closes it' }])
   assert.deepEqual(json.notOpen, [1501, 1502, 1503])
   const lookups = calls().map(call => call.join(' ')).filter(line => line.startsWith('gh issue view')).map(line => line.split(' ')[3])
-  assert.deepEqual(lookups.sort(), ['1500', '1501', '1502', '1503'])
+  assert.deepEqual(lookups.sort(), ['1500', '1501', '1502', '1503', '2'])
   assert.ok(calls().filter(call => call.join(' ').startsWith('gh issue view')).every(call => call.join(' ').includes('closedByPullRequestsReferences')))
   assert.ok(calls().some(call => call.join(' ') === 'gh pr view 9 --repo acme/web --json state,url,headRefName,isCrossRepository'))
   const failing = resolve(['next'], { ...replies, 'gh issue view 1500': { code: 1, stderr: 'HTTP 502: Bad Gateway' } })
@@ -1876,6 +1877,41 @@ test('next still demands check-pr for the current issue when the scope no longer
   assert.equal(state().current.issue, 1500)
 })
 
+test('next demands check-pr for a listed current issue when the pull request list leaves its pull request out', t => {
+  const { resolve, setState, state, calls } = setup(t, { remote: 'https://github.com/acme/api.git' })
+  const issues = Array.from({ length: 1000 }, (_, index) => ({ number: index + 1, title: 't', url: `https://github.com/acme/api/issues/${index + 1}`, createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [] }))
+  const pullRequests = Array.from({ length: 1000 }, (_, index) => ({ number: index + 2000, url: `https://github.com/acme/api/pull/${index + 2000}`, headRefName: `b${index}`, closingIssuesReferences: [] }))
+  const url = 'https://github.com/acme/api/pull/7'
+  setState({ current: { issue: 2, pickedAt: 1 }, scope: null, pullRequests: {} })
+  const kept = resolve(['next'], {
+    'gh api user': { stdout: 'kiko' },
+    'gh issue list': { stdout: issues },
+    'gh pr list': { stdout: pullRequests },
+    'gh issue view 2': { stdout: { number: 2, title: 't', url: 'https://github.com/acme/api/issues/2', createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [], state: 'OPEN', closedByPullRequestsReferences: [{ number: 7, repository: { name: 'api', owner: { login: 'acme' } } }] } },
+    'gh pr view 7 ': { stdout: { state: 'OPEN', url, headRefName: 'main', isCrossRepository: false } }
+  })
+  assert.match(kept.stderr, new RegExp(`${literal(url)} closes #2, the issue this run is on, but check-pr has not passed it`))
+  assert.equal(state().current.issue, 2)
+  assert.ok(calls().some(call => call.join(' ').startsWith('gh issue view 2')))
+})
+
+test('next skips a listed scoped issue that an open pull request in another repository closes', t => {
+  const { resolve, calls } = setup(t, { remote: 'https://github.com/acme/api.git' })
+  const issue = { number: 2, title: 't', url: 'https://github.com/acme/api/issues/2', createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [] }
+  assert.equal(resolve(['scope', '2'], {}).status, 0)
+  const skipped = resolve(['next'], {
+    'gh api user': { stdout: 'kiko' },
+    'gh issue list': { stdout: [issue] },
+    'gh pr list': { stdout: [] },
+    'gh issue view 2': { stdout: { ...issue, state: 'OPEN', closedByPullRequestsReferences: [{ number: 9, repository: { name: 'web', owner: { login: 'acme' } } }] } },
+    'gh pr view 9 --repo acme/web ': { stdout: { state: 'OPEN', url: 'https://github.com/acme/web/pull/9', headRefName: 'elsewhere', isCrossRepository: false } }
+  })
+  assert.equal(skipped.status, 0, skipped.stderr)
+  assert.equal(skipped.json.next, null)
+  assert.deepEqual(skipped.json.skipped, [{ number: 2, reason: 'an open pull request already closes it' }])
+  assert.ok(calls().some(call => call.join(' ') === 'gh pr view 9 --repo acme/web --json state,url,headRefName,isCrossRepository'))
+})
+
 test('next still names a labeled current issue the new scope leaves out of the cut list', t => {
   const { resolve, setState, calls } = setup(t, { remote: 'https://github.com/acme/api.git' })
   const issues = Array.from({ length: 1000 }, (_, index) => ({ number: index + 1, title: 't', url: `https://github.com/acme/api/issues/${index + 1}`, createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [] }))
@@ -1884,6 +1920,7 @@ test('next still names a labeled current issue the new scope leaves out of the c
     'gh api user': { stdout: 'kiko' },
     'gh issue list': { stdout: issues },
     'gh pr list': { stdout: [] },
+    'gh issue view 1': { stdout: { number: 1, title: 't', url: 'https://github.com/acme/api/issues/1', createdAt: '2026-11-01T00:00:00Z', labels: [], assignees: [], state: 'OPEN', closedByPullRequestsReferences: [] } },
     'gh issue view 1500': { stdout: { number: 1500, title: 'scoped', url: 'https://github.com/acme/api/issues/1500', createdAt: '2026-11-01T00:00:00Z', labels: [{ name: 'needs input' }], assignees: [], state: 'OPEN', closedByPullRequestsReferences: [] } }
   })
   assert.equal(result.status, 0, result.stderr)

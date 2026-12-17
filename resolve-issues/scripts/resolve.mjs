@@ -429,9 +429,12 @@ const next = async () => {
   const unlistedScope = issuesCut && state.scope ? state.scope.filter(number => !listedNumbers.has(number)) : []
   const omittedCurrent = issuesCut && state.current && !listedNumbers.has(state.current.issue) ? [state.current.issue] : []
   const unlistedNumbers = [...new Set([...omittedCurrent, ...unlistedScope])]
-  const unlistedScoped = await mapWithLimit(unlistedNumbers, CLOSING_LOOKUP_CONCURRENCY, number => (api.scopedIssue ?? api.openIssue)(tree, repo, number))
-  const foundScoped = unlistedScoped.filter(Boolean)
-  const openIssues = [...listedOpenIssues, ...foundScoped.map(raw => normalizeIssue(forge, raw))]
+  const listedScope = api.openlyClosed && state.scope ? state.scope.filter(number => listedNumbers.has(number)) : []
+  const listedCurrent = api.openlyClosed && pullRequestsCut && state.current && listedNumbers.has(state.current.issue) ? [state.current.issue] : []
+  const closerNumbers = [...new Set([...unlistedNumbers, ...listedScope, ...listedCurrent])]
+  const fetchedScoped = await mapWithLimit(closerNumbers, CLOSING_LOOKUP_CONCURRENCY, number => (api.scopedIssue ?? api.openIssue)(tree, repo, number))
+  const foundScoped = fetchedScoped.filter(Boolean)
+  const openIssues = [...listedOpenIssues, ...foundScoped.filter(raw => !listedNumbers.has(normalizeIssue(forge, raw).number)).map(raw => normalizeIssue(forge, raw))]
   const scopedClosed = foundScoped.length && api.openlyClosed ? await api.openlyClosed(tree, foundScoped) : { issues: [], pullRequests: [] }
   const handoff = scopedClosed.pullRequests.find(pullRequest =>
     state.current &&
