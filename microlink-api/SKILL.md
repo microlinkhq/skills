@@ -64,6 +64,7 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 | Metadata | `url` (`meta` defaults to `true`) | `data.title`, `description`, `author`, `publisher`, `date`, `lang`, `url`, `image`, `logo` — each may be `null` |
 | One metadata field | `filter=title,description,image.url` | those fields only |
 | Logo | included in metadata; `meta.logo.square=true` for the icon | `data.logo` (asset or `null`) |
+| Design (logo variants, colors, fonts, layout, components) | `brand=true`; leave a group out with `brand.components=false` | `data.brand` (`colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`). With another group on, an image, a video, or a PDF returns `null`. A logo-only brand returns `colorScheme` and `logo` |
 | Screenshot | `screenshot=true` | `data.screenshot` |
 | PDF | `pdf=true` | `data.pdf` |
 | Video / audio source | `video=true` / `audio=true` | `data.video` / `data.audio` (asset or `null`) |
@@ -95,6 +96,7 @@ Copy-paste requests: [common-workflows](common-workflows/README.md).
 
 - `screenshot` / `screenshot.*`: page image under `data.screenshot` (`url`, `type`, `width`, `height`, `size`, `size_pretty`)
 - `pdf` / `pdf.*`: PDF under `data.pdf`
+- `brand` / `brand.<group>`: design under `data.brand` (`colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`). A group set to `false` is left out. `prerender=false` is `EINVALQUERY` when any group but `logo` is on
 - `video`, `audio`: playable source under `data.video` / `data.audio`
 - `iframe`: oEmbed under `data.iframe`. Limits: `iframe.maxWidth`, `iframe.maxHeight`.
 - `insights.technologies`, `insights.lighthouse`: turn one on and the other off. Lighthouse keys: `onlyCategories`, `onlyAudits`, `skipAudits`, `output` (`insights.lighthouse.onlyCategories`).
@@ -272,7 +274,7 @@ Resource errors: `TimeoutError`, `CpuTimeError`, `MemoryError`, `CodeSizeError`,
 <img src="https://api.microlink.io/?url=https://example.com&screenshot=true&meta=false&embed=screenshot.url">
 ```
 
-Paths: `screenshot.url`, `pdf.url`, `image.url`, `logo.url`, `video.url`.
+Paths: `screenshot.url`, `pdf.url`, `image.url`, `logo.url`, `video.url`, `brand.logo.icon.url`.
 
 ## Errors
 

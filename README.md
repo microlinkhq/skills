@@ -29,7 +29,7 @@ Create project-local skills for Cursor and Claude Code when users ask to create,
 
 > `npx -y skills add microlinkhq/skills/microlink`
 
-Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo, embed, or structured data with the Microlink API, which renders JavaScript-heavy pages in a real browser. Complete reference for return shapes, options, CLI, and when to run a method over HTTP or MCP. Use when the user mentions screenshots or PDFs of web pages, URL to Markdown for LLMs, link preview metadata (title, description, image), scraping JavaScript-rendered pages, Microlink, microlink.io, api.microlink.io, embed URLs, the microlink CLI, or wiring Microlink into an assistant, or wants to report a Microlink bug or feedback. This file is enough to call any product. Runs products through the Microlink MCP tools when they are loaded, and over HTTP when they are not.
+Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo, brand design, embed, or structured data with the Microlink API, which renders JavaScript-heavy pages in a real browser. Complete reference for return shapes, options, CLI, and when to run a method over HTTP or MCP. Use when the user mentions screenshots or PDFs of web pages, URL to Markdown for LLMs, link preview metadata (title, description, image), a site's design (colors, fonts, layout, DESIGN.md), scraping JavaScript-rendered pages, Microlink, microlink.io, api.microlink.io, embed URLs, the microlink CLI, or wiring Microlink into an assistant, or wants to report a Microlink bug or feedback. This file is enough to call any product. Runs products through the Microlink MCP tools when they are loaded, and over HTTP when they are not.
 
 ### unavatar-api
 
