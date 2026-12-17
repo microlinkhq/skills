@@ -15,8 +15,8 @@ const between = (text, start, end) => {
   return text.slice(from, to)
 }
 
-test('brand docs name every group, the prerender allow, and the MCP gap', () => {
-  const brand = between(read('microlink/SKILL.md'), '### brand', '### embed')
+test('brand docs name every group, the prerender allow, and the MCP tool', () => {
+  const brand = between(read('microlink/SKILL.md'), '### brand(url, options)', '### embed')
   for (const group of GROUPS) assert.match(brand, new RegExp('`' + group + '`'))
   assert.match(
     brand,
@@ -27,7 +27,12 @@ test('brand docs name every group, the prerender allow, and the MCP gap', () => 
   assert.match(brand, /A logo-only brand returns `colorScheme` and `logo` for an image, a video, or a PDF/)
   assert.match(brand, /`colors.variables` keeps the declared value/)
   assert.match(brand, /`microlink_metadata` rejects `brand`/)
-  assert.match(brand, /has no brand tool/)
+  assert.match(brand, /microlink\.brand\('https:\/\/stripe\.com', \{\n  logo: false,\n  components: false\n\}\)/)
+  assert.match(brand, /`microlink_brand` takes the same group booleans plus `colorScheme`/)
+  assert.doesNotMatch(brand, /no brand tool/)
+  assert.match(read('microlink/SKILL.md'), /\| Design: logo variants, colors, fonts, layout, components \| `brand\(url\)` \|/)
+  assert.match(read('microlink/SKILL.md'), /npx microlink\.io brand https:\/\/stripe\.com --colorScheme=dark --no-components/)
+  assert.match(read('microlink-mcp/SKILL.md'), /\| `microlink_brand` \| `brand\(url\)` \|/)
 
   const glance = read('microlink-api/SKILL.md')
   assert.match(glance, /`prerender=false` is `EINVALQUERY` when any group but `logo` is on/)
