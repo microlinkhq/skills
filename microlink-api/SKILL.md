@@ -64,6 +64,7 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 | Metadata | `url` (`meta` defaults to `true`) | `data.title`, `description`, `author`, `publisher`, `date`, `lang`, `url`, `image`, `logo` — each may be `null` |
 | One metadata field | `filter=title,description,image.url` | those fields only |
 | Logo | included in metadata; `meta.logo.square=true` for the icon | `data.logo` (asset or `null`) |
+| Design (logo variants, colors, fonts, layout, components) | `brand=true`; skip a group with `brand.components=false` | `data.brand` (`colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`), `null` when not HTML |
 | Screenshot | `screenshot=true` | `data.screenshot` |
 | PDF | `pdf=true` | `data.pdf` |
 | Video / audio source | `video=true` / `audio=true` | `data.video` / `data.audio` (asset or `null`) |
@@ -272,7 +273,7 @@ Resource errors: `TimeoutError`, `CpuTimeError`, `MemoryError`, `CodeSizeError`,
 <img src="https://api.microlink.io/?url=https://example.com&screenshot=true&meta=false&embed=screenshot.url">
 ```
 
-Paths: `screenshot.url`, `pdf.url`, `image.url`, `logo.url`, `video.url`.
+Paths: `screenshot.url`, `pdf.url`, `image.url`, `logo.url`, `video.url`, `brand.logo.icon.url`.
 
 ## Errors
 

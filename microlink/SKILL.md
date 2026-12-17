@@ -1,6 +1,6 @@
 ---
 name: microlink
-description: Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo, embed, or structured data with the Microlink API, which renders JavaScript-heavy pages in a real browser. Complete reference for return shapes, options, CLI, and when to run a method over HTTP or MCP. Use when the user mentions screenshots or PDFs of web pages, URL to Markdown for LLMs, link preview metadata (title, description, image), scraping JavaScript-rendered pages, Microlink, microlink.io, api.microlink.io, embed URLs, the microlink CLI, or wiring Microlink into an assistant, or wants to report a Microlink bug or feedback. This file is enough to call any product. Runs products through the Microlink MCP tools when they are loaded, and over HTTP when they are not.
+description: Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo, brand design, embed, or structured data with the Microlink API, which renders JavaScript-heavy pages in a real browser. Complete reference for return shapes, options, CLI, and when to run a method over HTTP or MCP. Use when the user mentions screenshots or PDFs of web pages, URL to Markdown for LLMs, link preview metadata (title, description, image), a site's design (colors, fonts, layout, DESIGN.md), scraping JavaScript-rendered pages, Microlink, microlink.io, api.microlink.io, embed URLs, the microlink CLI, or wiring Microlink into an assistant, or wants to report a Microlink bug or feedback. This file is enough to call any product. Runs products through the Microlink MCP tools when they are loaded, and over HTTP when they are not.
 metadata:
   summary: Reference for every Microlink API product, from screenshots, PDFs and markdown to metadata and scraping, over the SDK, CLI, HTTP or MCP.
 ---
@@ -56,6 +56,7 @@ An **asset** is `{ url, type, width, height, size, size_pretty }`. Playable asse
 | Screenshot | `screenshot(url)` — `{ animated: true }` for a short video |
 | PDF | `pdf(url)` |
 | Brand logo | `logo(url)` |
+| Design: logo variants, colors, fonts, layout, components | `brand(url)` |
 | oEmbed iframe | `embed(url)` |
 | Primary video / audio | `video(url)` / `audio(url)` |
 | All links / images / videos / audios / emails | `links` / `images` / `videos` / `audios` / `emails` |
@@ -172,6 +173,27 @@ const { url, palette, background_color } = await microlink.logo('https://stripe.
   palette: true
 })
 ```
+
+### brand(url, options)
+
+The design of the page, or `null` when the URL is not HTML. `colorScheme` (`'light'` or `'dark'`, the scheme it was rendered in) plus five groups:
+
+- `logo`: `{ icon, wordmark, dark }`, each `{ url, type, width, height }` or `null`.
+- `colors`: roles (`primary`, `accent`, `background`, `surface`, `inverse`, `text`, `textMuted`, `border`), `palette` as `{ hex, usage }[]`, and the page's CSS `variables`.
+- `typography`: `fonts` (`family`, `role`, `files`, ...) and `scale` (`display`, `h1` to `h4`, `lead`, `body`, `small`, `code`), each `{ font, size, weight, lineHeight, letterSpacing }` or `null`.
+- `layout`: spacing, radius, shadows, container width, breakpoints and motion.
+- `components`: `button` (`primary`, `secondary`), `link`, `input`, `card`, `nav`, with `hover` and `focus` states.
+
+Sizes are pixels and colors uppercase hex. A field the page does not expose is `null`. Every group is on: set one to `false` to skip it, which sends `brand.<group>=false`. `colorScheme: 'dark'` reads the dark theme; `device` or `viewport` read another breakpoint. Prerender is required for every group but `logo`.
+
+```js
+const { colors, typography } = await microlink.brand('https://stripe.com', {
+  logo: false,
+  components: false
+})
+```
+
+`metadata(url, { brand: true })` adds the same object as `brand` next to the metadata.
 
 ### embed(url, options)
 
@@ -437,6 +459,7 @@ The body is JSend. Read the product from `data`. `status` is `success`, `fail`, 
 | `screenshot` | `screenshot=true` or `screenshot.fullPage=true` |
 | `pdf` | `pdf=true` or `pdf.format=A4` |
 | `logo` | `meta=true`, read `data.logo`. Square: `meta.logo.square=true` |
+| `brand` | `brand=true`, read `data.brand`. Skip a group: `brand.components=false` |
 | `embed` | `iframe=true`, `iframe.maxWidth` |
 | `video` / `audio` | `video=true` / `audio=true` |
 | `links` / `images` / `videos` / `audios` / `emails` | the default `data` rule for that method |
@@ -458,7 +481,7 @@ Return one field as the response body, for an `img`, CSS background, or Open Gra
 <img src="https://api.microlink.io/?url=https://example.com&screenshot=true&meta=false&embed=screenshot.url">
 ```
 
-Paths: `screenshot.url`, `pdf.url`, `image.url`, `logo.url`, `video.url`.
+Paths: `screenshot.url`, `pdf.url`, `image.url`, `logo.url`, `video.url`, `brand.logo.icon.url`.
 
 ## Authentication
 
@@ -551,6 +574,7 @@ npx microlink.io https://example.com
 npx microlink.io markdown https://example.com --selector article
 npx microlink.io screenshot https://example.com --fullPage
 npx microlink.io logo https://github.com --square
+npx microlink.io brand https://stripe.com --colorScheme=dark --no-components
 npx microlink.io links https://example.com
 npx microlink.io search "best coffee" --limit 10 --location es
 npx microlink.io search "the matrix" --markdown --page 2
