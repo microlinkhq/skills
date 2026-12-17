@@ -193,7 +193,7 @@ const brand = await microlink.brand('https://stripe.com', {
 })
 ```
 
-`microlink_brand` takes the same options, except `detach` is a boolean (`{ webhook }` uses [raw HTTP](#raw-http)) and it does not take `ping` or `palette`. `microlink_metadata` rejects `brand`. A server older than `@microlink/mcp` 2.20.0 has no `microlink_brand`: update the pin, or use [raw HTTP](#raw-http).
+`microlink_brand` takes the same options, except `detach` is a boolean (`{ webhook }` uses [raw HTTP](#raw-http)) and it does not take `ping`, `palette`, or `signal`. `microlink_metadata` rejects `brand`. A server older than `@microlink/mcp` 2.20.0 has no `microlink_brand`: update the pin, or use [raw HTTP](#raw-http).
 
 ### embed(url, options)
 
