@@ -24,7 +24,7 @@ test('brand docs name every group, the prerender allow, and the MCP gap', () => 
   )
   assert.match(brand, /A logo-only brand accepts it/)
   assert.match(brand, /`microlink_metadata` rejects `brand`/)
-  assert.match(brand, /no `microlink_brand` tool/)
+  assert.match(brand, /has no brand tool/)
 
   const glance = read('microlink-api/SKILL.md')
   assert.match(glance, /`prerender=false` is `EINVALQUERY` when any group but `logo` is on/)

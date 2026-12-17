@@ -192,7 +192,7 @@ const { brand } = await microlink.metadata('https://stripe.com', {
 })
 ```
 
-`microlink_metadata` rejects `brand`. The pinned `@microlink/mcp@2.18.0` has no `microlink_brand` tool. One-shot calls use [raw HTTP](#raw-http).
+`microlink_metadata` rejects `brand`. The pinned `@microlink/mcp@2.18.0` has no brand tool. One-shot calls use [raw HTTP](#raw-http).
 
 ### embed(url, options)
 
