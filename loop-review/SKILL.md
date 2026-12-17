@@ -23,7 +23,7 @@ metadata:
 
 Two loops, in this order, on each pull request: review until a pass is empty, then simplify until a pass is empty. Then Autopilot: run the `autopilot` skill until every review bot has reviewed the last commit and every comment is addressed. Then Merge: squash-merge the pull request and delete its branch, unless it belongs to a fork, another open pull request uses it, someone pushed to it after the merge, or the forge refuses.
 
-One invocation owns the whole surface. Finish every sibling of every condition in this run. The next invocation is not where a name on this run's list is allowed to appear. A type or spelling the statement does not contain is not on that list. The exception is a list whose job is to check or supply every member of a set (Sibling walk): every member of that set is on the list, named in the statement or not.
+One invocation owns the whole surface. Finish every sibling of every condition, and the extra checks, in this run. The next invocation is not where a name on this run's list is allowed to appear. A type or spelling the statement does not contain is not on that list. The exception is a list whose job is to check or supply every member of a set (Sibling walk): every member of that set is on the list, named in the statement or not.
 
 ## Usage
 
@@ -64,7 +64,7 @@ Every tool call re-sends the whole conversation, so the cost of a run is its num
 - **Finding**: anything the `code-review-and-quality` skill names, at any severity (Critical, required, Nit, Optional, Consider, FYI); a sentence that a test, command, or check was not run; an untested sibling; a sibling that failed, including one set aside as unrealistic, private, a known limit, or out of scope; a mutation that stays green for a name on the sibling list, including a ban of a name the condition leaves allowed. A green mutation that adds a type or spelling the statement does not name is not a finding.
 - **Simplification**: a change the `code-simplification` skill would make.
 - **Pass**: one run of one skill on the diff as it is now. It judges without regard to earlier verdicts or severity labels. The run keeps a log of every pass's findings and fixes, used only to detect oscillation and to write the report. A pass never reads that log.
-- **Empty pass**: a pass that lists nothing. A review pass is empty only after every sibling of the diff as it is now has been run. A sibling left unrun, or run and then set aside, means the pass is not empty.
+- **Empty pass**: a pass that lists nothing. A review pass is empty only after every sibling of the diff as it is now has been run and the extra checks have been run on it. A sibling or an extra check left unrun, or run and then set aside, means the pass is not empty.
 - **Condition**: a branch, guard, or match the diff adds.
 - **Diff**: the pull request branch against its base branch, including every commit this run has pushed.
 - **BLOCKED**: every stop that is not DONE.
@@ -109,13 +109,13 @@ Any failure in Setup is BLOCKED: name the step and paste the error.
 
 ## Objective
 
-Arm the objective once, immediately after Setup and before the first pass: the block below with only `<PR>` replaced. It is short on purpose, because a goal tool sends it again on every turn; the rules it relies on are in Terms, Sibling walk and Exit, which are already in context.
+Arm the objective once, immediately after Setup and before the first pass: the block below with only `<PR>` replaced. It is short on purpose, because a goal tool sends it again on every turn; the rules it relies on are in Terms, Extra checks, Sibling walk and Exit, which are already in context.
 
 - If the host has a goal tool (Cursor's `CreateGoal`, or its equivalent elsewhere), pass the objective to it. If that call fails, report that no goal was armed and stop.
 - If the host has no goal tool, print the objective. It is the goal: the run does not end and does not hand control back until Merge ends, or Autopilot ends short of merge-ready.
 
 ```text
-On <PR>, follow the code-review-and-quality skill until a fresh pass lists zero findings, then the code-simplification skill until a fresh pass lists zero simplifications; if simplification edits the diff, review again. Stop the loops only when a review pass and the simplification pass after it both list nothing, as loop-review's Exit defines it; then follow the autopilot skill on <PR> as loop-review's Autopilot defines it, waiting for every review bot to review the last commit and addressing what it says, then squash-merge <PR> as loop-review's Merge defines it. End only after Merge, or when Autopilot ends waiting or BLOCKED. Every severity is work, a check that was not run is an open finding (run it, or stop as BLOCKED naming the missing input; do not relabel it FYI), and a pass is empty only after its whole sibling walk and every mutation ran. "Nothing to promote" and "no code change left" are not exits. Arm this objective unchanged: do not add "with a concrete fix", "promotable", or any other qualifier.
+On <PR>, follow the code-review-and-quality skill until a fresh pass lists zero findings, then the code-simplification skill until a fresh pass lists zero simplifications; if simplification edits the diff, review again. Stop the loops only when a review pass and the simplification pass after it both list nothing, as loop-review's Exit defines it; then follow the autopilot skill on <PR> as loop-review's Autopilot defines it, waiting for every review bot to review the last commit and addressing what it says, then squash-merge <PR> as loop-review's Merge defines it. End only after Merge, or when Autopilot ends waiting or BLOCKED. Every severity is work, a check that was not run is an open finding (run it, or stop as BLOCKED naming the missing input; do not relabel it FYI), and a pass is empty only after its whole sibling walk, its extra checks, and every mutation ran. "Nothing to promote" and "no code change left" are not exits. Arm this objective unchanged: do not add "with a concrete fix", "promotable", or any other qualifier.
 ```
 
 Start the first review pass in the same turn.
@@ -124,7 +124,7 @@ Start the first review pass in the same turn.
 
 Part of every review pass, next to the `code-review-and-quality` skill, which names races in one line and stubs not at all. Review bots kept finding these after the loops had passed, so each one the diff hits is a finding:
 
-- **Overlapping calls:** two calls in flight at once on the same state (a flag, a listener, a lock, a pending enable or disable). Ask which one finishes last, and what happens when the first rejects, times out, or is aborted while the second runs.
+- **Overlapping calls:** two calls in flight at once on the same state (a flag, a listener, a lock, a pending enable or disable). Ask which one finishes last, and what happens when one rejects, times out, or is aborted while the other runs.
 - **Stubs that drift from the real tool:** a stub, fake, or mock that accepts a call the real program refuses, or refuses one it accepts (a renamed subcommand, a per-platform path, a failure the real tool reports). Check it against the real program or its documentation, not against the code under test.
 
 ## Sibling walk
@@ -181,7 +181,7 @@ A pass that correctly says the code is already clean is empty. Do not invent a s
 
 ## Exit
 
-DONE only when both are true, in this order: a review pass is empty, and the simplification pass after it is empty. DONE is false when any sibling of a condition this run walked is unnamed, unrun, or set aside. DONE is false when any name on the list is missing, or is left allowed without a test that goes red when that name is banned. The list is the names the statement contains, including the names it leaves allowed, and for a list whose job is to check or supply every member of a set, every member of that set. A type annotation is one name. Finish that list in this run. A later run finding a name that was on the list means this run stopped early. A later run that only names a type or spelling the statement does not contain must not change the diff, and it is not evidence this run stopped early. If any simplification landed since the last empty review pass, go back to the review loop. On DONE, go to Autopilot. If a goal tool armed the objective, mark that goal complete when Merge ends, or when Autopilot ends waiting, and not before. On BLOCKED, close or fail the goal with the reason, so it does not keep the run going.
+DONE only when both are true, in this order: a review pass is empty, and the simplification pass after it is empty. DONE is false when any sibling of a condition this run walked is unnamed, unrun, or set aside. DONE is false when an extra check was not run. DONE is false when any name on the list is missing, or is left allowed without a test that goes red when that name is banned. The list is the names the statement contains, including the names it leaves allowed, and for a list whose job is to check or supply every member of a set, every member of that set. A type annotation is one name. Finish that list in this run. A later run finding a name that was on the list means this run stopped early. A later run that only names a type or spelling the statement does not contain must not change the diff, and it is not evidence this run stopped early. If any simplification landed since the last empty review pass, go back to the review loop. On DONE, go to Autopilot. If a goal tool armed the objective, mark that goal complete when Merge ends, or when Autopilot ends waiting, and not before. On BLOCKED, close or fail the goal with the reason, so it does not keep the run going.
 
 The objective block and Sibling walk list what is not an exit. Stop as BLOCKED when:
 
@@ -266,6 +266,7 @@ End each pull request with this:
 
 **Commits pushed:** <short sha> <subject>, one per line
 **Siblings walked:** <condition> → <sibling>: hold (<command that passed>) | finding, one per line. Every name on the list is a line, including a name the condition leaves allowed. A type or spelling the statement does not name is not a line. A line with no command is an open finding. An allowed name on the list whose ban stays green is an open finding. A green mutation that only adds a type or spelling the statement does not name is not an open finding.
+**Extra checks:** <name>: not hit | hold (<what was asked or compared>) | finding, one per line. A check with no line was not run.
 **Mutations:** <condition>: caught by <test> | finding, one per line
 **Threads:** <author>: <thread> → fixed in <sha> | dismissed: <reason> | asked, one per line (Autopilot)
 **Blocked on:** <the BLOCKED case and its evidence> (BLOCKED only)

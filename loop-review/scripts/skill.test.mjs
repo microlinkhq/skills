@@ -1,0 +1,39 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const skill = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'SKILL.md'), 'utf8')
+
+const between = (start, end) => {
+  const from = skill.indexOf(start)
+  const to = skill.indexOf(end, from + start.length)
+  assert.notEqual(from, -1, start)
+  assert.notEqual(to, -1, end)
+  return skill.slice(from, to)
+}
+
+test('a review pass is empty only after the extra checks have been run', () => {
+  assert.match(between('# Loop Review', '## Usage'), /and the extra checks,/)
+  const terms = between('## Terms', '## Progress')
+  assert.match(terms, /extra checks have been run on it/)
+  assert.match(terms, /an extra check left unrun/)
+  const objective = between('## Objective', '## Extra checks')
+  assert.match(objective, /Terms, Extra checks, Sibling walk and Exit/)
+  assert.match(objective, /its whole sibling walk, its extra checks, and every mutation ran/)
+  assert.match(between('## Review loop', '## Simplify loop'), /sibling walk and extra checks included/)
+  assert.match(between('## Exit', '## Autopilot'), /DONE is false when an extra check was not run/)
+  assert.match(between('## Report', '## loop-review batch'), /A check with no line was not run/)
+})
+
+test('overlap and stub checks keep both sides', () => {
+  const extra = between('## Extra checks', '## Sibling walk')
+  assert.match(extra, /a flag, a listener, a lock, a pending enable or disable/)
+  assert.match(extra, /which one finishes last/)
+  assert.match(extra, /one rejects, times out, or is aborted while the other runs/)
+  assert.match(extra, /a stub, fake, or mock/)
+  assert.match(extra, /accepts a call the real program refuses, or refuses one it accepts/)
+  assert.match(extra, /a renamed subcommand, a per-platform path, a failure the real tool reports/)
+  assert.match(extra, /against the real program or its documentation, not against the code under test/)
+})
