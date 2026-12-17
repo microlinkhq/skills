@@ -23,7 +23,7 @@ test('a review pass is empty only after the extra checks have been run', () => {
   assert.match(objective, /Terms, Extra checks, Sibling walk and Exit/)
   assert.match(objective, /its whole sibling walk, its extra checks, and every mutation ran/)
   assert.match(between('## Review loop', '## Simplify loop'), /sibling walk and extra checks included/)
-  assert.match(between('## Exit', '## Autopilot'), /DONE is false when an extra check was not run/)
+  assert.match(between('## Exit', '## Autopilot'), /DONE is false when an extra check was not run, or was run and then set aside/)
   assert.match(between('## Report', '## loop-review batch'), /A check with no line was not run/)
 })
 
