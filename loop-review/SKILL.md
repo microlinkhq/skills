@@ -122,15 +122,10 @@ Start the first review pass in the same turn.
 
 ## Extra checks
 
-Part of every review pass, next to the `code-review-and-quality` skill, which does not list these. Each one the diff hits is a finding:
+Part of every review pass, next to the `code-review-and-quality` skill, which names races in one line and stubs not at all. Review bots kept finding these after the loops had passed, so each one the diff hits is a finding:
 
-- **Randomness and crypto:** `Math.random` for a token or ID, MD5 or SHA-1 for anything security-related, a missing IV, hand-rolled crypto.
-- **Data exposure:** personal data in logs, a response that returns more fields than its caller reads, a value that should be redacted and is not.
-- **Concurrency:** sequential `await`s on independent work that `Promise.all` would run together, or a fan-out with no concurrency limit.
-- **Hidden complexity:** an O(n²) inside `.some` over `.map`, a sort inside a loop, a regex compiled on every call in a hot path.
-- **Cache:** a cache key missing a variable the cached value depends on, or a TTL that is absent or pathological.
-- **Mocks:** a mock that keeps passing when the real interface changes, or a test that mocks the code it claims to test.
-- **One-way doors:** a data migration, a public API or contract change, or a deletion that cannot be rolled back. Name it in the report so a person sees it before merge.
+- **Overlapping calls:** two calls in flight at once on the same state (a flag, a listener, a lock, a pending enable or disable). Ask which one finishes last, and what happens when the first rejects, times out, or is aborted while the second runs.
+- **Stubs that drift from the real tool:** a stub, fake, or mock that accepts a call the real program refuses, or refuses one it accepts (a renamed subcommand, a per-platform path, a failure the real tool reports). Check it against the real program or its documentation, not against the code under test.
 
 ## Sibling walk
 
