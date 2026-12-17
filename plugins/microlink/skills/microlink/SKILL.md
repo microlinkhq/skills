@@ -611,7 +611,7 @@ curl -sG "https://api.microlink.io" \
 - A connection error or a proxy refusal means the sandbox blocks the host. Ask the human to allow `microlink.io` and its subdomains in the sandbox network settings (on claude.ai: Settings > Capabilities; on Team and Enterprise plans an admin sets it), then retry. Tell the human before using another service instead.
 - Only when the human asks to use Microlink as tools in their chat app: a chat app cannot add a connector to itself, so point them to https://microlink.io/integrations, which has the steps for each app (claude.ai, ChatGPT, Grok).
 
-**Microlink is installed as a Claude plugin in Claude Code or Cowork.** The plugin already declares the server. Do not add another one, and do not run the CLI's `setup`. Ask the human to check `/mcp`: the server needs Node.js 24 or newer and `npx` on the `PATH`. Until it runs, use the raw HTTP route above.
+**Microlink is installed as a Claude plugin in Claude Code or Cowork.** The plugin already declares the hosted server, `https://mcp.microlink.io`. Do not add another one, and do not run the CLI's `setup`. Its tools load once the human signs in to Microlink: in Claude Code, `/mcp`, pick `plugin:microlink:microlink`, sign in, and restart the session if the tools do not appear; in Cowork, connect it when Claude asks. The hosted server has no `microlink_login` or checkout tools: the sign-in picks a key from the account, and a plan is bought at `https://dashboard.microlink.io`. Until the tools load, use the raw HTTP route above.
 
 **A `microlink` server is configured but its tools are not loaded.** Do not add another server. When it points at `https://mcp.microlink.io`, the person has not signed in yet. Ask them to sign in to Microlink: in Claude Code, `/mcp`, pick **microlink**, and restart the session if the tools do not appear; in Codex, `codex mcp login microlink`; in Gemini CLI, `/mcp auth microlink`; in Cursor and VS Code, sign in when the editor asks. When it runs `@microlink/mcp` locally, it needs Node.js 24 or newer and `npx` on the `PATH`: ask them to check the client's MCP status. Until then, use the raw HTTP route above.
 
@@ -654,11 +654,11 @@ Tool names are `microlink_<method>` (`screenshot` → `microlink_screenshot`). A
 
 `microlink_function` takes `code` as a source string (`"async ({ page }) => page.title()"`). `microlink_search` takes `query` and requires a key. `microlink_docs({ product })` returns this same reference; do not call it to discover options you already have here.
 
-No key goes in the client config. The hosted server signs the human in with OAuth and has no key to manage. The rest of this section is for the local server: its keys come from the dashboard through `microlink_login`, below, or from the Claude plugin's API key setting (`/plugin` > Installed > Microlink > Configure). A saved login wins over the setting.
+No key goes in the client config. The hosted server signs the human in with OAuth and has no key to manage. It has no `microlink_login` or checkout tools: the human signs in again as the plugin section says, and a plan is bought at `https://dashboard.microlink.io`. The rest of this section is for the local server: its keys come from the dashboard through `microlink_login`, below, or from the `MICROLINK_API_KEY` variable. A saved login wins over the variable.
 
-Success is `{ data }` under `structuredContent` — the direct result (`markdown` is a string, `screenshot` is an asset, `links` is `string[]`). Failure is MCP `isError` plus `{ error: { message, code?, status?, statusCode?, hint?, reason? } }`. `reason: "upgrade_required"` means the call needs a key (`EPROXYNEEDED`, `EINTEGRATION`); a free development key works. `reason: "quota_exceeded"` is the free quota. `reason: "invalid_api_key"` (`EAUTH`) means run `microlink_login`. Read `hint` before retrying.
+Success is `{ data }` under `structuredContent` — the direct result (`markdown` is a string, `screenshot` is an asset, `links` is `string[]`). Failure is MCP `isError` plus `{ error: { message, code?, status?, statusCode?, hint?, reason? } }`. `reason: "upgrade_required"` means the call needs a key (`EPROXYNEEDED`, `EINTEGRATION`); a free development key works. `reason: "quota_exceeded"` is the free quota. `reason: "invalid_api_key"` (`EAUTH`) on the hosted server means that sign-in, not a tool call; on the local server it means run `microlink_login`. Read `hint` before retrying.
 
-The human has a Microlink account, a call failed with `EAUTH`, or `search` needs a key:
+On the local server, the human has a Microlink account, a call failed with `EAUTH`, or `search` needs a key:
 
 1. `microlink_login` with no arguments. Give its `connectUrl` to the human on the machine running MCP. Do not open it. They sign in; the dashboard calls back to that machine.
 2. Call `microlink_login({ sessionId })` until `state` is `ready`, or stop on `expired`.
@@ -667,7 +667,7 @@ The human has a Microlink account, a call failed with `EAUTH`, or `search` needs
 
 A failed login ends the session: follow its `hint` (`no_api_keys`: create a key first; `config_write_failed`: make the config path writable).
 
-No account yet, and the call needs a key (a Pro option or `search`): offer the free development key first, from dashboard Sign up (`https://dashboard.microlink.io/signup`), then `microlink_login`. Buy a plan only when its 25 requests per day are not enough:
+On the local server, no account yet, and the call needs a key (a Pro option or `search`): offer the free development key first, from dashboard Sign up (`https://dashboard.microlink.io/signup`), then `microlink_login`. Buy a plan only when its 25 requests per day are not enough:
 
 1. `microlink_list_plans` — pick a `planId`
 2. `microlink_create_checkout_session` — `planId`; optional `label`, `idempotencyKey`. `email` is rejected.

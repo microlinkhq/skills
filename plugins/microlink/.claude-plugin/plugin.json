@@ -1,7 +1,7 @@
 {
   "name": "microlink",
   "displayName": "Microlink",
-  "version": "1.0.5",
+  "version": "1.0.8",
   "description": "Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo or structured data. Microlink renders each page in a real browser, so JavaScript-heavy sites work too.",
   "author": {
     "name": "Microlink",
@@ -33,29 +33,13 @@
       "registry.npmjs.org"
     ]
   },
-  "userConfig": {
-    "api_key": {
-      "type": "string",
-      "title": "Microlink API key",
-      "description": "Optional. Leave it empty to use the free endpoint (5 requests per day), or sign in later with the microlink_login tool. Keys: https://dashboard.microlink.io",
-      "sensitive": true,
-      "required": false,
-      "default": ""
-    }
-  },
   "mcpServers": {
     "microlink": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "@microlink/mcp@2.20.0"
-      ],
-      "env": {
-        "MICROLINK_API_KEY": "${user_config.api_key}"
-      }
+      "type": "http",
+      "url": "https://mcp.microlink.io"
     }
   },
   "metadata": {
-    "contentHash": "sha256:bb0fe6b3a39227b4fed87d9c9d8a5089a83cb5e345cbc8bc040a20552de643a1"
+    "contentHash": "sha256:4de30a072f648b4f38cac0dd126d8424bdce6cba884d9ffb2064637dd6cdc43c"
   }
 }

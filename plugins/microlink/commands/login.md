@@ -1,8 +1,10 @@
 ---
-description: Sign in to Microlink and save an API key for the Microlink tools
+description: Sign in to Microlink so the Microlink tools can run
 disable-model-invocation: true
 ---
 
-Sign the human in to Microlink with the `microlink_login` tool, as the `microlink` skill describes: give them the `connectUrl` without opening it, poll with the `sessionId` until `ready` or `expired`, and ask which key to use when the state is `choose`.
+The plugin's `microlink` server is the hosted one at `https://mcp.microlink.io`, which signs in with OAuth. There is no API key to paste and no `microlink_login` tool on it.
 
-If the `microlink_login` tool is not loaded, as in claude.ai chat, say that signing in needs the Microlink MCP server, which runs in Claude Code and in Cowork on the human's computer. In chat, the human can paste an API key from https://dashboard.microlink.io instead.
+In Claude Code, ask the human to run `/mcp`, pick `plugin:microlink:microlink` and sign in to Microlink in the browser, then restart the session if the tools do not appear. In Cowork, they connect it when Claude asks. A free development key is created at sign-up (https://dashboard.microlink.io/signup), and plans are bought at https://dashboard.microlink.io.
+
+If the Microlink tools are not loaded, as in claude.ai chat before the plugin is connected, the human can paste an API key from https://dashboard.microlink.io instead.
