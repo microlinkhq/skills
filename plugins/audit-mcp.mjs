@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { PLUGINS, REPO_ROOT, readPin } from './sync.mjs'
+import { PLUGINS, readPin } from './sync.mjs'
 
 const AUDIT_LEVEL = 'high'
 
@@ -13,8 +13,7 @@ const npm = (cwd, args) => spawnSync('npm', args, { cwd, encoding: 'utf8', stdio
 
 let failed = false
 for (const [name, { mcpPackage }] of Object.entries(PLUGINS)) {
-  const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugins', name, '.claude-plugin/plugin.json'), 'utf8'))
-  const pinned = `${mcpPackage}@${readPin(manifest, mcpPackage)}`
+  const pinned = `${mcpPackage}@${readPin({ name })}`
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-audit-'))
   fs.writeFileSync(path.join(dir, 'package.json'), '{"private":true}')
   const install = npm(dir, ['install', pinned, '--ignore-scripts', '--no-audit', '--no-fund', '--silent'])

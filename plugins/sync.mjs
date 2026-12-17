@@ -11,7 +11,8 @@ export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url
 export const PLUGINS = {
   microlink: {
     skills: ['microlink', 'microlink-api'],
-    mcpPackage: '@microlink/mcp'
+    mcpPackage: '@microlink/mcp',
+    mcpServer: { name: 'microlink', url: 'https://mcp.microlink.io' }
   }
 }
 
@@ -39,25 +40,11 @@ export const readTree = dir => {
   return files
 }
 
-const pinPrefix = mcpPackage => `${mcpPackage}@`
-
-export const readPin = (manifest, mcpPackage) => {
-  const prefix = pinPrefix(mcpPackage)
-  const pins = Object.values(manifest.mcpServers ?? {})
-    .flatMap(server => server.args ?? [])
-    .filter(arg => arg.startsWith(prefix))
-  if (pins.length !== 1) throw new Error(`expected one ${prefix}<version> argument in mcpServers, found ${pins.length}`)
-  const version = pins[0].slice(prefix.length)
-  if (!EXACT_VERSION.test(version)) throw new Error(`${pins[0]} must pin an exact version such as ${prefix}1.2.3`)
-  return version
-}
-
-const writePin = (manifest, mcpPackage, version) => {
-  if (!EXACT_VERSION.test(version)) throw new Error(`${mcpPackage} version must be exact, got ${version}`)
-  const prefix = pinPrefix(mcpPackage)
-  for (const server of Object.values(manifest.mcpServers ?? {})) {
-    server.args = (server.args ?? []).map(arg => (arg.startsWith(prefix) ? `${prefix}${version}` : arg))
-  }
+export const assertHostedServer = (manifest, { name, url }) => {
+  const servers = manifest.mcpServers ?? {}
+  const server = servers[name] ?? {}
+  const isHosted = Object.keys(servers).length === 1 && Object.keys(server).length === 2 && server.type === 'http' && server.url === url
+  if (!isHosted) throw new Error(`mcpServers must declare only ${name} as { "type": "http", "url": "${url}" }`)
 }
 
 const bumpPatch = version => {
@@ -146,6 +133,13 @@ const desiredSkills = (repoRoot, skills) => {
   return files
 }
 
+export const readPin = ({ repoRoot = REPO_ROOT, name }) => {
+  const { mcpPackage } = PLUGINS[name]
+  const versions = [...new Set(skillPins({ repoRoot, name }).map(({ version }) => version))]
+  if (versions.length !== 1) throw new Error(`expected the skills to pin one ${mcpPackage}@<version>, found ${versions.join(', ') || 'none'}`)
+  return versions[0]
+}
+
 const releasedManifest = (manifest, files) => {
   const hash = contentHash(files, manifest)
   const recorded = manifest.metadata?.contentHash
@@ -160,8 +154,17 @@ const compareVersions = (a, b) => {
   return 0
 }
 
-export const planSync = ({ repoRoot = REPO_ROOT, name, mcpVersion, onlyUpgrade = false } = {}) => {
-  const { skills, mcpPackage } = PLUGINS[name]
+export const checkPinMove = ({ repoRoot = REPO_ROOT, name, mcpVersion, onlyUpgrade = false }) => {
+  const { mcpPackage } = PLUGINS[name]
+  if (!EXACT_VERSION.test(mcpVersion)) throw new Error(`${mcpPackage} version must be exact, got ${mcpVersion}`)
+  const pinned = readPin({ repoRoot, name })
+  if (onlyUpgrade && compareVersions(mcpVersion, pinned) < 0) {
+    throw new Error(`npm latest ${mcpPackage}@${mcpVersion} is older than the pinned ${pinned}; refusing to downgrade`)
+  }
+}
+
+export const planSync = ({ repoRoot = REPO_ROOT, name } = {}) => {
+  const { skills, mcpServer } = PLUGINS[name]
   const pluginDir = path.join(repoRoot, 'plugins', name)
   const current = readSource(repoRoot, `plugins/${name}`)
   if (!current.has(MANIFEST)) throw new Error(`plugins/${name}/${MANIFEST} does not exist`)
@@ -170,14 +173,7 @@ export const planSync = ({ repoRoot = REPO_ROOT, name, mcpVersion, onlyUpgrade =
   for (const [relative, content] of desiredSkills(repoRoot, skills)) desired.set(relative, content)
 
   const manifest = JSON.parse(current.get(MANIFEST).toString('utf8'))
-  if (mcpVersion) {
-    const pinned = readPin(manifest, mcpPackage)
-    if (onlyUpgrade && EXACT_VERSION.test(mcpVersion) && compareVersions(mcpVersion, pinned) < 0) {
-      throw new Error(`npm latest ${mcpPackage}@${mcpVersion} is older than the pinned ${pinned}; refusing to downgrade`)
-    }
-    writePin(manifest, mcpPackage, mcpVersion)
-  }
-  readPin(manifest, mcpPackage)
+  assertHostedServer(manifest, mcpServer)
   desired.set(MANIFEST, Buffer.from(`${JSON.stringify(releasedManifest(manifest, desired), null, 2)}\n`))
 
   const changes = []
@@ -245,12 +241,13 @@ const main = async () => {
   let drifted = false
   for (const [name, { mcpPackage }] of Object.entries(PLUGINS)) {
     const resolved = mcpVersion === 'latest' ? await latestVersion(mcpPackage) : mcpVersion
-    const planOptions = { name, mcpVersion: resolved, onlyUpgrade: mcpVersion === 'latest' }
-    let plan = planSync(planOptions)
-    if (resolved && !check) {
-      pinSkillExamples({ name, mcpVersion: resolved })
-      plan = planSync(planOptions)
+    if (resolved) checkPinMove({ name, mcpVersion: resolved, onlyUpgrade: mcpVersion === 'latest' })
+    if (resolved && check && readPin({ name }) !== resolved) {
+      console.log(`pin ${mcpPackage}@${readPin({ name })} in the skills, not ${resolved}`)
+      drifted = true
     }
+    if (resolved && !check) pinSkillExamples({ name, mcpVersion: resolved })
+    const plan = planSync({ name })
     for (const { path: relative, content } of plan.changes) {
       console.log(`${content === null ? 'delete' : 'write '} plugins/${name}/${relative}`)
     }

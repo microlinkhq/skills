@@ -5,12 +5,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline'
 
-import { REPO_ROOT, invokedDirectly } from './sync.mjs'
+import { PLUGINS, REPO_ROOT, assertHostedServer, invokedDirectly, readPin } from './sync.mjs'
 
 const PLUGIN = 'microlink'
 const STARTUP_TIMEOUT_MS = 180_000
 const TOOL_NAME = /\bmicrolink_[a-z_]+[a-z]\b/g
 const PROTOCOL_VERSION = '2025-06-18'
+const PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource'
 
 const pluginDir = path.join(REPO_ROOT, 'plugins', PLUGIN)
 const manifest = JSON.parse(fs.readFileSync(path.join(pluginDir, '.claude-plugin/plugin.json'), 'utf8'))
@@ -71,10 +72,22 @@ export const verifyServer = async server => {
   return tools.size
 }
 
+export const verifyHostedServer = async url => {
+  const metadataUrl = `${url}${PROTECTED_RESOURCE_PATH}`
+  const response = await fetch(metadataUrl)
+  if (!response.ok) throw new Error(`${metadataUrl} answered ${response.status}`)
+  const { resource, authorization_servers: authorizationServers = [] } = await response.json()
+  if (resource !== url) throw new Error(`${metadataUrl} names the resource ${resource}, not ${url}`)
+  if (authorizationServers.length === 0) throw new Error(`${metadataUrl} names no authorization server`)
+  return authorizationServers
+}
+
 const main = async () => {
-  for (const [name, server] of Object.entries(manifest.mcpServers)) {
-    console.log(`${name}: ${server.args.join(' ')} lists ${await verifyServer(server)} tools`)
-  }
+  const { mcpPackage, mcpServer } = PLUGINS[PLUGIN]
+  assertHostedServer(manifest, mcpServer)
+  console.log(`${mcpServer.name}: ${mcpServer.url} signs in through ${(await verifyHostedServer(mcpServer.url)).join(', ')}`)
+  const pinned = `${mcpPackage}@${readPin({ name: PLUGIN })}`
+  console.log(`${pinned}: lists ${await verifyServer({ command: 'npx', args: ['-y', pinned] })} tools`)
 }
 
 if (invokedDirectly(import.meta.url)) {
