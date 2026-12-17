@@ -15,8 +15,11 @@ const between = (text, start, end) => {
   return text.slice(from, to)
 }
 
+const brandSection = () => between(read('microlink/SKILL.md'), '### brand(url, options)', '### embed')
+
 test('brand docs name every group, the prerender allow, and the MCP tool', () => {
-  const brand = between(read('microlink/SKILL.md'), '### brand(url, options)', '### embed')
+  const skill = read('microlink/SKILL.md')
+  const brand = brandSection()
   for (const group of GROUPS) assert.match(brand, new RegExp('`' + group + '`'))
   assert.match(
     brand,
@@ -29,11 +32,17 @@ test('brand docs name every group, the prerender allow, and the MCP tool', () =>
   assert.match(brand, /`microlink_metadata` rejects `brand`/)
   assert.match(brand, /microlink\.brand\('https:\/\/stripe\.com', \{\n  logo: false,\n  components: false\n\}\)/)
   assert.match(brand, /`microlink_brand` takes the same options\./)
-  assert.doesNotMatch(brand, /no brand tool/)
-  assert.match(read('microlink/SKILL.md'), /\| Design: logo variants, colors, fonts, layout, components \| `brand\(url\)` \|/)
-  assert.match(read('microlink/SKILL.md'), /npx microlink\.io brand https:\/\/stripe\.com --colorScheme=dark --no-components/)
-  assert.match(read('microlink-mcp/SKILL.md'), /\| `microlink_brand` \| `brand\(url\)` \|.*except a logo-only brand, which returns `colorScheme` and `logo`/)
   assert.match(brand, /A server older than `@microlink\/mcp` 2\.20\.0 has no `microlink_brand`: update the pin, or use \[raw HTTP\]\(#raw-http\)/)
+  assert.match(brand, /`metadata\(url, \{ brand: true \}\)` returns the same object as `brand`/)
+  assert.match(brand, /A group set to `false` \(`\{ components: false \}`\) is left out of the response/)
+  assert.match(skill, /\| Design: logo variants, colors, fonts, layout, components \| `brand\(url\)` \|/)
+  assert.match(skill, /npx microlink\.io brand https:\/\/stripe\.com --colorScheme=dark --no-components/)
+  assert.match(skill, /npx microlink\.io https:\/\/stripe\.com --brand --brand\.components=false/)
+
+  const [toolRow] = read('microlink-mcp/SKILL.md').match(/^\| `microlink_brand` \| `brand\(url\)` \|.*$/m)
+  const returnedKeys = ['colorScheme', ...GROUPS].map(key => `\`${key}\``).join(', ')
+  assert.ok(toolRow.includes(`| ${returnedKeys}; a group set to \`false\` is skipped`))
+  assert.match(toolRow, /An image, a video, or a PDF returns `null`, except a logo-only brand, which returns `colorScheme` and `logo`/)
 
   const glance = read('microlink-api/SKILL.md')
   assert.match(glance, /`prerender=false` is `EINVALQUERY` when any group but `logo` is on/)
@@ -47,11 +56,10 @@ test('brand docs name every group, the prerender allow, and the MCP tool', () =>
   assert.match(reference, /A logo-only brand returns `colorScheme` and `logo` for an image, a video, or a PDF/)
   assert.match(reference, /`colors.variables` keeps the declared value/)
   const readme = read('README.md')
-  const description = read('microlink/SKILL.md').match(/^description: (.+)$/m)[1]
+  const description = skill.match(/^description: (.+)$/m)[1]
   assert.ok(readme.includes(description))
 })
 
 test('a pin bump leaves the first version with microlink_brand alone', () => {
-  const brand = between(read('microlink/SKILL.md'), '### brand(url, options)', '### embed')
-  assert.doesNotMatch(brand, /@microlink\/mcp@\d/)
+  assert.doesNotMatch(brandSection(), /@microlink\/mcp@\d/)
 })
