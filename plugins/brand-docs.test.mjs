@@ -31,7 +31,10 @@ test('brand docs name every group, the prerender allow, and the MCP tool', () =>
   assert.match(brand, /`colors.variables` keeps the declared value/)
   assert.match(brand, /`microlink_metadata` rejects `brand`/)
   assert.match(brand, /microlink\.brand\('https:\/\/stripe\.com', \{\n  logo: false,\n  components: false\n\}\)/)
-  assert.match(brand, /`microlink_brand` takes the same options\./)
+  assert.match(
+    brand,
+    /`microlink_brand` takes the same options, except `detach` is a boolean \(`\{ webhook \}` uses \[raw HTTP\]\(#raw-http\)\) and it does not take `ping` or `palette`\./
+  )
   assert.match(brand, /A server older than `@microlink\/mcp` 2\.20\.0 has no `microlink_brand`: update the pin, or use \[raw HTTP\]\(#raw-http\)/)
   assert.match(brand, /`metadata\(url, \{ brand: true \}\)` returns the same object as `brand`/)
   assert.match(brand, /A group set to `false` \(`\{ components: false \}`\) is left out of the response/)
