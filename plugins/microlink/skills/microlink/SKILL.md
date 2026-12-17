@@ -56,7 +56,7 @@ An **asset** is `{ url, type, width, height, size, size_pretty }`. Playable asse
 | Screenshot | `screenshot(url)` — `{ animated: true }` for a short video |
 | PDF | `pdf(url)` |
 | Brand logo | `logo(url)` |
-| Design: logo variants, colors, fonts, layout, components | `brand(url)` |
+| Design: logo variants, colors, fonts, layout, components | `metadata(url, { brand: true })` |
 | oEmbed iframe | `embed(url)` |
 | Primary video / audio | `video(url)` / `audio(url)` |
 | All links / images / videos / audios / emails | `links` / `images` / `videos` / `audios` / `emails` |
@@ -174,9 +174,9 @@ const { url, palette, background_color } = await microlink.logo('https://stripe.
 })
 ```
 
-### brand(url, options)
+### brand
 
-The design of the page, or `null` when the URL is not HTML. `colorScheme` (`'light'` or `'dark'`, the scheme it was rendered in) plus five groups:
+The design of the page, returned on `metadata` as `brand`. An image or a video returns `null`. A PDF is rendered and returns a design. `colorScheme` (`'light'` or `'dark'`, the scheme it was rendered in) plus five groups:
 
 - `logo`: `{ icon, wordmark, dark }`, each `{ url, type, width, height }` or `null`.
 - `colors`: roles (`primary`, `accent`, `background`, `surface`, `inverse`, `text`, `textMuted`, `border`), `palette` as `{ hex, usage }[]`, and the page's CSS `variables`.
@@ -184,16 +184,13 @@ The design of the page, or `null` when the URL is not HTML. `colorScheme` (`'lig
 - `layout`: spacing, radius, shadows, container width, breakpoints and motion.
 - `components`: `button` (`primary`, `secondary`), `link`, `input`, `card`, `nav`, with `hover` and `focus` states.
 
-Sizes are pixels and colors uppercase hex. A field the page does not expose is `null`. Every group is on: set one to `false` to skip it, which sends `brand.<group>=false`. `colorScheme: 'dark'` reads the dark theme; `device` or `viewport` read another breakpoint. Prerender is required for every group but `logo`.
+Sizes are pixels and colors uppercase hex. A field the page does not expose is `null`. A group set to `false` is left out of the response, which sends `brand.<group>=false`. `prerender: false` fails with `EINVALQUERY` when `colors`, `typography`, `layout`, or `components` is on. A logo-only brand accepts it. `colorScheme: 'dark'` reads the dark theme; `device` or `viewport` read another breakpoint.
 
 ```js
-const { colors, typography } = await microlink.brand('https://stripe.com', {
-  logo: false,
-  components: false
+const { brand } = await microlink.metadata('https://stripe.com', {
+  brand: { logo: false, components: false }
 })
 ```
-
-`metadata(url, { brand: true })` adds the same object as `brand` next to the metadata.
 
 ### embed(url, options)
 
@@ -574,7 +571,7 @@ npx microlink.io https://example.com
 npx microlink.io markdown https://example.com --selector article
 npx microlink.io screenshot https://example.com --fullPage
 npx microlink.io logo https://github.com --square
-npx microlink.io brand https://stripe.com --colorScheme=dark --no-components
+npx microlink.io https://stripe.com --brand --colorScheme=dark --brand.components=false
 npx microlink.io links https://example.com
 npx microlink.io search "best coffee" --limit 10 --location es
 npx microlink.io search "the matrix" --markdown --page 2

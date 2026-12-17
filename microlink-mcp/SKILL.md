@@ -76,7 +76,6 @@ Local checkout:
 | `microlink_get_checkout_session` | dashboard Checkout API | `open` / `paid` / `ready` (`saved`, `configPath`) / `expired` |
 | `microlink_metadata` | `metadata(url)` | title, description, image, logo, … |
 | `microlink_logo` | `logo(url)` | logo asset or `null`; `square` prefers icon variant |
-| `microlink_brand` | `brand(url)` | design (`colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`) or `null`; a group set to `false` is skipped |
 | `microlink_markdown` / `_html` / `_text` | `markdown` / `html` / `text` | page content string or `null`; `microlink_markdown` with `chunk` (`true` or `{ tokens, overlap }`) → `{ text, tokens, headings }[]`, and refuses `toc: true` |
 | `microlink_screenshot` | `screenshot(url)` | asset (`url`, `type`, `width`, `height`, `size`) |
 | `microlink_pdf` | `pdf(url)` | PDF asset |
@@ -114,7 +113,7 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 }
 ```
 
-`microlink_docs` extras: `product` (required) — `metadata`, `logo`, `brand`, `markdown`, `html`, `text`, `video`, `audio`, `emails`, `links`, `images`, `videos`, `audios`, `extract`, `screenshot`, `pdf`, `embed`, `technologies`, `lighthouse`, `search`, `function`.
+`microlink_docs` extras: `product` (required) — `metadata`, `logo`, `markdown`, `html`, `text`, `video`, `audio`, `emails`, `links`, `images`, `videos`, `audios`, `extract`, `screenshot`, `pdf`, `embed`, `technologies`, `lighthouse`, `search`, `function`.
 
 `microlink_search` extras: `query` (required), `type` (`search`/`news`/`images`/`videos`/`places`/`maps`/`shopping`/`scholar`/`patents`/`autocomplete`), `limit`, `page`, `location`, `period`. Missing key → `microlink_login` (existing account) or checkout tools (buy a plan).
 
