@@ -343,6 +343,32 @@ test('the CLI --mcp-version moves the pin in the root skill examples and their p
   assert.equal(runCli(root, '--check', '--mcp-version', '2.3.4').status, 0)
 })
 
+test('the CLI --mcp-version refuses a range and an older npm latest, and writes neither', t => {
+  const { root, write } = fixture(t)
+  write('microlink/SKILL.md', skill('microlink', 'npx -y @microlink/mcp@2.0.0'))
+  const skillFile = path.join(root, 'microlink/SKILL.md')
+  const before = fs.readFileSync(skillFile, 'utf8')
+
+  const range = runCli(root, '--mcp-version', '^2.1.0')
+  assert.equal(range.status, 1)
+  assert.match(range.stderr, /@microlink\/mcp version must be exact, got \^2\.1\.0/)
+  assert.equal(fs.readFileSync(skillFile, 'utf8'), before)
+
+  const preload = path.join(root, 'registry-preload.mjs')
+  fs.writeFileSync(preload, `
+globalThis.fetch = async url => {
+  if (String(url) !== 'https://registry.npmjs.org/@microlink/mcp/latest') throw new Error('unexpected ' + url)
+  return Response.json({ version: '1.9.9' })
+}
+`)
+  const cli = path.join(root, 'plugins/sync.mjs')
+  fs.copyFileSync(SYNC, cli)
+  const latest = spawnSync(process.execPath, ['--import', preload, cli, '--mcp-version', 'latest'], { encoding: 'utf8' })
+  assert.equal(latest.status, 1, latest.stderr)
+  assert.match(latest.stderr, /npm latest @microlink\/mcp@1\.9\.9 is older than the pinned 2\.0\.0; refusing to downgrade/)
+  assert.equal(fs.readFileSync(skillFile, 'utf8'), before)
+})
+
 test('the CLI refuses an unknown flag', t => {
   const { root } = fixture(t)
   const { status, stderr } = runCli(root, '--bogus')
