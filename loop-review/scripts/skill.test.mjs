@@ -28,6 +28,7 @@ test('a review pass is empty only after the extra checks have been run', () => {
   assert.match(report, /not hit \| hold \(<what was asked or compared>\) \| finding/)
   assert.match(report, /A check with no line was not run/)
   assert.match(report, /Hold means the code already settles the check/)
+  assert.match(report, /Setting the check aside is not a hold/)
 })
 
 test('overlap and stub checks keep both sides', () => {

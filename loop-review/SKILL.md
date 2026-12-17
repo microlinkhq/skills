@@ -266,7 +266,7 @@ End each pull request with this:
 
 **Commits pushed:** <short sha> <subject>, one per line
 **Siblings walked:** <condition> → <sibling>: hold (<command that passed>) | finding, one per line. Every name on the list is a line, including a name the condition leaves allowed. A type or spelling the statement does not name is not a line. A line with no command is an open finding. An allowed name on the list whose ban stays green is an open finding. A green mutation that only adds a type or spelling the statement does not name is not an open finding.
-**Extra checks:** <name>: not hit | hold (<what was asked or compared>) | finding, one per line. A check with no line was not run. Hold means the code already settles the check, so an empty pass may list it. Setting the check aside does not.
+**Extra checks:** <name>: not hit | hold (<what was asked or compared>) | finding, one per line. A check with no line was not run. Hold means the code already settles the check, so an empty pass may list it. Setting the check aside is not a hold.
 **Mutations:** <condition>: caught by <test> | finding, one per line
 **Threads:** <author>: <thread> → fixed in <sha> | dismissed: <reason> | asked, one per line (Autopilot)
 **Blocked on:** <the BLOCKED case and its evidence> (BLOCKED only)
