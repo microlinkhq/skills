@@ -354,9 +354,12 @@ test('a prerelease or a fourth component is not read as the release, and an expl
   write('microlink-api/SKILL.md', skill('microlink-api', 'npx -y @microlink/mcp@2.20.0.1'))
   assert.throws(() => readPin({ repoRoot: root, name: 'microlink' }), /got 2\.20\.0\.1/)
 
+  write('microlink/SKILL.md', skill('microlink', 'npx -y @microlink/mcp@2.20.0-beta.1+build.2'))
+  write('microlink-api/SKILL.md', skill('microlink-api', 'npx -y @microlink/mcp@2.20.0-beta.1+build.2'))
+  assert.throws(() => readPin({ repoRoot: root, name: 'microlink' }), /got 2\.20\.0-beta\.1\+build\.2/)
+
   assert.equal(runCli(root, '--mcp-version', '2.21.0').status, 0)
-  assert.match(fs.readFileSync(path.join(root, 'microlink/SKILL.md'), 'utf8'), /@microlink\/mcp@2\.21\.0/)
-  assert.doesNotMatch(fs.readFileSync(path.join(root, 'microlink/SKILL.md'), 'utf8'), /2\.20\.0/)
+  assert.equal(fs.readFileSync(path.join(root, 'microlink/SKILL.md'), 'utf8'), skill('microlink', 'npx -y @microlink/mcp@2.21.0'))
 })
 
 test('an explicit version rewrites conflicting pins; latest still requires one pin', t => {

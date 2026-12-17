@@ -102,7 +102,7 @@ export const readSource = (repoRoot, dir) => {
   return files
 }
 
-const pinnedReference = mcpPackage => new RegExp(`${mcpPackage.replace(/[/@]/g, '\\$&')}@\\d+\\.\\d+\\.\\d+(?:[-+][\\w.-]+|\\.\\d+)?`, 'g')
+const pinnedReference = mcpPackage => new RegExp(`${mcpPackage.replace(/[/@]/g, '\\$&')}@\\d+\\.\\d+\\.\\d+(?:[-+][\\w.+-]+|\\.\\d+)?`, 'g')
 
 export const pinSkillExamples = ({ repoRoot = REPO_ROOT, name, mcpVersion }) => {
   const { skills, mcpPackage } = PLUGINS[name]
