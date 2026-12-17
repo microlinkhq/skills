@@ -27,11 +27,12 @@ test('a review pass is empty only after the extra checks have been run', () => {
   const report = between('## Report', '## loop-review batch')
   assert.match(report, /not hit \| hold \(<what was asked or compared>\) \| finding/)
   assert.match(report, /A check with no line was not run/)
+  assert.match(report, /Hold means the code already settles the check/)
 })
 
 test('overlap and stub checks keep both sides', () => {
   const extra = between('## Extra checks', '## Sibling walk')
-  assert.match(extra, /each one the diff hits is a finding/)
+  assert.match(extra, /A check the diff hits is a finding only when the code does not already settle it/)
   assert.match(extra, /a flag, a listener, a lock, a pending enable or disable/)
   assert.match(extra, /which one finishes last/)
   assert.match(extra, /one rejects, times out, or is aborted while the other runs/)

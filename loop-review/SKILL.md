@@ -122,7 +122,7 @@ Start the first review pass in the same turn.
 
 ## Extra checks
 
-Part of every review pass, next to the `code-review-and-quality` skill, which names races in one line and stubs not at all. Review bots kept finding these after the loops had passed, so each one the diff hits is a finding:
+Part of every review pass, next to the `code-review-and-quality` skill, which names races in one line and stubs not at all. Review bots kept finding these after the loops had passed. A check the diff hits is a finding only when the code does not already settle it:
 
 - **Overlapping calls:** two calls in flight at once on the same state (a flag, a listener, a lock, a pending enable or disable). Ask which one finishes last, and what happens when one rejects, times out, or is aborted while the other runs.
 - **Stubs that drift from the real tool:** a stub, fake, or mock that accepts a call the real program refuses, or refuses one it accepts (a renamed subcommand, a per-platform path, a failure the real tool reports). Check it against the real program or its documentation, not against the code under test.
@@ -266,7 +266,7 @@ End each pull request with this:
 
 **Commits pushed:** <short sha> <subject>, one per line
 **Siblings walked:** <condition> → <sibling>: hold (<command that passed>) | finding, one per line. Every name on the list is a line, including a name the condition leaves allowed. A type or spelling the statement does not name is not a line. A line with no command is an open finding. An allowed name on the list whose ban stays green is an open finding. A green mutation that only adds a type or spelling the statement does not name is not an open finding.
-**Extra checks:** <name>: not hit | hold (<what was asked or compared>) | finding, one per line. A check with no line was not run.
+**Extra checks:** <name>: not hit | hold (<what was asked or compared>) | finding, one per line. A check with no line was not run. Hold means the code already settles the check, so an empty pass may list it. Setting the check aside does not.
 **Mutations:** <condition>: caught by <test> | finding, one per line
 **Threads:** <author>: <thread> → fixed in <sha> | dismissed: <reason> | asked, one per line (Autopilot)
 **Blocked on:** <the BLOCKED case and its evidence> (BLOCKED only)
