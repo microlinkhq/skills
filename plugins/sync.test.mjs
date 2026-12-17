@@ -332,6 +332,7 @@ test('the CLI --mcp-version moves the pin in the root skill examples and their p
   const check = runCli(root, '--check', '--mcp-version', '2.3.4')
   assert.equal(check.status, 1)
   assert.match(check.stdout, /pin @microlink\/mcp@2\.0\.0 in the skills, not 2\.3\.4/)
+  assert.match(fs.readFileSync(path.join(root, 'microlink/SKILL.md'), 'utf8'), /@microlink\/mcp@2\.0\.0/)
   assert.equal(runCli(root, '--mcp-version', '2.3.4').status, 0)
   assert.equal(fs.readFileSync(path.join(root, 'microlink/mcp.json'), 'utf8'), '{"args":["-y","@microlink/mcp@2.3.4"]}')
   assert.deepEqual(readManifest().mcpServers, manifest().mcpServers)
