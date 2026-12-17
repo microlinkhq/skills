@@ -102,7 +102,7 @@ export const readSource = (repoRoot, dir) => {
   return files
 }
 
-const pinnedReference = mcpPackage => new RegExp(`${mcpPackage.replace(/[/@]/g, '\\$&')}@\\d+\\.\\d+\\.\\d+`, 'g')
+const pinnedReference = mcpPackage => new RegExp(`${mcpPackage.replace(/[/@]/g, '\\$&')}@\\d+\\.\\d+\\.\\d+(?:[-+][\\w.-]+|\\.\\d+)?`, 'g')
 
 export const pinSkillExamples = ({ repoRoot = REPO_ROOT, name, mcpVersion }) => {
   const { skills, mcpPackage } = PLUGINS[name]
@@ -137,6 +137,7 @@ export const readPin = ({ repoRoot = REPO_ROOT, name }) => {
   const { mcpPackage } = PLUGINS[name]
   const versions = [...new Set(skillPins({ repoRoot, name }).map(({ version }) => version))]
   if (versions.length !== 1) throw new Error(`expected the skills to pin one ${mcpPackage}@<version>, found ${versions.join(', ') || 'none'}`)
+  if (!EXACT_VERSION.test(versions[0])) throw new Error(`${mcpPackage} version must be exact, got ${versions[0]}`)
   return versions[0]
 }
 
@@ -157,8 +158,9 @@ const compareVersions = (a, b) => {
 export const checkPinMove = ({ repoRoot = REPO_ROOT, name, mcpVersion, onlyUpgrade = false }) => {
   const { mcpPackage } = PLUGINS[name]
   if (!EXACT_VERSION.test(mcpVersion)) throw new Error(`${mcpPackage} version must be exact, got ${mcpVersion}`)
+  if (!onlyUpgrade) return
   const pinned = readPin({ repoRoot, name })
-  if (onlyUpgrade && compareVersions(mcpVersion, pinned) < 0) {
+  if (compareVersions(mcpVersion, pinned) < 0) {
     throw new Error(`npm latest ${mcpPackage}@${mcpVersion} is older than the pinned ${pinned}; refusing to downgrade`)
   }
 }

@@ -45,7 +45,7 @@ Until you sign in, or wherever the server is not connected, the `microlink` skil
 ## Requirements
 
 - The MCP server needs a Microlink account. Sign-up is free and comes with a development key that answers 25 requests per day; paid plans start at 45,500 per month. See [pricing](https://microlink.io/#pricing).
-- The skills need nothing. Without the server, they call the free endpoint, which answers 5 requests per day with no account.
+- The skills need nothing to call the free endpoint, which answers 5 requests per day with no account. `search` and options such as forwarded headers need a key; a free development key covers them.
 
 ## Sign in
 

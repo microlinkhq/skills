@@ -66,6 +66,14 @@ test('verifyHostedServer reads the protected resource metadata and returns its a
   assert.deepEqual(requested, [`${HOSTED_URL}/.well-known/oauth-protected-resource`])
 })
 
+test('verifyHostedServer aborts a metadata body that never finishes', async t => {
+  t.mock.method(globalThis, 'fetch', async (_url, { signal }) => {
+    assert.ok(signal instanceof AbortSignal)
+    return new Response(new ReadableStream({ start () {} }), { status: 200, headers: { 'content-type': 'application/json' } })
+  })
+  await assert.rejects(verifyHostedServer(HOSTED_URL, { timeoutMs: 30 }), { name: 'TimeoutError' })
+})
+
 for (const [label, respond, message] of [
   ['an error status', () => new Response('nope', { status: 503 }), /oauth-protected-resource answered 503/],
   ['another resource', () => Response.json({ resource: 'https://example.com', authorization_servers: [HOSTED_URL] }), /names the resource https:\/\/example\.com, not https:\/\/mcp\.microlink\.io/],

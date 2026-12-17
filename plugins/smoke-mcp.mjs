@@ -9,6 +9,7 @@ import { PLUGINS, REPO_ROOT, assertHostedServer, invokedDirectly, readPin } from
 
 const PLUGIN = 'microlink'
 const STARTUP_TIMEOUT_MS = 180_000
+const HOSTED_METADATA_TIMEOUT_MS = 15_000
 const TOOL_NAME = /\bmicrolink_[a-z_]+[a-z]\b/g
 const PROTOCOL_VERSION = '2025-06-18'
 const PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource'
@@ -72,11 +73,14 @@ export const verifyServer = async server => {
   return tools.size
 }
 
-export const verifyHostedServer = async url => {
+export const verifyHostedServer = async (url, { timeoutMs = HOSTED_METADATA_TIMEOUT_MS } = {}) => {
   const metadataUrl = `${url}${PROTECTED_RESOURCE_PATH}`
-  const response = await fetch(metadataUrl)
+  const signal = AbortSignal.timeout(timeoutMs)
+  const response = await fetch(metadataUrl, { signal })
   if (!response.ok) throw new Error(`${metadataUrl} answered ${response.status}`)
-  const { resource, authorization_servers: authorizationServers = [] } = await response.json()
+  const parsed = response.json()
+  const aborted = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+  const { resource, authorization_servers: authorizationServers = [] } = await Promise.race([parsed, aborted])
   if (resource !== url) throw new Error(`${metadataUrl} names the resource ${resource}, not ${url}`)
   if (authorizationServers.length === 0) throw new Error(`${metadataUrl} names no authorization server`)
   return authorizationServers

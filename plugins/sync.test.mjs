@@ -343,6 +343,31 @@ test('the CLI --mcp-version moves the pin in the root skill examples and their p
   assert.equal(runCli(root, '--check', '--mcp-version', '2.3.4').status, 0)
 })
 
+test('a prerelease or a fourth component is not read as the release, and an explicit version replaces the whole token', t => {
+  const { root, write } = fixture(t)
+  write('microlink/SKILL.md', skill('microlink', 'npx -y @microlink/mcp@2.20.0-beta.1'))
+  write('microlink-api/SKILL.md', skill('microlink-api', 'npx -y @microlink/mcp@2.20.0-beta.1'))
+  assert.throws(() => readPin({ repoRoot: root, name: 'microlink' }), /@microlink\/mcp version must be exact, got 2\.20\.0-beta\.1/)
+
+  write('microlink/SKILL.md', skill('microlink', 'npx -y @microlink/mcp@2.20.0.1'))
+  write('microlink-api/SKILL.md', skill('microlink-api', 'npx -y @microlink/mcp@2.20.0.1'))
+  assert.throws(() => readPin({ repoRoot: root, name: 'microlink' }), /got 2\.20\.0\.1/)
+
+  assert.equal(runCli(root, '--mcp-version', '2.21.0').status, 0)
+  assert.match(fs.readFileSync(path.join(root, 'microlink/SKILL.md'), 'utf8'), /@microlink\/mcp@2\.21\.0/)
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'microlink/SKILL.md'), 'utf8'), /2\.20\.0/)
+})
+
+test('an explicit version rewrites conflicting pins; latest still requires one pin', t => {
+  const { root, write } = fixture(t)
+  write('microlink/SKILL.md', skill('microlink', 'npx -y @microlink/mcp@2.0.0'))
+  write('microlink-api/SKILL.md', skill('microlink-api', 'npx -y @microlink/mcp@2.0.1'))
+  assert.throws(() => checkPinMove({ repoRoot: root, name: 'microlink', mcpVersion: '2.21.0', onlyUpgrade: true }), /found 2\.0\.0, 2\.0\.1/)
+  assert.equal(runCli(root, '--mcp-version', '2.21.0').status, 0)
+  assert.match(fs.readFileSync(path.join(root, 'microlink/SKILL.md'), 'utf8'), /@microlink\/mcp@2\.21\.0/)
+  assert.match(fs.readFileSync(path.join(root, 'microlink-api/SKILL.md'), 'utf8'), /@microlink\/mcp@2\.21\.0/)
+})
+
 test('the CLI --mcp-version refuses a range and an older npm latest, and writes neither', t => {
   const { root, write } = fixture(t)
   write('microlink/SKILL.md', skill('microlink', 'npx -y @microlink/mcp@2.0.0'))
