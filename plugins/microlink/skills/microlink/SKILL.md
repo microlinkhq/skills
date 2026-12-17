@@ -654,11 +654,11 @@ Tool names are `microlink_<method>` (`screenshot` → `microlink_screenshot`). A
 
 `microlink_function` takes `code` as a source string (`"async ({ page }) => page.title()"`). `microlink_search` takes `query` and requires a key. `microlink_docs({ product })` returns this same reference; do not call it to discover options you already have here.
 
-No key goes in the client config. The hosted server signs the human in with OAuth and has no key to manage. The rest of this section is for the local server: its keys come from the dashboard through `microlink_login`, below, or from the `MICROLINK_API_KEY` variable. A saved login wins over the variable.
+No key goes in the client config. The hosted server signs the human in with OAuth and has no key to manage. It has no `microlink_login` or checkout tools: the human signs in again as the plugin section says, and a plan is bought at `https://dashboard.microlink.io`. The rest of this section is for the local server: its keys come from the dashboard through `microlink_login`, below, or from the `MICROLINK_API_KEY` variable. A saved login wins over the variable.
 
-Success is `{ data }` under `structuredContent` — the direct result (`markdown` is a string, `screenshot` is an asset, `links` is `string[]`). Failure is MCP `isError` plus `{ error: { message, code?, status?, statusCode?, hint?, reason? } }`. `reason: "upgrade_required"` means the call needs a key (`EPROXYNEEDED`, `EINTEGRATION`); a free development key works. `reason: "quota_exceeded"` is the free quota. `reason: "invalid_api_key"` (`EAUTH`) means run `microlink_login`. Read `hint` before retrying.
+Success is `{ data }` under `structuredContent` — the direct result (`markdown` is a string, `screenshot` is an asset, `links` is `string[]`). Failure is MCP `isError` plus `{ error: { message, code?, status?, statusCode?, hint?, reason? } }`. `reason: "upgrade_required"` means the call needs a key (`EPROXYNEEDED`, `EINTEGRATION`); a free development key works. `reason: "quota_exceeded"` is the free quota. `reason: "invalid_api_key"` (`EAUTH`) on the hosted server means that sign-in, not a tool call; on the local server it means run `microlink_login`. Read `hint` before retrying.
 
-The human has a Microlink account, a call failed with `EAUTH`, or `search` needs a key:
+On the local server, the human has a Microlink account, a call failed with `EAUTH`, or `search` needs a key:
 
 1. `microlink_login` with no arguments. Give its `connectUrl` to the human on the machine running MCP. Do not open it. They sign in; the dashboard calls back to that machine.
 2. Call `microlink_login({ sessionId })` until `state` is `ready`, or stop on `expired`.
@@ -667,7 +667,7 @@ The human has a Microlink account, a call failed with `EAUTH`, or `search` needs
 
 A failed login ends the session: follow its `hint` (`no_api_keys`: create a key first; `config_write_failed`: make the config path writable).
 
-No account yet, and the call needs a key (a Pro option or `search`): offer the free development key first, from dashboard Sign up (`https://dashboard.microlink.io/signup`), then `microlink_login`. Buy a plan only when its 25 requests per day are not enough:
+On the local server, no account yet, and the call needs a key (a Pro option or `search`): offer the free development key first, from dashboard Sign up (`https://dashboard.microlink.io/signup`), then `microlink_login`. Buy a plan only when its 25 requests per day are not enough:
 
 1. `microlink_list_plans` — pick a `planId`
 2. `microlink_create_checkout_session` — `planId`; optional `label`, `idempotencyKey`. `email` is rejected.
