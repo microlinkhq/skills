@@ -102,7 +102,7 @@ Sub-parameters:
 
 Design of the page, returned as `data.brand`: `colorScheme` (`light` or `dark`) plus `logo`, `colors`, `typography`, `layout` and `components`. `brand=true` reads every group. Set a group to `false` to leave it out (`brand.components=false`). A group name other than those five is `EINVALQUERY`.
 
-An image or a video returns `brand: null`. A PDF is rendered and returns a design. A field the page does not expose is `null`. Sizes are pixels. Colors are uppercase hex.
+With another group on, an image or a video returns `brand: null` and a PDF is rendered. A logo-only brand returns `colorScheme` and `logo` for an image, a video, or a PDF. A field the page does not expose is `null`. Computed sizes are pixels. Role colors and palette hex are uppercase. `colors.variables` keeps the declared value.
 
 `prerender=false` is `EINVALQUERY` when any group but `logo` is on. A logo-only brand accepts it. `colorScheme=dark` reads the dark theme.
 

@@ -23,6 +23,8 @@ test('brand docs name every group, the prerender allow, and the MCP gap', () => 
     /`prerender: false` fails with `EINVALQUERY` when `colors`, `typography`, `layout`, or `components` is on/
   )
   assert.match(brand, /A logo-only brand accepts it/)
+  assert.match(brand, /A logo-only brand returns `colorScheme` and `logo` for an image, a video, or a PDF/)
+  assert.match(brand, /`colors.variables` keeps the declared value/)
   assert.match(brand, /`microlink_metadata` rejects `brand`/)
   assert.match(brand, /has no brand tool/)
 
@@ -33,4 +35,9 @@ test('brand docs name every group, the prerender allow, and the MCP gap', () => 
   for (const group of GROUPS) assert.match(reference, new RegExp('`' + group + '`'))
   assert.match(reference, /A group name other than those five is `EINVALQUERY`/)
   assert.match(reference, /A logo-only brand accepts it/)
+  assert.match(reference, /A logo-only brand returns `colorScheme` and `logo` for an image, a video, or a PDF/)
+  assert.match(reference, /`colors.variables` keeps the declared value/)
+  const readme = read('README.md')
+  const description = read('microlink/SKILL.md').match(/^description: (.+)$/m)[1]
+  assert.ok(readme.includes(description))
 })

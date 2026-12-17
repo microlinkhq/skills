@@ -176,7 +176,7 @@ const { url, palette, background_color } = await microlink.logo('https://stripe.
 
 ### brand
 
-The design of the page, returned on `metadata` as `brand`. An image or a video returns `null`. A PDF is rendered and returns a design. `colorScheme` (`'light'` or `'dark'`, the scheme it was rendered in) plus five groups:
+The design of the page, returned on `metadata` as `brand`. With another group on, an image or a video returns `null` and a PDF is rendered. A logo-only brand returns `colorScheme` and `logo` for an image, a video, or a PDF. `colorScheme` (`'light'` or `'dark'`, the scheme it was rendered in) plus five groups:
 
 - `logo`: `{ icon, wordmark, dark }`, each `{ url, type, width, height }` or `null`.
 - `colors`: roles (`primary`, `accent`, `background`, `surface`, `inverse`, `text`, `textMuted`, `border`), `palette` as `{ hex, usage }[]`, and the page's CSS `variables`.
@@ -184,7 +184,7 @@ The design of the page, returned on `metadata` as `brand`. An image or a video r
 - `layout`: spacing, radius, shadows, container width, breakpoints and motion.
 - `components`: `button` (`primary`, `secondary`), `link`, `input`, `card`, `nav`, with `hover` and `focus` states.
 
-Sizes are pixels and colors uppercase hex. A field the page does not expose is `null`. A group set to `false` is left out of the response, which sends `brand.<group>=false`. `prerender: false` fails with `EINVALQUERY` when `colors`, `typography`, `layout`, or `components` is on. A logo-only brand accepts it. `colorScheme: 'dark'` reads the dark theme; `device` or `viewport` read another breakpoint.
+Computed sizes are pixels. Role colors and `palette` hex are uppercase. `colors.variables` keeps the declared value. A field the page does not expose is `null`. A group set to `false` is left out of the response, which sends `brand.<group>=false`. `prerender: false` fails with `EINVALQUERY` when `colors`, `typography`, `layout`, or `components` is on. A logo-only brand accepts it. `colorScheme: 'dark'` reads the dark theme; `device` or `viewport` read another breakpoint.
 
 ```js
 const { brand } = await microlink.metadata('https://stripe.com', {
