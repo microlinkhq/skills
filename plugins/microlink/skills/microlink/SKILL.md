@@ -192,6 +192,8 @@ const { brand } = await microlink.metadata('https://stripe.com', {
 })
 ```
 
+`microlink_metadata` rejects `brand`. The pinned `@microlink/mcp@2.18.0` has no `microlink_brand` tool. One-shot calls use [raw HTTP](#raw-http).
+
 ### embed(url, options)
 
 `{ html: string, scripts?: unknown[] }`. Each script is typically `{ src, async }`. `maxWidth` and `maxHeight` are pixels and are forwarded per the oEmbed spec, so support depends on the provider. The call resolves to `null` when the provider has no embed. Use `metadata` for a static card. Use `video` for a raw playable file.
