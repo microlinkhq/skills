@@ -120,6 +120,18 @@ On <PR>, follow the code-review-and-quality skill until a fresh pass lists zero 
 
 Start the first review pass in the same turn.
 
+## Extra checks
+
+Part of every review pass, next to the `code-review-and-quality` skill, which does not list these. Each one the diff hits is a finding:
+
+- **Randomness and crypto:** `Math.random` for a token or ID, MD5 or SHA-1 for anything security-related, a missing IV, hand-rolled crypto.
+- **Data exposure:** personal data in logs, a response that returns more fields than its caller reads, a value that should be redacted and is not.
+- **Concurrency:** sequential `await`s on independent work that `Promise.all` would run together, or a fan-out with no concurrency limit.
+- **Hidden complexity:** an O(n²) inside `.some` over `.map`, a sort inside a loop, a regex compiled on every call in a hot path.
+- **Cache:** a cache key missing a variable the cached value depends on, or a TTL that is absent or pathological.
+- **Mocks:** a mock that keeps passing when the real interface changes, or a test that mocks the code it claims to test.
+- **One-way doors:** a data migration, a public API or contract change, or a deletion that cannot be rolled back. Name it in the report so a person sees it before merge.
+
 ## Sibling walk
 
 Part of every review pass. Write the siblings down. For every condition and every changed value, name:
@@ -153,7 +165,7 @@ Then mutate every condition. Before each mutation, commit pending fixes so `git 
 
 ## Review loop
 
-1. Run a review pass, sibling walk included.
+1. Run a review pass, sibling walk and extra checks included.
 2. Do every finding: change the code on the pull request branch, or run the named check and record the result. A finding is a kind of mistake, not one line: before fixing it, search the whole diff for the same mistake (the same masked failure: `|| true`, a command earlier in a pipeline without `pipefail`, `2>/dev/null` on a check; the same missing name; the same unchecked path) and fix every instance in the same commit.
 3. Commit and push the changes:
    - Run the test files the diff changes and the tests that import the changed modules, through `run.sh`. If unsure which, run the package's full test command. A failing test is a finding: fix it before committing.
