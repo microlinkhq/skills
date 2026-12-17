@@ -76,7 +76,7 @@ Local checkout:
 | `microlink_get_checkout_session` | dashboard Checkout API | `open` / `paid` / `ready` (`saved`, `configPath`) / `expired` |
 | `microlink_metadata` | `metadata(url)` | title, description, image, logo, … |
 | `microlink_logo` | `logo(url)` | logo asset or `null`; `square` prefers icon variant |
-| `microlink_brand` | `brand(url)` | `colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`, or `null` when the URL is not HTML; a group set to `false` is skipped |
+| `microlink_brand` | `brand(url)` | `colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`; a group set to `false` is skipped. An image, a video, or a PDF returns `null`, except a logo-only brand, which returns `colorScheme` and `logo` |
 | `microlink_markdown` / `_html` / `_text` | `markdown` / `html` / `text` | page content string or `null`; `microlink_markdown` with `chunk` (`true` or `{ tokens, overlap }`) → `{ text, tokens, headings }[]`, and refuses `toc: true` |
 | `microlink_screenshot` | `screenshot(url)` | asset (`url`, `type`, `width`, `height`, `size`) |
 | `microlink_pdf` | `pdf(url)` | PDF asset |
