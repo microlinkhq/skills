@@ -38,7 +38,7 @@ On claude.ai and in Cowork, install it from the Claude Directory once it is list
 | `microlink-api` skill | Extra `curl` recipes and the full parameter reference for the HTTP API. | Chat, Cowork, Claude Code |
 | `/microlink:screenshot`, `/microlink:markdown`, `/microlink:pdf`, `/microlink:preview` | One command per common task, such as `/microlink:screenshot https://vercel.com full page, dark mode`. | Cowork, Claude Code |
 | `/microlink:login` | Signs you in and saves an API key. | Cowork, Claude Code |
-| `microlink` MCP server | [`@microlink/mcp`](https://www.npmjs.com/package/@microlink/mcp), pinned to an exact version. Adds `microlink_screenshot`, `microlink_markdown`, `microlink_pdf`, `microlink_metadata` and 20 more tools, plus `microlink_login` to save an API key. | Claude Code, Cowork on your computer |
+| `microlink` MCP server | [`@microlink/mcp`](https://www.npmjs.com/package/@microlink/mcp), pinned to an exact version. Adds `microlink_screenshot`, `microlink_markdown`, `microlink_pdf`, `microlink_metadata`, `microlink_brand` and more, plus `microlink_login` to save an API key. | Claude Code, Cowork on your computer |
 
 In claude.ai chat, local MCP servers do not load. The `microlink` skill then calls `https://api.microlink.io` from the code sandbox with `curl`. If the sandbox blocks that host, allow `microlink.io` and its subdomains (`*.microlink.io`, if your settings accept a wildcard) in Settings > Capabilities. On Team and Enterprise plans, an admin sets this in Organization settings > Capabilities.
 

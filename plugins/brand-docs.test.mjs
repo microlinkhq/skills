@@ -28,12 +28,12 @@ test('brand docs name every group, the prerender allow, and the MCP tool', () =>
   assert.match(brand, /`colors.variables` keeps the declared value/)
   assert.match(brand, /`microlink_metadata` rejects `brand`/)
   assert.match(brand, /microlink\.brand\('https:\/\/stripe\.com', \{\n  logo: false,\n  components: false\n\}\)/)
-  assert.match(brand, /`microlink_brand` takes the same group booleans plus `colorScheme`/)
+  assert.match(brand, /`microlink_brand` takes the same options\./)
   assert.doesNotMatch(brand, /no brand tool/)
   assert.match(read('microlink/SKILL.md'), /\| Design: logo variants, colors, fonts, layout, components \| `brand\(url\)` \|/)
   assert.match(read('microlink/SKILL.md'), /npx microlink\.io brand https:\/\/stripe\.com --colorScheme=dark --no-components/)
   assert.match(read('microlink-mcp/SKILL.md'), /\| `microlink_brand` \| `brand\(url\)` \|.*except a logo-only brand, which returns `colorScheme` and `logo`/)
-  assert.match(brand, /A server older than `@microlink\/mcp@2\.20\.0` has no `microlink_brand`: update the pin, or use \[raw HTTP\]\(#raw-http\)/)
+  assert.match(brand, /A server older than `@microlink\/mcp` 2\.20\.0 has no `microlink_brand`: update the pin, or use \[raw HTTP\]\(#raw-http\)/)
 
   const glance = read('microlink-api/SKILL.md')
   assert.match(glance, /`prerender=false` is `EINVALQUERY` when any group but `logo` is on/)
@@ -49,4 +49,9 @@ test('brand docs name every group, the prerender allow, and the MCP tool', () =>
   const readme = read('README.md')
   const description = read('microlink/SKILL.md').match(/^description: (.+)$/m)[1]
   assert.ok(readme.includes(description))
+})
+
+test('a pin bump leaves the first version with microlink_brand alone', () => {
+  const brand = between(read('microlink/SKILL.md'), '### brand(url, options)', '### embed')
+  assert.doesNotMatch(brand, /@microlink\/mcp@\d/)
 })
