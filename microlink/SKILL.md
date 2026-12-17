@@ -56,7 +56,7 @@ An **asset** is `{ url, type, width, height, size, size_pretty }`. Playable asse
 | Screenshot | `screenshot(url)` — `{ animated: true }` for a short video |
 | PDF | `pdf(url)` |
 | Brand logo | `logo(url)` |
-| Design: logo variants, colors, fonts, layout, components | `metadata(url, { brand: true })` |
+| Design: logo variants, colors, fonts, layout, components | `brand(url)` |
 | oEmbed iframe | `embed(url)` |
 | Primary video / audio | `video(url)` / `audio(url)` |
 | All links / images / videos / audios / emails | `links` / `images` / `videos` / `audios` / `emails` |
@@ -174,9 +174,9 @@ const { url, palette, background_color } = await microlink.logo('https://stripe.
 })
 ```
 
-### brand
+### brand(url, options)
 
-The design of the page, returned on `metadata` as `brand`. With another group on, an image, a video, or a PDF returns `null`. A logo-only brand returns `colorScheme` and `logo` for an image, a video, or a PDF. `colorScheme` (`'light'` or `'dark'`, the scheme it was rendered in) plus five groups:
+The design of the page. `metadata(url, { brand: true })` returns the same object as `brand`, next to the metadata. With another group on, an image, a video, or a PDF returns `null`. A logo-only brand returns `colorScheme` and `logo` for an image, a video, or a PDF. `colorScheme` (`'light'` or `'dark'`, the scheme it was rendered in) plus five groups:
 
 - `logo`: `{ icon, wordmark, dark }`, each `{ url, type, width, height }` or `null`.
 - `colors`: roles (`primary`, `accent`, `background`, `surface`, `inverse`, `text`, `textMuted`, `border`), `palette` as `{ hex, usage }[]`, and the page's CSS `variables`.
@@ -184,15 +184,16 @@ The design of the page, returned on `metadata` as `brand`. With another group on
 - `layout`: spacing, radius, shadows, container width, breakpoints and motion.
 - `components`: `button` (`primary`, `secondary`), `link`, `input`, `card`, `nav`, with `hover` and `focus` states.
 
-Computed sizes are pixels. Role colors and `palette` hex are uppercase. `colors.variables` keeps the declared value. A field the page does not expose is `null`. A group set to `false` is left out of the response, which sends `brand.<group>=false`. `prerender: false` fails with `EINVALQUERY` when `colors`, `typography`, `layout`, or `components` is on. A logo-only brand accepts it. `colorScheme: 'dark'` reads the dark theme; `device` or `viewport` read another breakpoint.
+Computed sizes are pixels. Role colors and `palette` hex are uppercase. `colors.variables` keeps the declared value. A field the page does not expose is `null`. A group set to `false` (`{ components: false }`) is left out of the response, which sends `brand.<group>=false`. `prerender: false` fails with `EINVALQUERY` when `colors`, `typography`, `layout`, or `components` is on. A logo-only brand accepts it. `colorScheme: 'dark'` reads the dark theme; `device` or `viewport` read another breakpoint.
 
 ```js
-const { brand } = await microlink.metadata('https://stripe.com', {
-  brand: { logo: false, components: false }
+const brand = await microlink.brand('https://stripe.com', {
+  logo: false,
+  components: false
 })
 ```
 
-`microlink_metadata` rejects `brand`. The pinned `@microlink/mcp@2.18.0` has no brand tool. One-shot calls use [raw HTTP](#raw-http).
+`microlink_brand` takes the same options, except `detach` is a boolean (`{ webhook }` uses [raw HTTP](#raw-http)) and it does not take `ping`, `palette`, or `signal`. `microlink_metadata` rejects `brand`. A server older than `@microlink/mcp` 2.20.0 has no `microlink_brand`: update the pin, or use [raw HTTP](#raw-http).
 
 ### embed(url, options)
 
@@ -573,7 +574,8 @@ npx microlink.io https://example.com
 npx microlink.io markdown https://example.com --selector article
 npx microlink.io screenshot https://example.com --fullPage
 npx microlink.io logo https://github.com --square
-npx microlink.io https://stripe.com --brand --colorScheme=dark --brand.components=false
+npx microlink.io brand https://stripe.com --colorScheme=dark --no-components
+npx microlink.io https://stripe.com --brand --brand.components=false
 npx microlink.io links https://example.com
 npx microlink.io search "best coffee" --limit 10 --location es
 npx microlink.io search "the matrix" --markdown --page 2
@@ -632,7 +634,7 @@ Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Str
   "mcpServers": {
     "microlink": {
       "command": "npx",
-      "args": ["-y", "@microlink/mcp@2.18.0"]
+      "args": ["-y", "@microlink/mcp@2.20.0"]
     }
   }
 }
@@ -640,9 +642,9 @@ Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Str
 
 VS Code: `.vscode/mcp.json` with top-level `servers` and `"type": "stdio"` in the same entry. Clients with an `mcp add` command take the same server in one line:
 
-- Claude Code: `claude mcp add --scope user microlink -- npx -y @microlink/mcp@2.18.0`
-- Codex: `codex mcp add microlink -- npx -y @microlink/mcp@2.18.0`
-- Gemini CLI: `gemini mcp add --scope user microlink npx -y @microlink/mcp@2.18.0`
+- Claude Code: `claude mcp add --scope user microlink -- npx -y @microlink/mcp@2.20.0`
+- Codex: `codex mcp add microlink -- npx -y @microlink/mcp@2.20.0`
+- Gemini CLI: `gemini mcp add --scope user microlink npx -y @microlink/mcp@2.20.0`
 
 The local server needs Node.js 24 or newer.
 
