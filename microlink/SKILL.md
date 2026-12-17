@@ -176,7 +176,7 @@ const { url, palette, background_color } = await microlink.logo('https://stripe.
 
 ### brand
 
-The design of the page, returned on `metadata` as `brand`. With another group on, an image or a video returns `null` and a PDF is rendered. A logo-only brand returns `colorScheme` and `logo` for an image, a video, or a PDF. `colorScheme` (`'light'` or `'dark'`, the scheme it was rendered in) plus five groups:
+The design of the page, returned on `metadata` as `brand`. With another group on, an image, a video, or a PDF returns `null`. A logo-only brand returns `colorScheme` and `logo` for an image, a video, or a PDF. `colorScheme` (`'light'` or `'dark'`, the scheme it was rendered in) plus five groups:
 
 - `logo`: `{ icon, wordmark, dark }`, each `{ url, type, width, height }` or `null`.
 - `colors`: roles (`primary`, `accent`, `background`, `surface`, `inverse`, `text`, `textMuted`, `border`), `palette` as `{ hex, usage }[]`, and the page's CSS `variables`.

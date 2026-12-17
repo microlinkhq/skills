@@ -64,7 +64,7 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 | Metadata | `url` (`meta` defaults to `true`) | `data.title`, `description`, `author`, `publisher`, `date`, `lang`, `url`, `image`, `logo` — each may be `null` |
 | One metadata field | `filter=title,description,image.url` | those fields only |
 | Logo | included in metadata; `meta.logo.square=true` for the icon | `data.logo` (asset or `null`) |
-| Design (logo variants, colors, fonts, layout, components) | `brand=true`; leave a group out with `brand.components=false` | `data.brand` (`colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`). With another group on, `null` for an image or a video and a PDF is rendered. A logo-only brand returns `colorScheme` and `logo` |
+| Design (logo variants, colors, fonts, layout, components) | `brand=true`; leave a group out with `brand.components=false` | `data.brand` (`colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`). With another group on, an image, a video, or a PDF returns `null`. A logo-only brand returns `colorScheme` and `logo` |
 | Screenshot | `screenshot=true` | `data.screenshot` |
 | PDF | `pdf=true` | `data.pdf` |
 | Video / audio source | `video=true` / `audio=true` | `data.video` / `data.audio` (asset or `null`) |
