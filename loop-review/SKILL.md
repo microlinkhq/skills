@@ -125,7 +125,7 @@ Start the first review pass in the same turn.
 Part of every review pass, next to the `code-review-and-quality` skill, which names races in one line and stubs not at all. Review bots kept finding these after the loops had passed. A check the diff hits is a finding when the code does not settle it, or the behavior it settles is wrong. Hold is a check the code settles with the required outcome:
 
 - **Overlapping calls:** two calls in flight at once on the same state (a flag, a listener, a lock, a pending enable or disable). Ask which one finishes last, and what happens when one rejects, times out, or is aborted while the other runs.
-- **Stubs that drift from the real tool:** a stub, fake, or mock that accepts a call the real program refuses, or refuses one it accepts (a renamed subcommand, a per-platform path, a failure the real tool reports). Check it against the real program or its documentation, not against the code under test.
+- **Stubs that drift from the real tool:** a stub, fake, or mock that accepts a call the real program refuses, refuses one it accepts, or returns a different result (a renamed subcommand, a per-platform path, a failure the real tool reports, a version string). Check it against the real program or its documentation, not against the code under test.
 
 ## Sibling walk
 
