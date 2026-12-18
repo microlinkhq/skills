@@ -34,6 +34,8 @@ test('a review pass is empty only after the extra checks have been run', () => {
 test('overlap and stub checks keep both sides', () => {
   const extra = between('## Extra checks', '## Sibling walk')
   assert.match(extra, /A check the diff hits is a finding only when the code does not already settle it/)
+  assert.match(extra, /\*\*Overlapping calls:\*\* two calls in flight at once on the same state/)
+  assert.match(extra, /\*\*Stubs that drift from the real tool:\*\*/)
   assert.match(extra, /a flag, a listener, a lock, a pending enable or disable/)
   assert.match(extra, /which one finishes last/)
   assert.match(extra, /one rejects, times out, or is aborted while the other runs/)
