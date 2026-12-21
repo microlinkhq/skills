@@ -238,33 +238,35 @@ curl -G "https://api.microlink.io" \
 
 ## function
 
-`function` is a JavaScript expression. The result is `data.function`: `isFulfilled`, `value`, `profiling`, `logging`. The function receives `page`, `response`, `headers`, and `url`, plus any extra query parameter. `page.metadata()` returns the metadata object. `page.extract(rules)` runs the same `data` rules inside the page. Code that never mentions `page` does not start a browser. `require()` loads an npm package (`require('cheerio@1.0.0')` pins it).
+`function` is a JavaScript expression. The result is `data.function`: `isFulfilled`, `value`, `profiling`, `logging`. The function receives `page`, `response`, `headers`, and `url`, plus any extra query parameter. `page.metadata()` returns the metadata object. `page.extract(rules)` runs the same `data` rules inside the page. Code that never mentions `page` does not start a browser. `require()` loads an npm package (`require('cheerio@1.0.0')` pins it). It requires an API key, so call `pro.microlink.io` with `x-api-key`; the free key works. `api.microlink.io` answers `EFUNCTION`.
 
 ```bash
-curl -G "https://api.microlink.io" \
+curl -G "https://pro.microlink.io" \
+  -H "x-api-key: $MICROLINK_API_KEY" \
   --data-urlencode "url=https://example.com" \
   --data-urlencode "meta=false" \
   --data-urlencode 'function=() => 40 + 2'
 ```
 
 ```bash
-curl -G "https://api.microlink.io" \
+curl -G "https://pro.microlink.io" \
+  -H "x-api-key: $MICROLINK_API_KEY" \
   --data-urlencode "url=https://example.com" \
   --data-urlencode "meta=false" \
-  --data-urlencode 'function=async ({ page }) => page.$eval("h1", el => el.textContent)'
+  --data-urlencode 'function=async ({ page }) => page.$eval("title", el => el.textContent)'
 ```
 
 Prefix the code with `lz#`, `gz#`, or `br#` when the source is compressed. Thrown code still returns JSON: `isFulfilled` is `false` and `value` is `{ name, message }`.
 
-| | Free | Pro |
+| | Free API key | Paid |
 | --- | --- | --- |
 | Timeout | 15s | 60s |
 | Memory | 64 MB | 128 MB |
 | Code size | 5120 bytes | unlimited |
-| Concurrency | 1 per IP | unlimited |
+| Concurrency | 2 concurrent requests | unlimited |
 | Outgoing requests | same origin only | unrestricted |
 
-Resource errors: `TimeoutError`, `CpuTimeError`, `MemoryError`, `CodeSizeError`, `ConcurrencyError`, `OutgoingRequestError`. Function errors: `EINVALFUNCTION` (syntax), `EINVALEVAL` (runtime).
+Resource errors: `TimeoutError`, `CpuTimeError`, `MemoryError`, `CodeSizeError`, `OutgoingRequestError`. Function errors: `EFUNCTION` (no API key), `EINVALFUNCTION` (syntax), `EINVALEVAL` (runtime).
 
 ## Embed URLs
 

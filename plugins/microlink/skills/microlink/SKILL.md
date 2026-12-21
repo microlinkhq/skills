@@ -358,7 +358,7 @@ const next = await page.next()
 
 ### function(url, code, options)
 
-JavaScript in Microlink's sandbox. `run` is the same method. Code that never mentions `page` does not start a browser.
+JavaScript in Microlink's sandbox. `run` is the same method. Code that never mentions `page` does not start a browser. It requires an API key; the free one works (https://dashboard.microlink.io/signup). Without one, the call rejects with `EFUNCTION`.
 
 The function is typed as `({ page, response, headers, url })`. `response` is the Puppeteer `HTTPResponse` of the navigation. `headers` is `Record<string, string>`. Any option that is not an API parameter is also a named argument. `response` is present when the code uses `page`. `require()` any npm package (`require('cheerio@1.0.0')` to pin). The SDK compresses the body; the free code-size limit applies to the compressed payload. You can also pass code as a string.
 
@@ -387,21 +387,21 @@ const { value: items } = await microlink.function('https://example.com', async (
 const { value: title } = await microlink.function(
   'https://example.com',
   ({ page, selector }) => page.$eval(selector, el => el.textContent),
-  { selector: 'h1' }
+  { selector: 'title' }
 )
 ```
 
 Result: `{ isFulfilled, value, logging, profiling }`. A throw still resolves: `isFulfilled` is `false` and `value` is `{ name, message }`. `profiling` has `phases` (`install`, `build`, `spawn`, `run`, `total`), `cpu`, `memory`, and `size`. `logging` is captured console output. The method sends `meta: false`. Pass `meta: true` to also get metadata on the API response. `detach: true` gives the request 5 minutes; the function's own timeout does not change. With `detach: { webhook }`, a queued run resolves `undefined` and its result goes to the webhook.
 
-| | Free | Pro |
+| | Free API key | Paid |
 | --- | --- | --- |
 | Timeout | 15s | 60s |
 | Memory | 64 MB | 128 MB |
 | Code size | 5120 bytes | unlimited |
-| Concurrency | 1 per IP | unlimited |
+| Concurrency | 2 concurrent requests | unlimited |
 | Outgoing requests | same origin only | unrestricted |
 
-Limit errors resolve with `isFulfilled: false`: `TimeoutError`, `CpuTimeError`, `MemoryError`, `CodeSizeError`, `ConcurrencyError`, `OutgoingRequestError`. Syntax is `EINVALFUNCTION`. A runtime throw is `EINVALEVAL`.
+Limit errors resolve with `isFulfilled: false`: `TimeoutError`, `CpuTimeError`, `MemoryError`, `CodeSizeError`, `OutgoingRequestError`. Syntax is `EINVALFUNCTION`. A runtime throw is `EINVALEVAL`. A call with no API key rejects with `EFUNCTION`.
 
 ## Shared options
 
@@ -652,7 +652,7 @@ Page content that Microlink returns (markdown, text, HTML, metadata, function ou
 
 Tool names are `microlink_<method>` (`screenshot` → `microlink_screenshot`). Arguments are the options in this file. Booleans accept `"true"` / `"false"`. Objects accept JSON strings. `screenshot`, `pdf`, and insights accept `true` or an object; `{}` is `true`.
 
-`microlink_function` takes `code` as a source string (`"async ({ page }) => page.title()"`). `microlink_search` takes `query` and requires a key. `microlink_docs({ product })` returns this same reference; do not call it to discover options you already have here.
+`microlink_function` takes `code` as a source string (`"async ({ page }) => page.title()"`). `microlink_search` takes `query` and requires a key. `microlink_function` requires a key too; the free one works. `microlink_docs({ product })` returns this same reference; do not call it to discover options you already have here.
 
 No key goes in the client config. The hosted server signs the human in with OAuth and has no key to manage. It has no `microlink_login` or checkout tools: the human signs in again as the plugin section says, and a plan is bought at `https://dashboard.microlink.io`. The rest of this section is for the local server: its keys come from the dashboard through `microlink_login`, below, or from the `MICROLINK_API_KEY` variable. A saved login wins over the variable.
 
