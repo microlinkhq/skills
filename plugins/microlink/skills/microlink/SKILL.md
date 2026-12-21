@@ -370,7 +370,7 @@ The function is typed as `({ page, response, headers, url })`. `response` is the
 Prefer `extract` when the fields are already in the fetched page, and `styles` / `scripts` / `modules` / `click` / `waitForSelector` to prepare the page before the function runs. Use `function` to click, wait, compute, or `require()` a package. Prefer `page.title()`, `page.$eval()`, and `page.waitForSelector()` over `page.evaluate()` and fixed timeouts.
 
 ```js
-const { value: items } = await microlink.function('https://example.com', async ({ page }) => {
+const { value: items } = await microlinkPro.function('https://example.com', async ({ page }) => {
   await page.click('button.load-more')
   await page.waitForSelector('.item')
   return page.extract({
@@ -384,7 +384,7 @@ const { value: items } = await microlink.function('https://example.com', async (
   })
 })
 
-const { value: title } = await microlink.function(
+const { value: title } = await microlinkPro.function(
   'https://example.com',
   ({ page, selector }) => page.$eval(selector, el => el.textContent),
   { selector: 'title' }
