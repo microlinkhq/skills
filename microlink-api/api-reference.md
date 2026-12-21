@@ -182,7 +182,7 @@ Response headers: `x-fetch-mode` (`'prerender'` or `'fetch'`), `x-fetch-time`.
 
 - Type: `<string>`
 
-Executes JavaScript. If the code does not reference `page`, no browser starts. Receives `{ page, response, headers, url }` plus extra query params forwarded into scope.
+Executes JavaScript. Requires an API key (`pro.microlink.io` with `x-api-key`; the free key works); without one the API answers `EFUNCTION`. If the code does not reference `page`, no browser starts. Receives `{ page, response, headers, url }` plus extra query params forwarded into scope.
 - `url`: target URL (available without a browser)
 - `page`: Puppeteer Page (`metadata()`, `extract(rules)`, plus standard Page methods)
 - `response`: HTTP response from the implicit navigation (only when `page` is used)
@@ -190,7 +190,7 @@ Executes JavaScript. If the code does not reference `page`, no browser starts. R
 
 Compression: Prefix with `lz#`, `gz#`, or `br#` for compressed function bodies.
 
-`require()` any npm package (`require('cheerio@1.0.0')` to pin). Free timeout is 10s (Pro up to 60s).
+`require()` any npm package (`require('cheerio@1.0.0')` to pin). Free timeout is 15s (paid plans up to 60s).
 
 ## device
 

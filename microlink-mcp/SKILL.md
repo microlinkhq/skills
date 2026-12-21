@@ -86,7 +86,7 @@ Local checkout:
 | `microlink_technologies` | `technologies(url)` | Wappalyzer array |
 | `microlink_lighthouse` | `lighthouse(url)` | Lighthouse report |
 | `microlink_search` | `search(query)` | structured Google; **requires API key** |
-| `microlink_function` | `function(url, code)` | `{ value, isFulfilled, profiling, logging }` |
+| `microlink_function` | `function(url, code)` | `{ value, isFulfilled, profiling, logging }`; **requires API key** (the free one works) |
 | `microlink_extract` | `extract(url, rules)` | custom CSS rules; can compose screenshot/pdf/insights |
 
 Call `microlink_docs({ product })` before guessing nested options.
