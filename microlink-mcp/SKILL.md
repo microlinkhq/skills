@@ -97,7 +97,7 @@ One tool per site, with `action` and `url` required. `url` is a URL, and some ac
 
 | Tool | Actions |
 | --- | --- |
-| `microlink_seo` | `audit` (every page of a site), `page`, `sitemap`, `crawlers` (robots.txt, search and AI bots), `links` (broken links) |
+| `microlink_seo` | `audit` (the pages the sitemaps list, or the start page's links when they list none), `page`, `sitemap`, `crawlers` (robots.txt, search and AI bots), `links` (broken links) |
 | `microlink_x` | `tweet`, `screenshot`, `tweets`, `profile`, `article` |
 | `microlink_instagram` | `post`, `embed`, `screenshot`, `profile` |
 | `microlink_youtube` | `transcript`, `metadata`, `video`, `audio`, `embed` |
