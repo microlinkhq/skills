@@ -86,12 +86,37 @@ Local checkout:
 | `microlink_technologies` | `technologies(url)` | Wappalyzer array |
 | `microlink_lighthouse` | `lighthouse(url)` | Lighthouse report |
 | `microlink_search` | `search(query)` | structured Google; **requires API key** |
-| `microlink_function` | `function(url, code)` | `{ value, isFulfilled, profiling, logging }`; **requires API key** (the free one works) |
+| `microlink_function` | `function(url, code)` | `{ value, isFulfilled, profiling, logging }`; **requires API key** (the free one works), `reason: "api_key_required"` without it |
 | `microlink_extract` | `extract(url, rules)` | custom CSS rules; can compose screenshot/pdf/insights |
+| `microlink_load_metrics` | recipe `page.loadMetrics` | `requests`, `transferSize`, `resourcesSize`, `ttfb`, `fcp`, `domContentLoaded`, `loadEventEnd`; **requires API key**, the free one works |
+| `microlink_<site>` | site recipes | what its `action` returns, see [Site tools](#site-tools) |
+
+### Site tools
+
+One tool per site, with `action` and `url` required. `url` also takes the handle, id or `owner/repo` of that site. Prefer it over `microlink_metadata`, `microlink_markdown` or `microlink_extract` for a page of that site: it knows the right URL, selectors and function.
+
+| Tool | Actions |
+| --- | --- |
+| `microlink_seo` | `audit` (every page of a site), `page`, `sitemap`, `crawlers` (robots.txt, search and AI bots), `links` (broken links) |
+| `microlink_x` | `tweet`, `screenshot`, `tweets`, `profile`, `article` |
+| `microlink_instagram` | `post`, `embed`, `screenshot`, `profile` |
+| `microlink_youtube` | `transcript`, `metadata`, `video`, `audio`, `embed` |
+| `microlink_tiktok` | `metadata`, `audio`, `embed`, `screenshot`, `profile` |
+| `microlink_facebook` | `post`, `embed`, `screenshot`, `page` |
+| `microlink_amazon` | `product`, `screenshot` |
+| `microlink_linkedin` | `profile`, `post`, `screenshot` |
+| `microlink_substack` | `article`, `metadata`, `screenshot` |
+| `microlink_spotify` | `metadata`, `audio`, `embed` |
+| `microlink_github` | `repo`, `readme`, `profile`, `screenshot` |
+
+- Every `microlink_seo` action, and `tweet`, `tweets` and `profile` of `microlink_x`, need a paid plan: `CodeSizeError` or `OutgoingRequestError` with `reason: "upgrade_required"` (`not_in_plan` on the hosted server) means the plan does not run them. Without an API key the reason is `api_key_required`: run `microlink_login`.
+- `microlink_seo` `audit` reads `limit` pages per call (up to 50, the default). Pass its `next` back as `cursor`, unchanged, until `next` is `null`. Before that the audit is partial. When the cursor does not fit the result, the call fails with `reason: "result_too_large"`: repeat it with a lower `limit`. `skippedSitemaps` lists the sitemaps whose address is too long to read in a later call; report them as not audited.
+- `microlink_x` `tweets` returns about 5 tweets, or dozens with `authToken`, the `auth_token` cookie of the user's X session. Use it only when the user gives it; never ask for it. Only `tweets` and `profile` take it. `unread` lists the tweets X did not return in time.
+- An input of another kind fails with `EINVALINPUT` before any request, and the message says what to pass.
 
 Call `microlink_docs({ product })` before guessing nested options.
 
-Shared request knobs (most URL tools): `device`, `viewport`, `colorScheme`, `click`, `scroll`, `scripts`, `modules`, `styles`, `waitUntil`, `waitForSelector`, `waitForTimeout`, `prerender`, `adblock`, `animations`, `javascript`, `mediaType`, `ttl`, `staleTtl` (PRO), `cacheKey` (PRO), `force`, `retry`, `timeout`, `detach`, `headers` (PRO), `proxy` (PRO), `filename` (PRO), `filter`.
+Shared request knobs (most URL tools; the site tools take only `force`): `device`, `viewport`, `colorScheme`, `click`, `scroll`, `scripts`, `modules`, `styles`, `waitUntil`, `waitForSelector`, `waitForTimeout`, `prerender`, `adblock`, `animations`, `javascript`, `mediaType`, `ttl`, `staleTtl` (PRO), `cacheKey` (PRO), `force`, `retry`, `timeout`, `detach`, `headers` (PRO), `proxy` (PRO), `filename` (PRO), `filter`.
 
 `detach: true` runs the request in the background, where it gets 5 minutes once it starts. The tool waits and sends it again until it is done, for up to an hour, then fails with `EDETACHPENDING`. Only the first try and the one that gets the result count as requests: the tries in between are answered at the edge. `microlink_search` has no `detach`. Cancelling the MCP call stops the wait.
 
@@ -116,9 +141,9 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 
 `microlink_docs` extras: `product` (required) — `metadata`, `logo`, `markdown`, `html`, `text`, `video`, `audio`, `emails`, `links`, `images`, `videos`, `audios`, `extract`, `screenshot`, `pdf`, `embed`, `technologies`, `lighthouse`, `search`, `function`.
 
-`microlink_search` extras: `query` (required), `type` (`search`/`news`/`images`/`videos`/`places`/`maps`/`shopping`/`scholar`/`patents`/`autocomplete`), `limit`, `page`, `location`, `period`. Missing key → `microlink_login` (existing account) or checkout tools (buy a plan).
+`microlink_search` extras: `query` (required), `type` (`search`/`news`/`images`/`videos`/`places`/`maps`/`shopping`/`scholar`/`patents`/`autocomplete`), `limit`, `page`, `location`, `period`, and `html` / `markdown` (booleans: also fetch the results page and every result, one more request each, so set `limit`; a failed page is `null` with `htmlError` / `markdownError`, and a cut one has `htmlTruncated` / `markdownTruncated`). Missing key → `microlink_login` (existing account) or checkout tools (buy a plan).
 
-`microlink_function` extras: `code` (function source string, e.g. `"async ({ page }) => page.title()"`).
+`microlink_function` extras: `code` (function source string, e.g. `"async ({ page }) => page.title()"`) and `args` (values the function receives next to `page` and `url`, e.g. `{ "limit": 10 }`; any JSON value).
 
 ### Sign in (existing account, or `EAUTH`)
 
