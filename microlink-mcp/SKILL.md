@@ -110,7 +110,7 @@ One tool per site, with `action` and `url` required. `url` is a URL, and some ac
 | `microlink_github` | `repo`, `readme`, `profile`, `screenshot` |
 
 - Every `microlink_seo` action, and `tweet`, `tweets` and `profile` of `microlink_x`, need a paid plan: `CodeSizeError` or `OutgoingRequestError` with `reason: "upgrade_required"` (`not_in_plan` on the hosted server) means the plan does not run them. Without an API key the reason is `api_key_required`: run `microlink_login`.
-- `microlink_seo` `audit` reads `limit` pages per call (up to 50, the default). Pass its `next` back as `cursor`, unchanged, until `next` is `null`. Before that the audit is partial. When the cursor does not fit the result, the call fails with `reason: "result_too_large"`: repeat it with a lower `limit`. `skippedSitemaps` lists the sitemaps whose address is too long to read in a later call; report them as not audited.
+- `microlink_seo` `audit` reads `limit` pages per call (up to 50, the default). Pass its `next` back as `cursor`, unchanged, until `next` is `null`. Before that the audit is partial. When a result has `truncated: true`, its pages were cut: repeat that call with the same `cursor` and a lower `limit` before using its `next`. When the cursor does not fit the result, the call fails with `reason: "result_too_large"`: repeat it with a lower `limit`. `skippedSitemaps` lists the sitemaps whose address is too long to read in a later call, and an entry of `sitemaps` with a `problem` was not read; report both as not audited.
 - `microlink_x` `tweets` returns about 5 tweets, or dozens with `authToken`, the `auth_token` cookie of the user's X session. Use it only when the user gives it; never ask for it. Only `tweets` and `profile` take it. `unread` lists the tweets X did not return in time.
 - An input of another kind fails with `EINVALINPUT` before any request, and the message says what to pass.
 
@@ -143,7 +143,7 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 
 `microlink_search` extras: `query` (required), `type` (`search`/`news`/`images`/`videos`/`places`/`maps`/`shopping`/`scholar`/`patents`/`autocomplete`), `limit`, `page`, `location`, `period`, and `html` / `markdown` (booleans: also fetch the results page and every result, one more request each, so set `limit`; a failed page is `null` with `htmlError` / `markdownError`, and a cut one has `htmlTruncated` / `markdownTruncated`). Missing key → `microlink_login` (existing account) or checkout tools (buy a plan).
 
-`microlink_function` extras: `code` (function source string, e.g. `"async ({ page }) => page.title()"`) and `args` (values the function receives next to `page` and `url`, e.g. `{ "limit": 10 }`; any JSON value).
+`microlink_function` extras: `code` (function source string, e.g. `"async ({ page }) => page.title()"`) and `args` (an object whose values, any JSON value, the function receives next to `page` and `url`, e.g. `{ "limit": 10 }`).
 
 ### Sign in (existing account, or `EAUTH`)
 
