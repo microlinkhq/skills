@@ -10,7 +10,7 @@ import { PLUGINS, REPO_ROOT, assertHostedServer, invokedDirectly, readPin } from
 const PLUGIN = 'microlink'
 const STARTUP_TIMEOUT_MS = 180_000
 const HOSTED_METADATA_TIMEOUT_MS = 15_000
-const TOOL_NAME = /\bmicrolink_[a-z_]+[a-z]\b/g
+const TOOL_NAME = /\bmicrolink_[a-z_]*[a-z]\b/g
 const PROTOCOL_VERSION = '2025-06-18'
 const PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource'
 
