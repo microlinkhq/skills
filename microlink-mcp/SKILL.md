@@ -93,7 +93,7 @@ Local checkout:
 
 ### Site tools
 
-One tool per site, with `action` and `url` required. `url` also takes the handle, id or `owner/repo` of that site. Prefer it over `microlink_metadata`, `microlink_markdown` or `microlink_extract` for a page of that site: it knows the right URL, selectors and function.
+One tool per site, with `action` and `url` required. `url` is a URL, and some actions also take a short form: a handle (`x` `tweets` and `profile`; `instagram`, `tiktok` and `github` `profile`), an id (`x` `tweet`, `screenshot` and `article`; `youtube`), an ASIN (`amazon`), `owner/repo` (`github` `repo`, `readme` and `screenshot`) or a `spotify:` URI. `facebook`, `linkedin` and `substack` take URLs only. Prefer it over `microlink_metadata`, `microlink_markdown` or `microlink_extract` for a page of that site: it knows the right URL, selectors and function.
 
 | Tool | Actions |
 | --- | --- |

@@ -44,6 +44,7 @@ test('verifyServer fails and names every tool the skills and commands use that t
     assert.match(error.message, /the skills name tools the server does not have: /)
     assert.match(error.message, /microlink_screenshot/)
     assert.match(error.message, /microlink_login/)
+    assert.match(error.message, /microlink_x\b/)
     assert.doesNotMatch(error.message, /microlink_pdf\b/)
     return true
   })
