@@ -106,6 +106,16 @@ With another group on, an image, a video, or a PDF returns `brand: null`. A logo
 
 `prerender=false` is `EINVALQUERY` when any group but `logo` is on. A logo-only brand accepts it. `colorScheme=dark` reads the dark theme.
 
+## network
+
+- Type: `<string>` | `<string[]>`
+
+The `xhr` and `fetch` responses of the page whose URL matches a pattern, returned as `data.network`. Requires an API key (`pro.microlink.io` with `x-api-key`; the free key works); without one the API answers `ENETWORK`.
+
+A pattern is a full `http(s)` URL where `*` matches anything. Send 1 to 10, one `network` parameter each (`network=a&network=b`), never joined with commas. Add `meta=false` when only the responses are needed: with metadata the page loads twice. `prerender=false` is `EINVALQUERY`.
+
+Each response is `{ url, status, headers, body }`. `body` is parsed when it is JSON, text otherwise. When a body can't be answered it is `null` and `error` says why: at most 20 bodies, 2 MiB each and 8 MiB together. At most 100 responses are listed. No match returns `[]`.
+
 ## embed
 
 - Type: `<string>`
@@ -295,6 +305,7 @@ Free responses carry the current window:
 | EINTEGRATION    | Target needs an integration  | Send with an API key; the free one works        |
 | EMAXREDIRECTS   | Too many redirects           | Max 10 hops allowed                             |
 | EPRO            | Auth on free endpoint        | Use pro.microlink.io for authenticated requests |
+| ENETWORK        | Network requires a key       | Send with an API key; the free one works        |
 | EPROXY          | Proxy requires a key         | Send with an API key; the free one works        |
 | EPROXYNEEDED    | Anti-bot protection detected | Send with an API key; the free one works        |
 | EFILENAME       | Filename requires a key      | Send with an API key; the free one works        |
