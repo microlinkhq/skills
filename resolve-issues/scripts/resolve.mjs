@@ -1226,9 +1226,14 @@ const hasMergedEverything = (tree, tip, sha) => {
 
 const deleteBranchAt = (tree, branch, tip) => {
   if (!hasLocalBranch(tree, branch)) return true
+  const ref = `refs/heads/${branch}`
   try {
     if (worktreeOfBranch(worktreeList(tree), branch)) return false
-    run('git', ['update-ref', '-d', `refs/heads/${branch}`, tip], tree)
+    run('git', ['update-ref', '-d', ref, tip], tree)
+    if (worktreeOfBranch(listWorktrees(tree), branch)) {
+      run('git', ['update-ref', ref, tip, ''], tree)
+      return false
+    }
   } catch {
     return false
   }

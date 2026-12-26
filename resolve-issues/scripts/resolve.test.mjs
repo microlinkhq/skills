@@ -1056,6 +1056,21 @@ test('review-done still deletes the branch when Orca removed the workspace but i
   assert.equal(hasBranch(), false)
 })
 
+test('review-done restores a branch another checkout took while it was being deleted', t => {
+  const { done, tree, git, sha, reviewTree } = stoppedReview(t)
+  const other = join(tree, '..', 'other')
+  git('worktree', 'add', '-q', '--detach', other)
+  const hook = join(tree, '.git', 'hooks', 'reference-transaction')
+  writeFileSync(hook, `#!/bin/sh
+[ "$1" = committed ] || exit 0
+grep -q ' 0\\{40\\} refs/heads/feature$' && env -u GIT_DIR git -C '${other}' symbolic-ref HEAD refs/heads/feature
+exit 0
+`)
+  chmodSync(hook, 0o755)
+  assert.equal(done().json.workspace, `removed ${reviewTree}, kept its branch feature`)
+  assert.equal(git('rev-parse', 'refs/heads/feature'), sha)
+})
+
 test('review-done keeps a branch that moved while the workspace was removed', t => {
   const { done, reviewTree, hasBranch } = stoppedReview(t)
   const { json } = done({}, { 'orca worktree rm': { orca: 'rm-then-move-branch' } })
