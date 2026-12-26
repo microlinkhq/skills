@@ -1,7 +1,7 @@
 {
   "name": "microlink",
   "displayName": "Microlink",
-  "version": "1.0.21",
+  "version": "1.0.22",
   "description": "Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo or structured data. Microlink renders each page in a real browser, so JavaScript-heavy sites work too.",
   "author": {
     "name": "Microlink",
@@ -40,6 +40,6 @@
     }
   },
   "metadata": {
-    "contentHash": "sha256:e22d0df4b3fa4808d98776f3cb4e74f0e0ec89c0f03a2f68ed38688ccf778b7c"
+    "contentHash": "sha256:fcb7a58b2cfe439343edf8348355aa1ef844d9ef3cb80a3ed4f3a43e4f6c029d"
   }
 }

@@ -23,7 +23,7 @@ const removedTools = () => pageFieldRows().flatMap(cells => cells.at(-1).match(/
 
 const newFields = () => pageFieldRows()
   .filter(cells => !/microlink_[a-z]+/.test(cells.at(-1)))
-  .map(([option]) => option.match(/`([a-z]+)`/)[1])
+  .flatMap(([option]) => option.split(':')[0].match(/[a-z]+/g))
 
 test('the page fields table names each removed tool once', () => {
   const tools = removedTools()

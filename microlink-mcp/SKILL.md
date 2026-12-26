@@ -103,6 +103,7 @@ From 3.0.0, `microlink_extract` replaces 12 tools that returned one field each. 
 | `insights: { technologies: true, lighthouse: false }` | `insights.technologies`, a Wappalyzer array | `microlink_technologies` |
 
 - `selector`, `selectorAll`, `attr` and `type` of the removed tools are a `data` rule: `"links": { "selectorAll": "nav a", "attr": "href", "type": "url" }`.
+- A `data` rule takes the types `price`, `["range", { "min": 0, "max": 5 }]`, `["pattern", "^SKU-\\d+$"]` and `["phone", { "country": "US" }]`. The list of `enum` is refused: write it as `["pattern", "^(S|M)$"]`.
 - An option that returns a field takes the place of a `data` rule with its name. With `embed`, a rule cannot be named `iframe`.
 - With `network`, `https://*` lists the responses of the page when you do not know the URL of the data. Up to 100 come back, 20 of them with a `body`. A cut body has `bodyTruncated: true`, and `networkTruncated: true` means the last responses were left out. `headers` can hold cookies and tokens: never repeat them. A call with `network` and `function` is refused.
 - When the call asks for `emails`, `phones`, `images`, `videos`, `audios`, `links`, `text`, `html`, `logo`, `embed` or `network`, an answer over the size limit has its longest fields cut, each with a flag in `data` such as `linksTruncated`, and `truncated` stays unset. A field that cannot be shortened is `null` with its flag. Any other call is cut as in [Response Shape](#response-shape).
@@ -155,7 +156,7 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 }
 ```
 
-`microlink_docs` extras: `product` (required) — `metadata`, `logo`, `markdown`, `html`, `text`, `video`, `audio`, `emails`, `phones`, `links`, `images`, `videos`, `audios`, `extract`, `screenshot`, `pdf`, `embed`, `network`, `technologies`, `lighthouse`, `search`, `function`.
+`microlink_docs` extras: `product` (required) — `metadata`, `logo`, `markdown`, `html`, `text`, `video`, `audio`, `emails`, `phones`, `links`, `images`, `videos`, `audios`, `extract`, `screenshot`, `pdf`, `brand`, `embed`, `network`, `technologies`, `lighthouse`, `search`, `function`.
 
 `microlink_search` extras: `query` (required), `type` (`search`/`news`/`images`/`videos`/`places`/`maps`/`shopping`/`scholar`/`patents`/`autocomplete`), `limit`, `page`, `location`, `period`, and `html` / `markdown` (booleans: also fetch the first Google results page (whatever `page` is) and every result, one more request each, so set `limit`; a failed page is `null` with `htmlError` / `markdownError`, and a cut one has `htmlTruncated` / `markdownTruncated`). Missing key → `microlink_login` (existing account) or checkout tools (buy a plan).
 
