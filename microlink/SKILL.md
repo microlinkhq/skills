@@ -289,7 +289,7 @@ The `xhr` and `fetch` responses of the page whose URL matches a pattern, usually
 `patterns` is one full `http(s)` URL where `*` matches anything, or a list of 1 to 10, still one request. Anything else is `EINVALQUERY`, and so is `prerender: false`.
 
 ```js
-const [response] = await microlink.network(
+const [response] = await microlinkPro.network(
   'https://quotes.toscrape.com/scroll',
   'https://quotes.toscrape.com/api/quotes*'
 )
