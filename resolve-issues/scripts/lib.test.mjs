@@ -643,11 +643,16 @@ test('git is new enough only from 2.36, the first to list worktrees with -z', ()
 })
 
 test('only build output counts as rebuildable', () => {
-  const names = ['node_modules', 'dist', 'build', 'coverage', '.nyc_output', '.next', '.turbo', '.cache', '.eslintcache', '.DS_Store']
-  for (const name of names) {
-    assert.equal(isRebuildable(name), true, name)
+  const folders = ['node_modules', 'dist', 'build', 'coverage', '.nyc_output', '.next', '.turbo', '.cache']
+  const files = ['node_modules', '.eslintcache', '.DS_Store', 'tsconfig.tsbuildinfo']
+  for (const name of folders) {
+    assert.equal(isRebuildable(`${name}/`), true, name)
     assert.equal(isRebuildable(`packages/a/${name}/`), true, name)
   }
-  assert.equal(isRebuildable('packages/a/tsconfig.tsbuildinfo'), true)
-  for (const path of ['.env', 'secrets/', 'dist/.env', 'node_modules.bak', 'tsbuildinfo']) assert.equal(isRebuildable(path), false, path)
+  for (const name of files) {
+    assert.equal(isRebuildable(name), true, name)
+    assert.equal(isRebuildable(`packages/a/${name}`), true, name)
+  }
+  for (const name of folders.filter(name => !files.includes(name))) assert.equal(isRebuildable(name), false, name)
+  for (const path of ['.env', 'secrets/', 'dist/.env', 'node_modules.bak', 'tsbuildinfo', 'x.tsbuildinfo/', '.eslintcache/', '.DS_Store/']) assert.equal(isRebuildable(path), false, path)
 })

@@ -1114,6 +1114,23 @@ test('review-done keeps a workspace that stopped being the review workspace duri
   assert.equal(existsSync(reviewTree), true)
 })
 
+test('review-done keeps a merged workspace with an ignored file that only shares a build folder name', t => {
+  const { done, tree, reviewTree } = stoppedReview(t)
+  ignoring(tree, 'build\n')
+  writeFileSync(join(reviewTree, 'build'), 'mine')
+  assert.equal(done().json.workspace, `kept ${reviewTree}: it has the uncommitted or ignored file build`)
+})
+
+test('review-done treats a linked node_modules as build output', t => {
+  const { done, tree, reviewTree } = stoppedReview(t)
+  ignoring(tree, 'node_modules\n')
+  const shared = join(tree, '..', 'shared')
+  mkdirSync(shared)
+  symlinkSync(shared, join(reviewTree, 'node_modules'))
+  assert.equal(done().json.workspace, `removed ${reviewTree} and its branch`)
+  assert.equal(existsSync(shared), true)
+})
+
 test('review-done keeps a branch that moved while the workspace was removed', t => {
   const { done, reviewTree, hasBranch } = stoppedReview(t)
   const { json } = done({}, { 'orca worktree rm': { orca: 'rm-then-move-branch' } })
