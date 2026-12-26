@@ -160,6 +160,8 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 
 ### Sign in (existing account, or `EAUTH`)
 
+Call the tool you need first: a key may be saved already, and you cannot see it. Sign in only when its answer says that the key is missing (`EINTEGRATION` from `microlink_search`, `EFUNCTION`, `ENETWORK`) or invalid (`EAUTH`), or when the human asks to.
+
 1. `microlink_login` with no arguments. Give `connectUrl` to the human on the machine running MCP. Do not open it.
 2. Poll `microlink_login({ sessionId })` until `ready`, or stop on `expired`.
 3. `choose` lists `keys` (`label`, `maskedKey`). Ask the human, then `microlink_login({ sessionId, key })` with that `label` or `maskedKey`. Any other `key` fails with `unknown_api_key` and the same `keys`; a `key` that two keys share (labels or masks can repeat) fails with `ambiguous_api_key`: ask again and use the value only one key has. The session stays open.
