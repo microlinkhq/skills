@@ -1203,7 +1203,7 @@ const recordOutcome = (pullRequests, stopped) => {
 }
 
 const uncommittedFileWorthKeeping = tree =>
-  runOrFail('git', ['status', '--porcelain', '-z', '--ignored', '--untracked-files=normal'], tree)
+  runOrFail('git', ['status', '--porcelain', '-z', '--ignored=matching', '--untracked-files=normal'], tree)
     .split('\0')
     .filter(Boolean)
     .find(entry => !(entry.startsWith('!! ') && isRebuildable(entry.slice(3))))
@@ -1224,13 +1224,21 @@ const hasMergedEverything = (tree, tip, sha) => {
   return isAncestor(tree, tip, sha)
 }
 
+const mayBeCheckedOut = (tree, branch) => {
+  try {
+    return Boolean(worktreeOfBranch(listWorktrees(tree), branch))
+  } catch {
+    return true
+  }
+}
+
 const deleteBranchAt = (tree, branch, tip) => {
   if (!hasLocalBranch(tree, branch)) return true
   const ref = `refs/heads/${branch}`
   try {
     if (worktreeOfBranch(worktreeList(tree), branch)) return false
     run('git', ['update-ref', '-d', ref, tip], tree)
-    if (worktreeOfBranch(listWorktrees(tree), branch)) {
+    if (mayBeCheckedOut(tree, branch)) {
       run('git', ['update-ref', ref, tip, ''], tree)
       return false
     }
@@ -1264,6 +1272,7 @@ const removeIfMerged = async (runTree, reviewTree, url) => {
   const tip = runOrFail('git', ['rev-parse', 'HEAD'], reviewTree)
   if (!hasMergedEverything(reviewTree, tip, pr.sha)) return kept('it has commits the pull request does not')
   refuseBusyTree(reviewTree, '')
+  if (!isWorkspaceOf(reviewTree, url)) return kept(`it is no longer the review workspace of ${url}`)
   removeWorkspace(reviewTree)
   const branchDeleted = deleteBranchAt(runTree, branch, tip)
   return `removed ${reviewTree}${branchDeleted ? ' and its branch' : `, kept its branch ${branch}`}`

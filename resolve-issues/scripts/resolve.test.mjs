@@ -71,7 +71,12 @@ const busyAfterFirstList = () => {
   const agents = lists.length > Number(process.env.BUSY_AFTER) ? [{ paneKey: 'other', state: 'working', title: 'Kiko' }] : []
   return { reply: { ok: true, result: { agents } }, code: 0 }
 }
+const unmark = () => {
+  writeFileSync(process.env.MARKER, JSON.stringify({ url: 'another pull request' }))
+  return { reply: { ok: true, result: { agents: [] } }, code: 0 }
+}
 const simulate = mode => {
+  if (mode === 'unmark') return unmark()
   if (mode === 'busy-later') return busyAfterFirstList()
   if (mode === 'list') return listWorktrees()
   if (mode === 'rm') return removeWorktree()
@@ -1069,6 +1074,44 @@ exit 0
   chmodSync(hook, 0o755)
   assert.equal(done().json.workspace, `removed ${reviewTree}, kept its branch feature`)
   assert.equal(git('rev-parse', 'refs/heads/feature'), sha)
+})
+
+test('review-done restores the branch when it cannot tell whether a checkout took it', t => {
+  const { done, git, bin, sha, reviewTree } = stoppedReview(t)
+  const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
+  writeFileSync(join(bin, 'git'), `#!/bin/sh
+[ "$1 $2" = "worktree list" ] && ! '${realGit}' show-ref -q --verify refs/heads/feature && exit 1
+exec '${realGit}' "$@"
+`)
+  chmodSync(join(bin, 'git'), 0o755)
+  assert.equal(done().json.workspace, `removed ${reviewTree}, kept its branch feature`)
+  rmSync(join(bin, 'git'))
+  assert.equal(git('rev-parse', 'refs/heads/feature'), sha)
+})
+
+test('review-done sees through a folder that holds nothing but ignored content', t => {
+  const { done, tree, reviewTree } = stoppedReview(t)
+  ignoring(tree, 'node_modules/\n*.env\n')
+  mkdirSync(join(reviewTree, 'pkg', 'node_modules'), { recursive: true })
+  writeFileSync(join(reviewTree, 'pkg', 'node_modules', 'x'), 'x')
+  assert.equal(done().json.workspace, `removed ${reviewTree} and its branch`)
+})
+
+test('review-done names an ignored file inside a folder that holds nothing else', t => {
+  const { done, tree, reviewTree } = stoppedReview(t)
+  ignoring(tree, '*.env\n')
+  mkdirSync(join(reviewTree, 'pkg'))
+  writeFileSync(join(reviewTree, 'pkg', 'a.env'), 'KEY=1')
+  assert.equal(done().json.workspace, `kept ${reviewTree}: it has the uncommitted or ignored file pkg/a.env`)
+})
+
+test('review-done keeps a workspace that stopped being the review workspace during the lookup', t => {
+  const { done, inTree, reviewTree } = stoppedReview(t)
+  const listed = inTree('rev-parse', '--path-format=absolute', '--git-dir')
+  const marker = execFileSync('find', [listed, '-name', '*.json', '-path', '*resolve-issues*'], { encoding: 'utf8' }).trim()
+  const { json } = done({}, { 'orca agent list': { orca: 'unmark' } }, { MARKER: marker })
+  assert.equal(json.workspace, `kept ${reviewTree}: it is no longer the review workspace of ${MR}`)
+  assert.equal(existsSync(reviewTree), true)
 })
 
 test('review-done keeps a branch that moved while the workspace was removed', t => {
