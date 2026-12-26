@@ -61,6 +61,7 @@ An **asset** is `{ url, type, width, height, size, size_pretty }`. Playable asse
 | Primary video / audio | `video(url)` / `audio(url)` |
 | All links / images / videos / audios / emails | `links` / `images` / `videos` / `audios` / `emails` |
 | Custom CSS rules | `extract(url, rules)` |
+| Data the page loads in the background (its own JSON API) | `network(url, patterns)` — requires `apiKey` |
 | Tech stack | `technologies(url)` |
 | Lighthouse | `lighthouse(url)` |
 | Google as structured data | `search(query)` — requires `apiKey` |
@@ -281,6 +282,24 @@ const { stories } = await microlink.extract('https://news.ycombinator.com', {
 { content: { attr: 'json' } }
 ```
 
+### network(url, patterns, options)
+
+The `xhr` and `fetch` responses of the page whose URL matches a pattern, usually clean JSON from the site's own API. It requires an API key; the free one works. Without one it rejects with `ENETWORK`.
+
+`patterns` is one full `http(s)` URL where `*` matches anything, or a list of 1 to 10, still one request. Anything else is `EINVALQUERY`, and so is `prerender: false`.
+
+```js
+const [response] = await microlink.network(
+  'https://quotes.toscrape.com/scroll',
+  'https://quotes.toscrape.com/api/quotes*'
+)
+response.body.quotes.length // 10
+```
+
+Each response is `{ url, status, headers, body }`, in arrival order. `body` is parsed when it is JSON, text otherwise. When a body can't be answered, such as one over 2 MiB or a redirect, `body` is `null` and `error` says why. No match returns `[]`. `headers` are the site's own and can include `set-cookie`: do not publish them.
+
+`metadata(url, { network })` and `extract(url, rules, { network })` return the same list as `network`, next to their fields. Next to `function`, `network` is an argument of your function instead. The MCP tools do not take `network`: use the CLI or [raw HTTP](#raw-http).
+
 ### technologies(url, options)
 
 Wappalyzer array. Each item: `name`, `confidence` (`0`–`100`), `logo` (URL), `url`, `categories` (string[], e.g. `['CDN']`). No method-specific keys.
@@ -464,6 +483,7 @@ The body is JSend. Read the product from `data`. `status` is `success`, `fail`, 
 | `video` / `audio` | `video=true` / `audio=true` |
 | `links` / `images` / `videos` / `audios` / `emails` | the default `data` rule for that method |
 | `extract` | `data.<field>.selector`, `.attr`, `.type`, `.selectorAll`, `.evaluate` |
+| `network` | `network=<pattern>`, repeated once per pattern, never joined with commas. Read `data.network` |
 | `technologies` | `insights.technologies=true` |
 | `lighthouse` | `insights.lighthouse=true`, `insights.lighthouse.onlyCategories` |
 | `function` | `function=<source>`. Compress with an `lz#`, `gz#`, or `br#` prefix |
@@ -526,6 +546,7 @@ try {
 | `EBRWSRTIMEOUT` / `ETIMEOUT` | Simplify the page, or raise `timeout` (pro: up to 60s) |
 | `EPRO` | The key went to `api.microlink.io`. Send it to `pro.microlink.io` |
 | `EHEADERS` / `EPROXY` / `ETTL` / `ESTTL` / `EFILENAME` / `EINTEGRATION` | That option needs an API key (`apiKey` → `pro.microlink.io`); a free development key works |
+| `ENETWORK` | `network` needs an API key (`apiKey` → `pro.microlink.io`); a free development key works |
 | `EPROXYNEEDED` | The target blocked the datacenter IP. Retry with an API key; a free development key works |
 | `EMAXREDIRECTS` | More than 10 redirects |
 | `EINVALTTL` / `EINVALSTTL` | `ttl` is `1m`–`31d`. `staleTtl` must be below `ttl` |
@@ -577,6 +598,7 @@ npx microlink.io logo https://github.com --square
 npx microlink.io brand https://stripe.com --colorScheme=dark --no-components
 npx microlink.io https://stripe.com --brand --brand.components=false
 npx microlink.io links https://example.com
+npx microlink.io network https://quotes.toscrape.com/scroll --network='https://quotes.toscrape.com/api/quotes*'
 npx microlink.io search "best coffee" --limit 10 --location es
 npx microlink.io search "the matrix" --markdown --page 2
 npx microlink.io extract https://microlink.io --data '{"image":{"selector":"meta[property=og:image]","attr":"content","type":"image"}}'

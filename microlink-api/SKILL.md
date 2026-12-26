@@ -69,6 +69,7 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 | PDF | `pdf=true` | `data.pdf` |
 | Video / audio source | `video=true` / `audio=true` | `data.video` / `data.audio` (asset or `null`) |
 | oEmbed player | `iframe=true` | `data.iframe` (`html`, `scripts`) |
+| Data the page loads in the background (`xhr` and `fetch`) | `network=<URL pattern>`, repeated for several; needs an API key | `data.network` (list of `url`, `status`, `headers`, `body`) |
 | Tech stack | `insights.technologies=true` and `insights.lighthouse=false` | `data.insights.technologies` |
 | Lighthouse | `insights.lighthouse=true` and `insights.technologies=false` | `data.insights.lighthouse` |
 | Page as markdown, HTML, or text | `data.markdown.attr=markdown` (same for `html`, `text`) | `data.markdown` (string or `null`; with `data.markdown.chunk`, a `{ text, tokens, headings }` list, `[]` when nothing matches) |
@@ -97,6 +98,7 @@ Copy-paste requests: [common-workflows](common-workflows/README.md).
 - `screenshot` / `screenshot.*`: page image under `data.screenshot` (`url`, `type`, `width`, `height`, `size`, `size_pretty`)
 - `pdf` / `pdf.*`: PDF under `data.pdf`
 - `brand` / `brand.<group>`: design under `data.brand` (`colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`). A group set to `false` is left out. `prerender=false` is `EINVALQUERY` when any group but `logo` is on
+- `network`: `xhr` and `fetch` responses under `data.network`. 1 to 10 full URL patterns, `*` matches anything, one parameter per pattern. `ENETWORK` without an API key. `prerender=false` is `EINVALQUERY`
 - `video`, `audio`: playable source under `data.video` / `data.audio`
 - `iframe`: oEmbed under `data.iframe`. Limits: `iframe.maxWidth`, `iframe.maxHeight`.
 - `insights.technologies`, `insights.lighthouse`: turn one on and the other off. Lighthouse keys: `onlyCategories`, `onlyAudits`, `skipAudits`, `output` (`insights.lighthouse.onlyCategories`).
