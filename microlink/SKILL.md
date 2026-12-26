@@ -253,7 +253,19 @@ A `rule` is:
 | `type` | see below | How to normalize. Default `'auto'`. `image`, `video`, `audio`, and `logo` become assets |
 | `evaluate` | `string \| (() => unknown)` | JavaScript in the page. A function is serialized to source. Clicks, waits, and `require()` belong in `function` |
 
-`type` is `'audio' \| 'author' \| 'auto' \| 'boolean' \| 'date' \| 'description' \| 'email' \| 'image' \| 'ip' \| 'lang' \| 'logo' \| 'number' \| 'object' \| 'publisher' \| 'regexp' \| 'string' \| 'title' \| 'url' \| 'video'`.
+`type` is `'audio' \| 'author' \| 'auto' \| 'boolean' \| 'date' \| 'description' \| 'email' \| 'image' \| 'ip' \| 'lang' \| 'logo' \| 'number' \| 'object' \| 'phone' \| 'price' \| 'publisher' \| 'regexp' \| 'string' \| 'title' \| 'url' \| 'video'`, or a `[type, options]` list.
+
+Five types check or parse the value, and in TypeScript they set the type of the field:
+
+| `type` | Answers |
+| --- | --- |
+| `'price'` | `{ amount, currency, symbol }`. `currency` is `null` when several share the symbol, such as `$` |
+| `['enum', ['S', 'M']]` | The listed text the page shows |
+| `['range', { min, max }]` | A number within the limits. One limit is enough |
+| `['pattern', '^SKU-\\d+$']` | The text, when the regular expression matches. A string in RE2 syntax, never a `RegExp` |
+| `'phone'` or `['phone', { country }]` | `string[]` in international format |
+
+No match is `null`, and `selectorAll` answers a list of the matches. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `attr: 'markdown'` and `attr: 'json'` skip the check.
 
 A rule needs `selector`, `selectorAll`, or `evaluate`, or `attr` alone to serialize the whole page. A field that is `rule[]` uses the first rule that yields a value. `page.extract(rules)` takes this same object.
 
