@@ -72,7 +72,7 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 | Tech stack | `insights.technologies=true` and `insights.lighthouse=false` | `data.insights.technologies` |
 | Lighthouse | `insights.lighthouse=true` and `insights.technologies=false` | `data.insights.lighthouse` |
 | Page as markdown, HTML, or text | `data.markdown.attr=markdown` (same for `html`, `text`) | `data.markdown` (string or `null`; with `data.markdown.chunk`, a `{ text, tokens, headings }` list, `[]` when nothing matches) |
-| Links, images, videos, audios, emails | `data` rules below | `string[]` |
+| Links, images, videos, audios, emails, phone numbers | `data` rules below | `string[]` |
 | Custom DOM fields | `data.<field>.*` | `data.<field>` |
 | One field as the body | `embed=screenshot.url` | raw body |
 | Run JavaScript | `function=<expression>` | `data.function` |
@@ -144,7 +144,7 @@ Each `data.<field>` key is a field on `data`. Rule properties:
 | `selector` | `querySelector`. One selector, or several via `selector.0`, `selector.1` |
 | `selectorAll` | `querySelectorAll` — result is an array. Same list form as `selector` |
 | `attr` | HTML attribute, or `html`, `outerHTML`, `text`, `markdown`, `val`. A list reads several attributes. An object nests more rules. |
-| `type` | `auto`, `string`, `number`, `boolean`, `date`, `url`, `image`, `audio`, `video`, `email`, `ip`, `lang`, `logo`, `object`, `regexp`, `author`, `description`, `publisher`, `title` |
+| `type` | `auto`, `string`, `number`, `boolean`, `date`, `url`, `image`, `audio`, `video`, `email`, `phone`, `ip`, `lang`, `logo`, `object`, `regexp`, `author`, `description`, `publisher`, `title` |
 | `evaluate` | JavaScript expression in the page |
 
 `type=url` returns a URL string. `type=image`, `audio`, `video`, and `logo` return an asset.
@@ -179,6 +179,7 @@ Canonical collections. Override `selector` / `selectorAll` to scope them (`nav a
 | `videos` | `selectorAll.0=video[src]`, `selectorAll.1=video source[src]`, `attr=src`, `type=url` |
 | `audios` | `selectorAll.0=audio[src]`, `selectorAll.1=audio source[src]`, `attr=src`, `type=url` |
 | `emails` | `selector=html`, `attr=html`, `type=email` |
+| `phones` | `selector=body`, `type=phone`. Numbers written without `+` need a country: `type.0=phone`, `type.1.country=US` (up to 5: `type.1.country.0=US`, `type.1.country.1=ES`). No match is `null` |
 
 ### Whole page
 
