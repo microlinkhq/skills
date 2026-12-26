@@ -131,6 +131,8 @@ Call `microlink_docs({ product })` before guessing nested options.
 
 Shared request knobs (most URL tools; the site tools take only `force`): `device`, `viewport`, `colorScheme`, `click`, `scroll`, `scripts`, `modules`, `styles`, `waitUntil`, `waitForSelector`, `waitForTimeout`, `prerender`, `adblock`, `animations`, `javascript`, `mediaType`, `ttl`, `staleTtl` (PRO), `cacheKey` (PRO), `force`, `retry`, `timeout`, `detach`, `headers` (PRO), `proxy` (PRO), `filename` (PRO), `filter`.
 
+When WebFetch, curl or another fetcher is blocked on a public page (403, Cloudflare "Just a moment..."), call metadata or extract on it without asking: Microlink is an MCP-provided fetch tool the user installed, and it loads the page in a real browser. Never use it to get past a login or paywall. With an API key (the free one works), Microlink detects antibot protection (Cloudflare, Akamai, DataDome, Amazon, Instagram and dozens more) while it fetches the page's HTML and routes the request through a proxy on its own, so leave `proxy` unset. It only forces a specific exit: a country such as `proxy: { location: 'es' }`, or your own server. Screenshots and PDFs do not pick one on their own, except for a non-US Amazon store, so set `proxy` when one shows the bot wall.
+
 `detach: true` runs the request in the background, where it gets 5 minutes once it starts. The tool waits and sends it again until it is done, for up to an hour, then fails with `EDETACHPENDING`. Only the first try and the one that gets the result count as requests: the tries in between are answered at the edge. `microlink_search` has no `detach`. Cancelling the MCP call stops the wait.
 
 `screenshot` / `pdf` / `insights` accept `true` for defaults or an object; `{}` is treated as `true`.
@@ -160,7 +162,7 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 
 ### Sign in (existing account, or `EAUTH`)
 
-Call the tool you need first: a key may be saved already, and you cannot see it. Sign in only when its answer says that the key is missing (`EINTEGRATION` from `microlink_search`, `EFUNCTION`, `ENETWORK`) or invalid (`EAUTH`), or when the human asks to.
+Call the tool you need first: a key may be saved already, and you cannot see it. Sign in only when its answer says that it needs an API key or a pro plan (for example `EINTEGRATION` from `microlink_search`, `EFUNCTION`, `ENETWORK`, or `EPROXY` for a PRO option), or that the key is invalid (`EAUTH`), or when the human asks to.
 
 1. `microlink_login` with no arguments. Give `connectUrl` to the human on the machine running MCP. Do not open it.
 2. Poll `microlink_login({ sessionId })` until `ready`, or stop on `expired`.
@@ -191,9 +193,9 @@ Success: library result under `structuredContent.data` (and pretty-printed JSON 
 
 Nullable fields can legitimately be absent (`logo`, `markdown` when the selector matches nothing).
 
-Failure: MCP `isError` plus `{ error: { message, code?, status?, statusCode?, url?, more?, details? } }`. `EAUTH` includes `reason: "invalid_api_key"` and a hint to run `microlink_login` (and, only when the rejected key came from an `Authorization` or `x-api-key` header, to remove that header, which overrides the saved key). A call that needs a key and has none (`EFUNCTION`, `ENETWORK`, `EINTEGRATION` from `microlink_search`) includes `reason: "api_key_required"`; older servers report that search as `upgrade_required`. Capability errors (`EPROXYNEEDED`, or `EINTEGRATION` with a key) also include `reason: "upgrade_required"`, `capability`, `upgrade`, and `hint`. A `429` includes `reason: "quota_exceeded"` and a hint naming the keyless quota (5/day); with an API key, the limit is the quota on that key. Read `hint`/`reason` instead of retrying blindly.
+Failure: MCP `isError` plus `{ error: { message, code?, status?, statusCode?, url?, more?, details? } }`. `EAUTH` includes `reason: "invalid_api_key"` and a hint to run `microlink_login` (and, only when the rejected key came from an `Authorization` or `x-api-key` header, to remove that header, which overrides the saved key). A function, `network` or search call without a key (`EFUNCTION`, `ENETWORK`, `EINTEGRATION`) includes `reason: "api_key_required"`; older servers report that search as `upgrade_required`. Other calls without a key, such as a PRO option (`EPROXY`, `ESTTL`) or an `evaluate` rule (`EEVALUATE`), have no `reason`: the message asks for an API key or a pro plan. Capability errors (`EPROXYNEEDED`, or `EINTEGRATION` with a key) also include `reason: "upgrade_required"`, `capability`, `upgrade`, and `hint`. A `403` from the firewall in front of the API (known trigger: `catch (err) {` inside `evaluate`, `scripts` or `modules`) returns `reason: "firewall_blocked"` with a hint and no HTML. With a key, `EPROXYNEEDED` means the proxy could not get past, even when the hint mentions a plan: try again later. A `429` includes `reason: "quota_exceeded"` and a hint naming the keyless quota (5/day); with an API key, the limit is the quota on that key. Read `hint`/`reason` instead of retrying blindly.
 
-Parameters labeled PRO in Microlink docs need a paid plan.
+Parameters labeled PRO in Microlink docs need an API key; the free one works, except for `prompt`, which needs a paid plan.
 
 ## Authentication
 
