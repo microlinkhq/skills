@@ -39,3 +39,11 @@ test('the bundled skill names the field that replaces each removed tool', () => 
     .filter(field => !new RegExp(`\\b${field}\\b`).test(fields))
   assert.deepEqual(missing, [])
 })
+
+test('the skills agree on which page fields get their own truncation flag', () => {
+  const names = text => text.match(/`[a-z]+`/g).map(name => name.slice(1, -1))
+  const [, flagged] = read('microlink-mcp/SKILL.md').match(/When the call asks for (.*?), an answer over the size limit/)
+  const [, unflagged] = read('microlink/SKILL.md').match(/`microlink_extract` with any page field but (.*?) \(`linksTruncated`\)/)
+  const options = removedTools().map(tool => tool.replace('microlink_', '').replace('technologies', 'insights'))
+  assert.deepEqual([...names(flagged), ...names(unflagged)].sort(), options.sort())
+})
