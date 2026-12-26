@@ -43,10 +43,12 @@ Custom data extraction using CSS selectors. Each key defines a field name, value
 | selector    | string \| string[]          | CSS selector (`querySelector`). A list is `selector.0`, `selector.1`                                                                                                                                 |
 | selectorAll | string \| string[]          | CSS selector for collections (`querySelectorAll`). Same list form                                                                                                                                    |
 | attr        | string \| string[] \| object | HTML attribute, or `'html'`, `'outerHTML'`, `'text'`, `'markdown'`, `'val'`. A list reads several attributes. An object nests more rules                                                             |
-| type        | string                      | `'auto'`, `'string'`, `'number'`, `'boolean'`, `'date'`, `'url'`, `'image'`, `'audio'`, `'video'`, `'email'`, `'ip'`, `'lang'`, `'logo'`, `'object'`, `'regexp'`, `'author'`, `'description'`, `'publisher'`, `'title'` |
+| type        | string                      | `'auto'`, `'string'`, `'number'`, `'boolean'`, `'date'`, `'url'`, `'image'`, `'audio'`, `'video'`, `'email'`, `'phone'`, `'ip'`, `'lang'`, `'logo'`, `'object'`, `'regexp'`, `'author'`, `'description'`, `'publisher'`, `'title'` |
 | evaluate    | string                      | JavaScript to evaluate in browser context                                                                                                                                                            |
 
 `type=url` returns a URL string. `type=image`, `audio`, `video`, and `logo` return an asset (`url`, `type`, `size`, `size_pretty`, `width`, `height`).
+
+`type=phone` returns a list of phone numbers in international format, or `null`. Numbers written without `+` need a country: `type.0=phone` with `type.1.country=US`, or up to 5 as `type.1.country.0=US`, `type.1.country.1=ES`. The first country that accepts a number wins.
 
 Supports:
 

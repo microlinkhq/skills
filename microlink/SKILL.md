@@ -60,7 +60,7 @@ An **asset** is `{ url, type, width, height, size, size_pretty }`. Playable asse
 | Design: logo variants, colors, fonts, layout, components | `brand(url)` |
 | oEmbed iframe | `embed(url)` |
 | Primary video / audio | `video(url)` / `audio(url)` |
-| All links / images / videos / audios / emails | `links` / `images` / `videos` / `audios` / `emails` |
+| All links / images / videos / audios / emails / phone numbers | `links` / `images` / `videos` / `audios` / `emails` / `phones` |
 | Custom CSS rules | `extract(url, rules)` |
 | Tech stack | `technologies(url)` |
 | Lighthouse | `lighthouse(url)` |
@@ -214,9 +214,9 @@ Primary playable asset, or `null`. `video` includes `width` and `height`. `audio
 const { url, type, duration_pretty } = await microlink.video('https://vimeo.com/76979871')
 ```
 
-### links / images / videos / audios / emails
+### links / images / videos / audios / emails / phones
 
-`string[]`, absolute and deduped. Empty is `[]`. `links`, `images`, `videos`, and `audios` take `selector`, `selectorAll`, `attr`, and `type`. `emails` is typed with the shared options; those four keys still route, because the client treats it as a collection.
+`string[]`, absolute and deduped. Empty is `[]`. `links`, `images`, `videos`, `audios`, and `phones` take `selector`, `selectorAll`, `attr`, and `type`. `emails` is typed with the shared options; those four keys still route, because the client treats it as a collection.
 
 | Method | Default rule | Drops |
 | --- | --- | --- |
@@ -225,11 +225,16 @@ const { url, type, duration_pretty } = await microlink.video('https://vimeo.com/
 | `videos` | `selectorAll: ['video[src]', 'video source[src]']`, `attr: 'src'`, `type: 'url'` | Provider pages (YouTube, Vimeo) have no direct `video` source — use `video` |
 | `audios` | `selectorAll: ['audio[src]', 'audio source[src]']`, `attr: 'src'`, `type: 'url'` | Provider pages (Spotify) — use `audio`. Episode files: `selectorAll: 'a[href$=".mp3"]'`, `attr: 'href'` |
 | `emails` | `selector: 'html'`, `attr: 'html'`, `type: 'email'` | `mailto:` prefix is stripped. Obfuscated addresses are missed — use `function` |
+| `phones` | `selector: 'body'`, `type: 'phone'` | Numbers written without `+`, unless you pass `country` |
 
 ```js
 const links = await microlink.links('https://example.com', { selectorAll: 'nav a' })
 const emails = await microlink.emails('https://microlink.io', { selector: 'footer' })
+const phones = await microlink.phones('https://www.mit.edu/contact/', { country: ['US', 'ES'] })
+// ['+16172531000']
 ```
+
+`phones` reads `tel:` links and the text of the page, and answers in international format. `country` is a two-letter code, or a list of up to 5 where the first one that accepts a number wins; it replaces `type`. An unknown code, or more than 5, is `EINVALQUERY`. A local number without separators (`6175425942`) is read only from a `tel:` link.
 
 Open Graph images are not `img` tags. Use `metadata` for the representative image, or `extract` with `type: 'image'` when you need dimensions. Link text next to an href is a nested `extract` rule.
 
@@ -464,7 +469,7 @@ The body is JSend. Read the product from `data`. `status` is `success`, `fail`, 
 | `brand` | `brand=true`, read `data.brand`. Skip a group: `brand.components=false` |
 | `embed` | `iframe=true`, `iframe.maxWidth` |
 | `video` / `audio` | `video=true` / `audio=true` |
-| `links` / `images` / `videos` / `audios` / `emails` | the default `data` rule for that method |
+| `links` / `images` / `videos` / `audios` / `emails` / `phones` | the default `data` rule for that method. `country`: `data.phones.type.0=phone`, `data.phones.type.1.country=US` |
 | `extract` | `data.<field>.selector`, `.attr`, `.type`, `.selectorAll`, `.evaluate` |
 | `technologies` | `insights.technologies=true` |
 | `lighthouse` | `insights.lighthouse=true`, `insights.lighthouse.onlyCategories` |
@@ -579,6 +584,7 @@ npx microlink.io logo https://github.com --square
 npx microlink.io brand https://stripe.com --colorScheme=dark --no-components
 npx microlink.io https://stripe.com --brand --brand.components=false
 npx microlink.io links https://example.com
+npx microlink.io phones https://www.mit.edu/contact/ --country=US --country=ES
 npx microlink.io search "best coffee" --limit 10 --location es
 npx microlink.io search "the matrix" --markdown --page 2
 npx microlink.io extract https://microlink.io --data '{"image":{"selector":"meta[property=og:image]","attr":"content","type":"image"}}'
