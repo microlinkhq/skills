@@ -36,6 +36,7 @@ import {
   unlistedWaitingIssues,
   stillWaiting,
   orphanLaunch,
+  isRebuildable,
   reviewFinished,
   paneKeyOf,
   parsePages,
@@ -882,20 +883,20 @@ const review = (url, { agent, command, 'retry-launch': retry }) => {
   return { ...record, review: reviews, of: MAX_REVIEWS_PER_PULL_REQUEST }
 }
 
-const UPSTREAM_PULL_REQUEST = {
+const FORGE_PULL_REQUEST = {
   github: async (repo, number, tree) => {
-    const pr = await jsonAsync('gh', ['pr', 'view', number, '--repo', repoPath(repo), '--json', 'headRefName,state,isCrossRepository'], tree)
-    return { head: pr.headRefName, open: pr.state === 'OPEN', state: pr.state, fork: pr.isCrossRepository === true }
+    const pr = await jsonAsync('gh', ['pr', 'view', number, '--repo', repoPath(repo), '--json', 'headRefName,headRefOid,state,isCrossRepository'], tree)
+    return { head: pr.headRefName, sha: pr.headRefOid, merged: pr.state === 'MERGED', open: pr.state === 'OPEN', state: pr.state, fork: pr.isCrossRepository === true }
   },
   gitlab: async (repo, number, tree) => {
     const mr = await jsonAsync('glab', ['api', `${gitlabProjectPath(repo)}/merge_requests/${number}`], tree)
-    return { head: mr.source_branch, open: mr.state === 'opened', state: mr.state, fork: mr.source_project_id !== mr.target_project_id }
+    return { head: mr.source_branch, sha: mr.sha, merged: mr.state === 'merged', open: mr.state === 'opened', state: mr.state, fork: mr.source_project_id !== mr.target_project_id }
   }
 }
 
-const upstreamPullRequest = (key, tree) => {
+const forgePullRequest = (key, tree) => {
   const repo = pullRequestRepo(key)
-  return UPSTREAM_PULL_REQUEST[forgeOf(repo)](repo, key.split('/').pop(), tree)
+  return FORGE_PULL_REQUEST[forgeOf(repo)](repo, key.split('/').pop(), tree)
 }
 
 const upstreamWorkspacePath = (cwd, workspace) => {
@@ -921,7 +922,7 @@ const requireUpstreamWorkspace = ({ workspace, repo, head }) => {
 }
 
 const requireReviewableUpstream = async ({ key, repo, workspace, tree }) => {
-  const pr = await upstreamPullRequest(key, tree)
+  const pr = await forgePullRequest(key, tree)
   if (!pr.open) throw new Failure(`${key} is not open (${pr.state}): nothing to review`)
   if (pr.fork) throw new Failure(`${key} comes from a fork: review-upstream needs its branch on ${repo}, so escalate the issue (step 5)`)
   requireUpstreamWorkspace({ workspace, repo, head: pr.head })
@@ -996,7 +997,7 @@ const reviewUpstream = async ([url, workspace], { agent, command, 'retry-launch'
 
 const listedPullRequest = async (url, tree) => {
   try {
-    return await upstreamPullRequest(url, tree)
+    return await forgePullRequest(url, tree)
   } catch (error) {
     return { open: true, state: `unknown (${error.message})` }
   }
@@ -1201,17 +1202,103 @@ const recordOutcome = (pullRequests, stopped) => {
   return { ...pullRequests, [stopped.url]: { ...pullRequests[stopped.url], reviewed: false, waitingOn, waitingSince: waitingOn && Date.now(), stillWaitingOn: undefined } }
 }
 
-const reviewDone = () => {
+const uncommittedFileWorthKeeping = tree =>
+  runOrFail('git', ['status', '--porcelain', '-z', '--ignored=matching', '--untracked-files=normal'], tree)
+    .split('\0')
+    .filter(Boolean)
+    .find(entry => !(entry.startsWith('!! ') && isRebuildable(entry.slice(3))))
+    ?.replace(/^\s*\S{1,2} /, '')
+
+const isAncestor = (tree, tip, sha) => {
+  try {
+    run('git', ['merge-base', '--is-ancestor', tip, sha], tree)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const hasMergedEverything = (tree, tip, sha) => {
+  if (isAncestor(tree, tip, sha)) return true
+  runOrFail('git', ['fetch', '--quiet', 'origin', sha], tree)
+  return isAncestor(tree, tip, sha)
+}
+
+const mayBeCheckedOut = (tree, branch) => {
+  try {
+    return Boolean(worktreeOfBranch(listWorktrees(tree), branch))
+  } catch {
+    return true
+  }
+}
+
+const deleteBranchAt = (tree, branch, tip) => {
+  if (!hasLocalBranch(tree, branch)) return true
+  const ref = `refs/heads/${branch}`
+  try {
+    if (worktreeOfBranch(worktreeList(tree), branch)) return false
+    run('git', ['update-ref', '-d', ref, tip], tree)
+    if (mayBeCheckedOut(tree, branch)) {
+      run('git', ['update-ref', ref, tip, ''], tree)
+      return false
+    }
+  } catch {
+    return false
+  }
+  try {
+    run('git', ['config', '--remove-section', `branch.${branch}`], tree)
+  } catch {}
+  return true
+}
+
+const keptWorkspace = (tree, reason) => `kept ${tree}: ${reason}`
+
+const removeWorkspace = path => {
+  try {
+    orca(['worktree', 'rm', '--worktree', `path:${path}`, '--json'])
+  } catch (error) {
+    if (existsSync(path)) throw error
+  }
+}
+
+const removeIfMerged = async (runTree, reviewTree, url) => {
+  const pr = await forgePullRequest(url, runTree)
+  if (!pr.merged) return undefined
+  const kept = reason => keptWorkspace(reviewTree, reason)
+  const branch = runOrFail('git', ['branch', '--show-current'], reviewTree)
+  if (branch !== pr.head) return kept(`it is not on ${pr.head}`)
+  const file = uncommittedFileWorthKeeping(reviewTree)
+  if (file) return kept(`it has the uncommitted or ignored file ${file}`)
+  const tip = runOrFail('git', ['rev-parse', 'HEAD'], reviewTree)
+  if (!hasMergedEverything(reviewTree, tip, pr.sha)) return kept('it has commits the pull request does not')
+  refuseBusyTree(reviewTree, '')
+  if (!isWorkspaceOf(reviewTree, url)) return kept(`it is no longer the review workspace of ${url}`)
+  removeWorkspace(reviewTree)
+  const branchDeleted = deleteBranchAt(runTree, branch, tip)
+  return `removed ${reviewTree}${branchDeleted ? ' and its branch' : `, kept its branch ${branch}`}`
+}
+
+const removeMergedWorkspace = async (runTree, reviewTree, url) => {
+  try {
+    return await removeIfMerged(runTree, reviewTree, url)
+  } catch (error) {
+    return keptWorkspace(reviewTree, error.message)
+  }
+}
+
+const reviewDone = async () => {
   const context = checkout()
   const state = readState(context.stateFile)
   const { stopped } = state
   if (!stopped) throw new Failure('no stopped review is waiting to be acted on')
   const reviewed = stoppedTree(context, stopped)
-  if (reviewed && reviewed.tree !== context.tree) refuseBusyTree(reviewed.tree, ': it may be a person working on this pull request, so wait for it before closing the review')
+  const reviewWorkspace = reviewed && reviewed.tree !== context.tree ? reviewed.tree : null
+  if (reviewWorkspace) refuseBusyTree(reviewWorkspace, ': it may be a person working on this pull request, so wait for it before closing the review')
   if (reviewed) requireCleanTree(reviewed)
   const pullRequests = recordOutcome(state.pullRequests, stopped)
   writeState(context.stateFile, { ...state, stopped: null, pullRequests })
-  return { url: stopped.url, done: true, reviewed: reviewFinished(stopped), status: stopped.status ?? null, autopilot: stopped.autopilot ?? null }
+  const workspace = reviewWorkspace ? await removeMergedWorkspace(context.tree, reviewWorkspace, stopped.url) : undefined
+  return { url: stopped.url, done: true, reviewed: reviewFinished(stopped), status: stopped.status ?? null, autopilot: stopped.autopilot ?? null, ...(workspace && { workspace }) }
 }
 
 const settle = (url, keepWaiting) => {

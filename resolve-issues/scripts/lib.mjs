@@ -375,6 +375,10 @@ const isCleanDone = ({ forced, status, autopilot }) => !forced && status === 'DO
 
 const LEFT_NOTHING_TO_DO = /^(merged\s+`?[0-9a-f]{7,40}\b|merge-ready\b)/i
 
+const REBUILDABLE = new Set(['node_modules', 'dist', 'build', 'coverage', '.nyc_output', '.next', '.turbo', '.cache', '.eslintcache', '.DS_Store'])
+
+export const isRebuildable = path => REBUILDABLE.has(path.replace(/\/$/, '').split('/').pop()) || path.endsWith('.tsbuildinfo')
+
 export const reviewFinished = stopped => {
   if (!isCleanDone(stopped)) return false
   if (LEFT_NOTHING_TO_DO.test(stopped.autopilot)) return true
