@@ -17,7 +17,7 @@ const PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource'
 const pluginDir = path.join(REPO_ROOT, 'plugins', PLUGIN)
 const manifest = JSON.parse(fs.readFileSync(path.join(pluginDir, '.claude-plugin/plugin.json'), 'utf8'))
 
-const documentedTools = () => {
+export const documentedTools = () => {
   const names = new Set()
   const walk = dir => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
