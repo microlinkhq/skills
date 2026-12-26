@@ -75,21 +75,34 @@ Local checkout:
 | `microlink_create_checkout_session` | dashboard Checkout API | `{ connectUrl, sessionId, idempotencyKey }` |
 | `microlink_get_checkout_session` | dashboard Checkout API | `open` / `paid` / `ready` (`saved`, `configPath`) / `expired` |
 | `microlink_metadata` | `metadata(url)` | title, description, image, logo, … |
-| `microlink_logo` | `logo(url)` | logo asset or `null`; `square` prefers icon variant |
 | `microlink_brand` | `brand(url)` | `colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`; a group set to `false` is skipped. An image, a video, or a PDF returns `null`, except a logo-only brand, which returns `colorScheme` and `logo` |
-| `microlink_markdown` / `_html` / `_text` | `markdown` / `html` / `text` | page content string or `null`; `microlink_markdown` with `chunk` (`true` or `{ tokens, overlap }`) → `{ text, tokens, headings }[]`, and refuses `toc: true` |
+| `microlink_markdown` | `markdown(url)` | page content string or `null`; with `chunk` (`true` or `{ tokens, overlap }`) → `{ text, tokens, headings }[]`, and refuses `toc: true` |
 | `microlink_screenshot` | `screenshot(url)` | asset (`url`, `type`, `width`, `height`, `size`) |
 | `microlink_pdf` | `pdf(url)` | PDF asset |
-| `microlink_embed` | `embed(url)` | `{ html, scripts }` |
-| `microlink_video` / `_audio` | `video` / `audio` | primary playable asset or `null` |
-| `microlink_links` / `_images` / `_videos` / `_audios` / `_emails` | matching collections | `string[]` |
-| `microlink_technologies` | `technologies(url)` | Wappalyzer array |
 | `microlink_lighthouse` | `lighthouse(url)` | Lighthouse report |
 | `microlink_search` | `search(query)` | structured Google; **requires API key** |
 | `microlink_function` | `function(url, code)` | `{ value, isFulfilled, profiling, logging }`; **requires API key** (the free one works), `reason: "api_key_required"` without it |
-| `microlink_extract` | `extract(url, rules)` | custom CSS rules; can compose screenshot/pdf/insights |
+| `microlink_extract` | `extract(url, rules)` | every field of a page in one request, see [Page fields](#page-fields), plus custom CSS rules in `data`; can compose screenshot/pdf/insights |
 | `microlink_load_metrics` | recipe `page.loadMetrics` | `requests`, `transferSize`, `resourcesSize`, `ttfb`, `fcp`, `domContentLoaded`, `loadEventEnd`; **requires API key**, the free one works |
 | `microlink_<site>` | site recipes | what its `action` returns, see [Site tools](#site-tools) |
+
+### Page fields
+
+From 3.0.0, `microlink_extract` replaces 12 tools that returned one field each. Ask for every field in the same call.
+
+| Option | Returns | Before 3.0.0 |
+| --- | --- | --- |
+| `emails`, `images`, `videos`, `audios` | `string[]`, `[]` when there are none | `microlink_emails`, `microlink_images`, `microlink_videos`, `microlink_audios` |
+| `links` | `{ url, text }[]`, each URL once; redirects are not followed and dead links stay | `microlink_links`, a `string[]` |
+| `text`, `html` | string or `null` | `microlink_text`, `microlink_html` |
+| `video`, `audio` | primary playable asset or `null` | `microlink_video`, `microlink_audio` |
+| `logo`: `true` or `{ square: true }` | asset or `null` | `microlink_logo` |
+| `embed`: `true` or `{ maxWidth, maxHeight }` | `{ html, scripts }` or `null` | `microlink_embed` |
+| `insights: { technologies: true, lighthouse: false }` | `insights.technologies`, a Wappalyzer array | `microlink_technologies` |
+
+- `selector`, `selectorAll`, `attr` and `type` of the removed tools are a `data` rule: `"links": { "selectorAll": "nav a", "attr": "href", "type": "url" }`.
+- An option that returns a field takes the place of a `data` rule with its name. With `embed`, a rule cannot be named `iframe`.
+- An answer over the size limit has its longest fields cut, each with a flag such as `linksTruncated`.
 
 ### Site tools
 
@@ -170,7 +183,7 @@ Success: library result under `structuredContent.data` (and pretty-printed JSON 
 
 - `microlink_markdown` → `{ data: "# Title\n..." }`, or with `chunk` → `{ data: [{ text, tokens, headings }, ...] }`
 - `microlink_screenshot` → `{ data: { url, type, width, height, size } }`
-- `microlink_links` → `{ data: ["https://...", ...] }`
+- `microlink_extract` with `links` → `{ data: { links: [{ url, text }, ...] } }`
 - `microlink_docs` → `{ data: "# markdown…" }`
 - Onboarding tools → dashboard login / Checkout payload under the same envelope
 
