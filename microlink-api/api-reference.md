@@ -285,7 +285,7 @@ Free responses carry the current window:
 | ERATE           | Daily rate limit reached     | Wait for reset or upgrade                       |
 | EBRWSRTIMEOUT   | Browser navigation timeout   | Reduce page complexity or increase timeout      |
 | EFATAL          | Generic failure              | Contact support with request `id`               |
-| EFATALCLIENT    | Network unreachable, or the API firewall rejected the request | If the body is a Cloudflare block page (403), the firewall rejected the expression: write `catch {` with no binding in `evaluate` or `scripts` when the handler does not read the error. Otherwise check connectivity to the endpoint |
+| EFATALCLIENT    | Network unreachable, or the API firewall rejected the request | If the body is a Cloudflare block page (403), the firewall rejected the expression: write `catch {` with no binding in `evaluate`, `scripts` or `modules` when the handler does not read the error. Otherwise check connectivity to the endpoint |
 | EFORBIDDENURL   | Forbidden IP range           | Only unicast IPs allowed                        |
 | EINVALURL       | Invalid URL                  | Must be WHATWG URL with protocol                |
 | EINVALPROXY     | Invalid proxy URL            | Must be parseable WHATWG URL                    |
