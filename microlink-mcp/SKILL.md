@@ -93,7 +93,7 @@ From 3.0.0, `microlink_extract` replaces 12 tools that returned one field each. 
 | Option | Returns | Before 3.0.0 |
 | --- | --- | --- |
 | `emails`, `images`, `videos`, `audios` | `string[]`, `[]` when there are none | `microlink_emails`, `microlink_images`, `microlink_videos`, `microlink_audios` |
-| `links` | `{ url, text }[]`, each URL once; redirects are not followed and dead links stay | `microlink_links`, a `string[]` |
+| `links` | `{ url, text }[]`, each URL once, `text` is `null` when the link has none; redirects are not followed and dead links stay | `microlink_links`, a `string[]` |
 | `text`, `html` | string or `null` | `microlink_text`, `microlink_html` |
 | `video`, `audio` | primary playable asset or `null` | `microlink_video`, `microlink_audio` |
 | `logo`: `true` or `{ square: true }` | asset or `null` | `microlink_logo` |
@@ -102,7 +102,7 @@ From 3.0.0, `microlink_extract` replaces 12 tools that returned one field each. 
 
 - `selector`, `selectorAll`, `attr` and `type` of the removed tools are a `data` rule: `"links": { "selectorAll": "nav a", "attr": "href", "type": "url" }`.
 - An option that returns a field takes the place of a `data` rule with its name. With `embed`, a rule cannot be named `iframe`.
-- An answer over the size limit has its longest fields cut, each with a flag such as `linksTruncated`.
+- When the call asks for `emails`, `images`, `videos`, `audios`, `links`, `text`, `html`, `logo` or `embed`, an answer over the size limit has its longest fields cut, each with a flag in `data` such as `linksTruncated`, and `truncated` stays unset. A field that cannot be shortened is `null` with its flag. Any other call is cut as in [Response Shape](#response-shape).
 
 ### Site tools
 
@@ -179,7 +179,7 @@ A failed login ends the session; follow its `hint`. `no_api_keys`: create a key,
 
 ## Response Shape
 
-Success: library result under `structuredContent.data` (and pretty-printed JSON text). A result whose JSON is over 150,000 characters is cut to fit: strings keep their start, arrays their first items, objects every key. The space is filled in order, so a later string or array can come back empty: that does not mean the page lacks it. A cut result comes back with `truncated: true` next to `data` and a second text block giving the full length; one that can't fit is an error with `reason: "result_too_large"`. Narrow it with `selector`, `filter` or a lower `limit`. `microlink_search` with `html` or `markdown` shares the space between the page texts instead: check `htmlTruncated` or `markdownTruncated` beside each one, because `truncated` stays unset.
+Success: library result under `structuredContent.data` (and pretty-printed JSON text). A result whose JSON is over 150,000 characters is cut to fit: strings keep their start, arrays their first items, objects every key. The space is filled in order, so a later string or array can come back empty: that does not mean the page lacks it. A cut result comes back with `truncated: true` next to `data` and a second text block giving the full length; one that can't fit is an error with `reason: "result_too_large"`. Narrow it with `selector`, `filter` or a lower `limit`. `microlink_search` with `html` or `markdown` shares the space between the page texts instead: check `htmlTruncated` or `markdownTruncated` beside each one, because `truncated` stays unset. `microlink_extract` flags each cut field too, see [Page fields](#page-fields).
 
 - `microlink_markdown` → `{ data: "# Title\n..." }`, or with `chunk` → `{ data: [{ text, tokens, headings }, ...] }`
 - `microlink_screenshot` → `{ data: { url, type, width, height, size } }`
