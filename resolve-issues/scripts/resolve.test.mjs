@@ -1131,6 +1131,26 @@ test('review-done treats a linked node_modules as build output', t => {
   assert.equal(existsSync(shared), true)
 })
 
+test('review-done keeps a workspace that got an ignored file while the pull request head was compared', t => {
+  const { done, tree, bin, reviewTree } = stoppedReview(t)
+  ignoring(tree, '*.env\n')
+  const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
+  writeFileSync(join(bin, 'git'), `#!/bin/sh
+[ "$1" = merge-base ] && echo KEY=1 > '${join(reviewTree, 'late.env')}'
+exec '${realGit}' "$@"
+`)
+  chmodSync(join(bin, 'git'), 0o755)
+  assert.equal(done().json.workspace, `kept ${reviewTree}: it has the uncommitted or ignored file late.env`)
+})
+
+test('review-done keeps the workspace and the branch for a pull request from a fork', t => {
+  const { done, reviewTree, hasBranch } = stoppedReview(t)
+  const { json } = done({ source_project_id: 7, target_project_id: 42 })
+  assert.equal(json.workspace, `kept ${reviewTree}: the pull request comes from a fork, so its branch is not this one`)
+  assert.equal(existsSync(reviewTree), true)
+  assert.equal(hasBranch(), true)
+})
+
 test('review-done keeps a branch that moved while the workspace was removed', t => {
   const { done, reviewTree, hasBranch } = stoppedReview(t)
   const { json } = done({}, { 'orca worktree rm': { orca: 'rm-then-move-branch' } })

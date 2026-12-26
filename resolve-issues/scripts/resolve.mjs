@@ -1265,14 +1265,15 @@ const removeIfMerged = async (runTree, reviewTree, url) => {
   const pr = await forgePullRequest(url, runTree)
   if (!pr.merged) return undefined
   const kept = reason => keptWorkspace(reviewTree, reason)
+  if (pr.fork) return kept('the pull request comes from a fork, so its branch is not this one')
   const branch = runOrFail('git', ['branch', '--show-current'], reviewTree)
   if (branch !== pr.head) return kept(`it is not on ${pr.head}`)
-  const file = uncommittedFileWorthKeeping(reviewTree)
-  if (file) return kept(`it has the uncommitted or ignored file ${file}`)
   const tip = runOrFail('git', ['rev-parse', 'HEAD'], reviewTree)
   if (!hasMergedEverything(reviewTree, tip, pr.sha)) return kept('it has commits the pull request does not')
   refuseBusyTree(reviewTree, '')
   if (!isWorkspaceOf(reviewTree, url)) return kept(`it is no longer the review workspace of ${url}`)
+  const file = uncommittedFileWorthKeeping(reviewTree)
+  if (file) return kept(`it has the uncommitted or ignored file ${file}`)
   removeWorkspace(reviewTree)
   const branchDeleted = deleteBranchAt(runTree, branch, tip)
   return `removed ${reviewTree}${branchDeleted ? ' and its branch' : `, kept its branch ${branch}`}`
