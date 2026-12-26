@@ -35,6 +35,11 @@ test('no skill asks for a paid plan to get a proxy', () => {
   assert.match(lineStarting(SKILL, '| `EHEADERS` / `EPROXY`'), /a free development key works/)
 })
 
+test('a walled screenshot or PDF is told to set a proxy', () => {
+  assert.match(lineStarting(SKILL, '| `EPROXYNEEDED` |'), /A screenshot or PDF does not, so set `proxy\.location` there/)
+  assert.match(lineStarting(API_REFERENCE, '| EPROXYNEEDED    |'), /a screenshot or PDF: set `proxy\.location`/)
+})
+
 test('a product page goes to the product option, not a pasted rule', () => {
   const bullet = lineStarting(SKILL, '- **Prices, variants or stock on a product page**')
   assert.match(bullet, /`microlink_extract` with `product: true`/)

@@ -526,7 +526,7 @@ try {
 | `EBRWSRTIMEOUT` / `ETIMEOUT` | Simplify the page, or raise `timeout` (pro: up to 60s) |
 | `EPRO` | The key went to `api.microlink.io`. Send it to `pro.microlink.io` |
 | `EHEADERS` / `EPROXY` / `ETTL` / `ESTTL` / `EFILENAME` / `EINTEGRATION` | That option needs an API key (`apiKey` → `pro.microlink.io`); a free development key works |
-| `EPROXYNEEDED` | The target's antibot protection blocked the request. Without a key, retry with one (a free development key works) and no `proxy`: Microlink picks a proxy on its own. With a key, its proxy could not get past: try again later |
+| `EPROXYNEEDED` | The target's antibot protection blocked the request. Without a key, retry with one (a free development key works) and no `proxy`: Microlink picks a proxy on its own. A screenshot or PDF does not, so set `proxy.location` there. With a key, its proxy could not get past: try again later |
 | `EFATALCLIENT` (403, Cloudflare block page) | The API firewall rejected the request. Known trigger: a catch with a binding such as `catch (err) {` in `evaluate`, `scripts` or `modules`. Write `catch {` with no binding when the handler does not read the error, or move the code to `function`, which the SDK, CLI and MCP send compressed |
 | `EMAXREDIRECTS` | More than 10 redirects |
 | `EINVALTTL` / `EINVALSTTL` | `ttl` is `1m`–`31d`. `staleTtl` must be below `ttl` |

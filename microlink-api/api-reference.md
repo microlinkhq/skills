@@ -296,7 +296,7 @@ Free responses carry the current window:
 | EMAXREDIRECTS   | Too many redirects           | Max 10 hops allowed                             |
 | EPRO            | Auth on free endpoint        | Use pro.microlink.io for authenticated requests |
 | EPROXY          | Proxy requires a key         | Send with an API key; the free one works        |
-| EPROXYNEEDED    | Anti-bot protection detected | Without a key, send with one and no `proxy`; the free one works. With a key, try again later |
+| EPROXYNEEDED    | Anti-bot protection detected | Without a key, send with one and no `proxy` (a screenshot or PDF: set `proxy.location`); the free one works. With a key, try again later |
 | EFILENAME       | Filename requires a key      | Send with an API key; the free one works        |
 | EHEADERS        | Headers requires a key       | Send with an API key; the free one works        |
 | ETIMEOUT        | Request timeout              | Resolve before timeout limit                    |
