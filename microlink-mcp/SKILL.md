@@ -124,7 +124,7 @@ Shared request knobs (most URL tools; the site tools take only `force`): `device
 
 Booleans also accept `"true"` / `"false"`. Object params also accept JSON strings (MCP client compatibility).
 
-Product tools are `readOnlyHint: true` except `microlink_function` (runs caller code), `microlink_create_checkout_session` (creates remote Checkout state), and `microlink_login` and `microlink_get_checkout_session` (save a key on this machine).
+Product tools are `readOnlyHint: true` except `microlink_function` (runs caller code), `microlink_create_checkout_session` (creates remote Checkout state), and `microlink_login` and `microlink_get_checkout_session` (save a key on this machine). Every tool is `destructiveHint: false`.
 
 ### Example
 
@@ -166,7 +166,7 @@ A failed login ends the session; follow its `hint`. `no_api_keys`: create a key,
 
 ## Response Shape
 
-Success: library result under `structuredContent.data` (and pretty-printed JSON text).
+Success: library result under `structuredContent.data` (and pretty-printed JSON text). A result whose JSON is over 150,000 characters is cut to fit: strings keep their start, arrays their first items, objects every key. The space is filled in order, so a later string or array can come back empty: that does not mean the page lacks it. A cut result comes back with `truncated: true` next to `data` and a second text block giving the full length; one that can't fit is an error with `reason: "result_too_large"`. Narrow it with `selector`, `filter` or a lower `limit`. `microlink_search` with `html` or `markdown` shares the space between the page texts instead: check `htmlTruncated` or `markdownTruncated` beside each one, because `truncated` stays unset.
 
 - `microlink_markdown` → `{ data: "# Title\n..." }`, or with `chunk` → `{ data: [{ text, tokens, headings }, ...] }`
 - `microlink_screenshot` → `{ data: { url, type, width, height, size } }`
