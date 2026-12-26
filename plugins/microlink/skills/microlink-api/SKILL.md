@@ -144,10 +144,21 @@ Each `data.<field>` key is a field on `data`. Rule properties:
 | `selector` | `querySelector`. One selector, or several via `selector.0`, `selector.1` |
 | `selectorAll` | `querySelectorAll` — result is an array. Same list form as `selector` |
 | `attr` | HTML attribute, or `html`, `outerHTML`, `text`, `markdown`, `val`. A list reads several attributes. An object nests more rules. |
-| `type` | `auto`, `string`, `number`, `boolean`, `date`, `url`, `image`, `audio`, `video`, `email`, `phone`, `ip`, `lang`, `logo`, `object`, `regexp`, `author`, `description`, `publisher`, `title` |
+| `type` | `auto`, `string`, `number`, `boolean`, `date`, `url`, `image`, `audio`, `video`, `email`, `phone`, `price`, `enum`, `range`, `pattern`, `ip`, `lang`, `logo`, `object`, `regexp`, `author`, `description`, `publisher`, `title` |
 | `evaluate` | JavaScript expression in the page |
 
 `type=url` returns a URL string. `type=image`, `audio`, `video`, and `logo` return an asset.
+
+Types with options go as `type.0` and `type.1`:
+
+| Type | Query | Answers |
+| --- | --- | --- |
+| `price` | `type=price` | `{ amount, currency, symbol }`. `currency` is `null` when several share the symbol, such as `$` |
+| `enum` | `type.0=enum`, `type.1.0=S`, `type.1.1=M` | The listed text the page shows |
+| `range` | `type.0=range`, `type.1.min=0`, `type.1.max=5` | A number within the limits. One limit is enough |
+| `pattern` | `type.0=pattern`, `type.1=^SKU-\d+$` (URL-encoded) | The text, when the RE2 regular expression matches |
+
+No match is `null`. `enum`, `range` and `pattern` without their options are `EINVALQUERY`.
 
 ### Single value
 
