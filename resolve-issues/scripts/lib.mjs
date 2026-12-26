@@ -375,6 +375,17 @@ const isCleanDone = ({ forced, status, autopilot }) => !forced && status === 'DO
 
 const LEFT_NOTHING_TO_DO = /^(merged\s+`?[0-9a-f]{7,40}\b|merge-ready\b)/i
 
+const REBUILDABLE_FOLDERS = new Set(['node_modules', 'dist', 'build', 'coverage', '.nyc_output', '.next', '.turbo', '.cache'])
+
+const REBUILDABLE_FILES = new Set(['node_modules', '.eslintcache', '.DS_Store'])
+
+export const isRebuildable = path => {
+  const isFolder = path.endsWith('/')
+  const name = path.replace(/\/$/, '').split('/').pop()
+  if (isFolder) return REBUILDABLE_FOLDERS.has(name)
+  return REBUILDABLE_FILES.has(name) || name.endsWith('.tsbuildinfo')
+}
+
 export const reviewFinished = stopped => {
   if (!isCleanDone(stopped)) return false
   if (LEFT_NOTHING_TO_DO.test(stopped.autopilot)) return true
