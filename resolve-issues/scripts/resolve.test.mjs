@@ -886,10 +886,12 @@ test('a git operation in progress in the review workspace stops its next review'
   assert.equal(calls().filter(call => call[2] === 'launch').length, 1)
 })
 
+const gitIn = tree => (...args) => execFileSync('git', ['-C', tree, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim()
+
 const stoppedReview = t => {
   const harness = reviewedPullRequest(t)
   assert.equal(harness.resolve(['review-stop'], STOP_DONE).status, 0)
-  const inTree = (...args) => execFileSync('git', ['-C', harness.reviewTree, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim()
+  const inTree = gitIn(harness.reviewTree)
   const sha = inTree('rev-parse', 'HEAD')
   const done = (mr = {}, extra = {}, env = {}) =>
     harness.resolve(['review-done'], {
@@ -987,7 +989,7 @@ test('review-done fetches a pull request head it does not have before judging th
   const origin = join(tree, '..', 'origin.git')
   const elsewhere = join(tree, '..', 'elsewhere')
   execFileSync('git', ['clone', '-q', '-b', 'feature', origin, elsewhere])
-  const there = (...args) => execFileSync('git', ['-C', elsewhere, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim()
+  const there = gitIn(elsewhere)
   there('commit', '-q', '--allow-empty', '-m', 'suggestion committed on the forge')
   there('push', '-q', 'origin', 'HEAD:refs/merge-requests/5/head')
   assert.equal(done({ sha: there('rev-parse', 'HEAD') }).json.workspace, `removed ${reviewTree} and its branch`)
@@ -1030,7 +1032,7 @@ const stoppedGithubReview = t => {
   harness.setState({ pullRequests: { [url]: harness.state().pullRequests[MR] } })
   assert.equal(harness.resolve(['review', url], READY_TO_LAUNCH).status, 0)
   assert.equal(harness.resolve(['review-stop'], STOP_DONE).status, 0)
-  const inTree = (...args) => execFileSync('git', ['-C', reviewTree, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim()
+  const inTree = gitIn(reviewTree)
   const sha = inTree('rev-parse', 'HEAD')
   const done = () =>
     harness.resolve(['review-done'], {
