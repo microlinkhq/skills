@@ -43,7 +43,7 @@ Custom data extraction using CSS selectors. Each key defines a field name, value
 | selector    | string \| string[]          | CSS selector (`querySelector`). A list is `selector.0`, `selector.1`                                                                                                                                 |
 | selectorAll | string \| string[]          | CSS selector for collections (`querySelectorAll`). Same list form                                                                                                                                    |
 | attr        | string \| string[] \| object | HTML attribute, or `'html'`, `'outerHTML'`, `'text'`, `'markdown'`, `'val'`. A list reads several attributes. An object nests more rules                                                             |
-| type        | string                      | `'auto'`, `'string'`, `'number'`, `'boolean'`, `'date'`, `'url'`, `'image'`, `'audio'`, `'video'`, `'email'`, `'phone'`, `'price'`, `'enum'`, `'range'`, `'pattern'`, `'ip'`, `'lang'`, `'logo'`, `'object'`, `'regexp'`, `'author'`, `'description'`, `'publisher'`, `'title'` |
+| type        | string \| [type, options]   | `'auto'`, `'string'`, `'number'`, `'boolean'`, `'date'`, `'url'`, `'image'`, `'audio'`, `'video'`, `'email'`, `'phone'`, `'price'`, `'enum'`, `'range'`, `'pattern'`, `'ip'`, `'lang'`, `'logo'`, `'object'`, `'regexp'`, `'author'`, `'description'`, `'publisher'`, `'title'` |
 | evaluate    | string                      | JavaScript to evaluate in browser context                                                                                                                                                            |
 
 `type=url` returns a URL string. `type=image`, `audio`, `video`, and `logo` return an asset (`url`, `type`, `size`, `size_pretty`, `width`, `height`).
@@ -59,7 +59,7 @@ Types with options go as `type.0` and `type.1`:
 | `range` | `type.0=range`, `type.1.min=0`, `type.1.max=5` | A number within the limits. One limit is enough |
 | `pattern` | `type.0=pattern`, `type.1=^SKU-\d+$` (URL-encoded) | The text, when the RE2 regular expression matches |
 
-No match is `null`. `enum`, `range` and `pattern` without their options are `EINVALQUERY`.
+No match is `null`. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `attr=markdown` and `attr=json` skip the check, so the value comes back as it is.
 
 Supports:
 

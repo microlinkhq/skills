@@ -73,7 +73,7 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 | Tech stack | `insights.technologies=true` and `insights.lighthouse=false` | `data.insights.technologies` |
 | Lighthouse | `insights.lighthouse=true` and `insights.technologies=false` | `data.insights.lighthouse` |
 | Page as markdown, HTML, or text | `data.markdown.attr=markdown` (same for `html`, `text`) | `data.markdown` (string or `null`; with `data.markdown.chunk`, a `{ text, tokens, headings }` list, `[]` when nothing matches) |
-| Links, images, videos, audios, emails, phone numbers | `data` rules below | `string[]` |
+| Links, images, videos, audios, emails, phone numbers | `data` rules below | `string[]`, or `null` when there are none |
 | Custom DOM fields | `data.<field>.*` | `data.<field>` |
 | One field as the body | `embed=screenshot.url` | raw body |
 | Run JavaScript | `function=<expression>` | `data.function` |
@@ -160,7 +160,7 @@ Types with options go as `type.0` and `type.1`:
 | `range` | `type.0=range`, `type.1.min=0`, `type.1.max=5` | A number within the limits. One limit is enough |
 | `pattern` | `type.0=pattern`, `type.1=^SKU-\d+$` (URL-encoded) | The text, when the RE2 regular expression matches |
 
-No match is `null`. `enum`, `range` and `pattern` without their options are `EINVALQUERY`.
+No match is `null`. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `attr=markdown` and `attr=json` skip the check, so the value comes back as it is.
 
 ### Single value
 

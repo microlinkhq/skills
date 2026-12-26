@@ -314,7 +314,7 @@ const [response] = await microlinkPro.network(
 response.body.quotes.length // 10
 ```
 
-Each response is `{ url, status, headers, body }`, in arrival order. `body` is parsed when it is JSON, text otherwise. When a body can't be answered, such as one over 2 MiB or a redirect, `body` is `null` and `error` says why. No match returns `[]`. `headers` are the site's own and can include `set-cookie`: do not publish them.
+Each response is `{ url, status, headers, body }`, in arrival order. `body` is parsed when it is JSON, text otherwise. When a body can't be answered, such as a redirect or one over a limit, `body` is `null` and `error` says why. At most 100 responses are listed, and 20 of them have a `body`, 2 MiB each and 8 MiB together: on a busy page, use a narrower pattern. No match returns `[]`. `headers` are the site's own and can include `set-cookie`: do not publish them.
 
 `metadata(url, { network })` and `extract(url, rules, { network })` return the same list as `network`, next to their fields. Next to `function`, `network` is an argument of your function instead. Over MCP, it is the `network` option of `microlink_extract`.
 
@@ -676,7 +676,7 @@ Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Str
   "mcpServers": {
     "microlink": {
       "command": "npx",
-      "args": ["-y", "@microlink/mcp@2.23.0"]
+      "args": ["-y", "@microlink/mcp@3.4.0"]
     }
   }
 }
@@ -684,9 +684,9 @@ Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Str
 
 VS Code: `.vscode/mcp.json` with top-level `servers` and `"type": "stdio"` in the same entry. Clients with an `mcp add` command take the same server in one line:
 
-- Claude Code: `claude mcp add --scope user microlink -- npx -y @microlink/mcp@2.23.0`
-- Codex: `codex mcp add microlink -- npx -y @microlink/mcp@2.23.0`
-- Gemini CLI: `gemini mcp add --scope user microlink npx -y @microlink/mcp@2.23.0`
+- Claude Code: `claude mcp add --scope user microlink -- npx -y @microlink/mcp@3.4.0`
+- Codex: `codex mcp add microlink -- npx -y @microlink/mcp@3.4.0`
+- Gemini CLI: `gemini mcp add --scope user microlink npx -y @microlink/mcp@3.4.0`
 
 The local server needs Node.js 24 or newer.
 
