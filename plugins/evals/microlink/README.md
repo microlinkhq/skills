@@ -17,6 +17,7 @@ A run without the plugin would not measure the plugin: on a machine with the sta
 | `screenshot-options-reach-the-tool` | "full-page" and "dark mode" become `screenshot.fullPage` and `colorScheme: dark` on the same `microlink_screenshot` call. |
 | `screenshot-command` | `/microlink:screenshot https://vercel.com full page, dark mode` reaches the tool with the same options. |
 | `chat-without-mcp-calls-http` | With no MCP server, as in claude.ai chat, a screenshot request that never names Microlink still goes to the HTTP API with `screenshot.fullPage=true`, and the reply reports the outcome honestly, rate limit included. |
+| `blocked-page-price` | A price request for a page that blocked WebFetch calls `microlink_extract` with `product: true` without asking, and answers with the price that includes VAT. |
 
 The MCP cases answer from mocks in each case's `mocks/`. The chat case starts no MCP server and reaches the real API, so it passes whether or not the free quota is left.
 
