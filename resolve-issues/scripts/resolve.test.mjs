@@ -52,6 +52,10 @@ const removeThenMoveBranch = () => {
   git(path.dirname(common), 'branch', '-f', 'feature', 'main')
   return removed
 }
+const removeThenLoseReply = () => {
+  removeWorktree()
+  return { reply: 'not json', code: 1 }
+}
 const isLinked = repo => git(repo, 'rev-parse', '--path-format=absolute', '--git-dir') !== git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir')
 const listWorktrees = () => {
   if (isLinked(option('--repo').replace(/^path:/, ''))) return { reply: { ok: false, error: { code: 'repo_not_found', message: 'repo_not_found' } }, code: 1 }
@@ -71,6 +75,7 @@ const simulate = mode => {
   if (mode === 'busy-later') return busyAfterFirstList()
   if (mode === 'list') return listWorktrees()
   if (mode === 'rm') return removeWorktree()
+  if (mode === 'rm-then-lose-reply') return removeThenLoseReply()
   if (mode === 'rm-then-move-branch') return removeThenMoveBranch()
   return createWorktree(mode)
 }
@@ -131,6 +136,7 @@ const setup = (t, { remote = 'git@gitlab.com:acme/api.git' } = {}) => {
       env: {
         ...gitEnv,
         HOME: home,
+        XDG_CONFIG_HOME: join(home, '.config'),
         PATH: `${bin}:${process.env.PATH}`,
         FAKE_LOG: log,
         FAKE_REPLIES: repliesFile,
@@ -1042,6 +1048,13 @@ const stoppedGithubReview = t => {
     })
   return { ...harness, reviewTree, inTree, done }
 }
+
+test('review-done still deletes the branch when Orca removed the workspace but its reply was lost', t => {
+  const { done, reviewTree, hasBranch } = stoppedReview(t)
+  const { json } = done({}, { 'orca worktree rm': { orca: 'rm-then-lose-reply' } })
+  assert.equal(json.workspace, `removed ${reviewTree} and its branch`)
+  assert.equal(hasBranch(), false)
+})
 
 test('review-done keeps a branch that moved while the workspace was removed', t => {
   const { done, reviewTree, hasBranch } = stoppedReview(t)

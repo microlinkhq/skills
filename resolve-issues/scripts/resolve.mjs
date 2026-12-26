@@ -1240,6 +1240,14 @@ const deleteBranchAt = (tree, branch, tip) => {
 
 const keptWorkspace = (tree, reason) => `kept ${tree}: ${reason}`
 
+const removeWorkspace = path => {
+  try {
+    orca(['worktree', 'rm', '--worktree', `path:${path}`, '--json'])
+  } catch (error) {
+    if (existsSync(path)) throw error
+  }
+}
+
 const removeIfMerged = async (runTree, reviewTree, url) => {
   const pr = await forgePullRequest(url, runTree)
   if (!pr.merged) return undefined
@@ -1251,7 +1259,7 @@ const removeIfMerged = async (runTree, reviewTree, url) => {
   const tip = runOrFail('git', ['rev-parse', 'HEAD'], reviewTree)
   if (!hasMergedEverything(reviewTree, tip, pr.sha)) return kept('it has commits the pull request does not')
   refuseBusyTree(reviewTree, '')
-  orca(['worktree', 'rm', '--worktree', `path:${reviewTree}`, '--json'])
+  removeWorkspace(reviewTree)
   const branchDeleted = deleteBranchAt(runTree, branch, tip)
   return `removed ${reviewTree}${branchDeleted ? ' and its branch' : `, kept its branch ${branch}`}`
 }
