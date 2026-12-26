@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { PLUGINS, REPO_ROOT, applyChanges, contentHash, planSync, readPin, readSource, readTree, skillPins } from './sync.mjs'
+import { PLUGINS, REPO_ROOT, applyChanges, assertHostedServer, checkPinMove, contentHash, planSync, readPin, readSource, readTree, skillPins } from './sync.mjs'
 
 const SYNC = path.join(import.meta.dirname, 'sync.mjs')
 const MAX_TEXT_FILE_BYTES = 256 * 1024
@@ -22,7 +22,7 @@ const skill = (name, body = 'Does one thing.') => `---\nname: ${name}\ndescripti
 const manifest = (overrides = {}) => ({
   name: 'microlink',
   version: '1.0.0',
-  mcpServers: { microlink: { command: 'npx', args: ['-y', '@microlink/mcp@2.0.0'] } },
+  mcpServers: { microlink: { type: 'http', url: 'https://mcp.microlink.io' } },
   ...overrides
 })
 
@@ -98,22 +98,41 @@ test('a file added by hand under skills/ is removed, because the root skill is t
   assert.equal(fs.existsSync(pluginFile('skills/microlink/notes.md')), false)
 })
 
-test('--mcp-version moves the pin and bumps the version', t => {
-  const { sync, readManifest } = fixture(t)
-  sync()
-  sync({ mcpVersion: '2.1.0' })
-  assert.deepEqual(readManifest().mcpServers.microlink.args, ['-y', '@microlink/mcp@2.1.0'])
-  assert.equal(readManifest().version, '1.0.1')
-  assert.deepEqual(sync({ mcpVersion: '2.1.0' }), [])
+const HOSTED = PLUGINS.microlink.mcpServer
+
+test('a manifest that does not declare only the hosted server is refused', t => {
+  const refused = {
+    'a local npx server': { microlink: { command: 'npx', args: ['-y', '@microlink/mcp@2.0.0'] } },
+    'another url': { microlink: { type: 'http', url: 'https://example.com' } },
+    'another transport': { microlink: { type: 'sse', url: HOSTED.url } },
+    'an extra field': { microlink: { type: 'http', url: HOSTED.url, headers: { 'x-api-key': '${user_config.api_key}' } } },
+    'another name': { remote: { type: 'http', url: HOSTED.url } },
+    'a second server': { microlink: { type: 'http', url: HOSTED.url }, other: { type: 'http', url: HOSTED.url } },
+    'no server': undefined
+  }
+  for (const [label, mcpServers] of Object.entries(refused)) {
+    assert.throws(() => assertHostedServer({ mcpServers }, HOSTED), /mcpServers must declare only microlink as \{ "type": "http", "url": "https:\/\/mcp\.microlink\.io" \}/, label)
+  }
+  const { sync } = fixture(t, { pluginManifest: manifest({ mcpServers: refused['a local npx server'] }) })
+  assert.throws(() => sync(), /mcpServers must declare only microlink/)
 })
 
-test('a range, a tag or a missing pin is refused', t => {
-  for (const arg of ['@microlink/mcp@^2.0.0', '@microlink/mcp@latest', '@microlink/mcp']) {
-    const { sync } = fixture(t, { pluginManifest: manifest({ mcpServers: { microlink: { command: 'npx', args: ['-y', arg] } } }) })
-    assert.throws(() => sync(), /exact version|expected one/)
+test('the pin is the one exact @microlink/mcp version the bundled skills name', t => {
+  const { root, write } = fixture(t)
+  assert.throws(() => readPin({ repoRoot: root, name: 'microlink' }), /expected the skills to pin one @microlink\/mcp@<version>, found none/)
+  write('microlink/SKILL.md', skill('microlink', 'npx -y @microlink/mcp@2.0.0 or @microlink/mcp@^2.1.0 or @microlink/mcp@latest'))
+  write('microlink-api/SKILL.md', skill('microlink-api', 'npx -y @microlink/mcp@2.0.0'))
+  assert.equal(readPin({ repoRoot: root, name: 'microlink' }), '2.0.0')
+  write('microlink-api/SKILL.md', skill('microlink-api', 'npx -y @microlink/mcp@2.0.1'))
+  assert.throws(() => readPin({ repoRoot: root, name: 'microlink' }), /found 2\.0\.0, 2\.0\.1/)
+})
+
+test('a range or a tag is refused as the new pin', t => {
+  const { root, write } = fixture(t)
+  write('microlink/SKILL.md', skill('microlink', 'npx -y @microlink/mcp@2.0.0'))
+  for (const mcpVersion of ['^2.1.0', 'latest', '2.1']) {
+    assert.throws(() => checkPinMove({ repoRoot: root, name: 'microlink', mcpVersion }), /must be exact/, mcpVersion)
   }
-  const { sync } = fixture(t)
-  assert.throws(() => sync({ mcpVersion: '^2.1.0' }), /must be exact/)
 })
 
 test('a symlink in a source skill is refused, since the directory rejects symlinks', t => {
@@ -156,14 +175,15 @@ test('a gitignored file inside the plugin folder is not drift and is never hashe
 })
 
 test('--mcp-version latest never downgrades the pin; an explicit version may', t => {
-  const { sync, readManifest } = fixture(t)
-  sync()
-  assert.throws(() => sync({ mcpVersion: '1.9.9', onlyUpgrade: true }), /refusing to downgrade/)
-  assert.deepEqual(sync({ mcpVersion: '2.0.0', onlyUpgrade: true }), [])
-  sync({ mcpVersion: '2.0.1', onlyUpgrade: true })
-  assert.deepEqual(readManifest().mcpServers.microlink.args, ['-y', '@microlink/mcp@2.0.1'])
-  sync({ mcpVersion: '1.9.9' })
-  assert.deepEqual(readManifest().mcpServers.microlink.args, ['-y', '@microlink/mcp@1.9.9'])
+  const { root, write } = fixture(t)
+  write('microlink/SKILL.md', skill('microlink', 'npx -y @microlink/mcp@2.0.0'))
+  const move = options => checkPinMove({ repoRoot: root, name: 'microlink', ...options })
+  assert.throws(() => move({ mcpVersion: '1.9.9', onlyUpgrade: true }), /npm latest @microlink\/mcp@1\.9\.9 is older than the pinned 2\.0\.0; refusing to downgrade/)
+  assert.doesNotThrow(() => move({ mcpVersion: '2.0.0', onlyUpgrade: true }))
+  assert.doesNotThrow(() => move({ mcpVersion: '2.0.1', onlyUpgrade: true }))
+  assert.doesNotThrow(() => move({ mcpVersion: '1.9.9' }))
+  assert.equal(runCli(root, '--mcp-version', '1.9.9').status, 0)
+  assert.match(fs.readFileSync(path.join(root, 'microlink/SKILL.md'), 'utf8'), /@microlink\/mcp@1\.9\.9/)
 })
 
 test('a gitignored symlink in a source skill is ignored; a tracked one is refused', t => {
@@ -209,12 +229,6 @@ test('OS junk files in a source skill stay out of the plugin', t => {
   write('microlink/.DS_Store', 'junk')
   sync()
   assert.equal(fs.existsSync(pluginFile('skills/microlink/.DS_Store')), false)
-})
-
-test('two arguments pinning the MCP package are refused', t => {
-  const twoServers = { a: { command: 'npx', args: ['-y', '@microlink/mcp@2.0.0'] }, b: { command: 'npx', args: ['-y', '@microlink/mcp@2.0.0'] } }
-  const { sync } = fixture(t, { pluginManifest: manifest({ mcpServers: twoServers }) })
-  assert.throws(() => sync(), /expected one @microlink\/mcp@<version> argument in mcpServers, found 2/)
 })
 
 test('a plugin version that is not MAJOR.MINOR.PATCH is refused when it needs a bump', t => {
@@ -310,17 +324,78 @@ test('the CLI refuses --mcp-version without a value instead of running a plain s
   }
 })
 
-test('the CLI --mcp-version moves the pin in the manifest, the root skill examples and their plugin copies', t => {
+test('the CLI --mcp-version moves the pin in the root skill examples and their plugin copies, and keeps the hosted server', t => {
   const { root, sync, write, readManifest, pluginFile } = fixture(t)
   write('microlink/SKILL.md', skill('microlink', 'Config: npx -y @microlink/mcp@2.0.0'))
   write('microlink/mcp.json', '{"args":["-y","@microlink/mcp@2.0.0"]}')
   sync()
+  const check = runCli(root, '--check', '--mcp-version', '2.3.4')
+  assert.equal(check.status, 1)
+  assert.match(check.stdout, /pin @microlink\/mcp@2\.0\.0 in the skills, not 2\.3\.4/)
+  assert.match(fs.readFileSync(path.join(root, 'microlink/SKILL.md'), 'utf8'), /@microlink\/mcp@2\.0\.0/)
   assert.equal(runCli(root, '--mcp-version', '2.3.4').status, 0)
   assert.equal(fs.readFileSync(path.join(root, 'microlink/mcp.json'), 'utf8'), '{"args":["-y","@microlink/mcp@2.3.4"]}')
-  assert.deepEqual(readManifest().mcpServers.microlink.args, ['-y', '@microlink/mcp@2.3.4'])
+  assert.deepEqual(readManifest().mcpServers, manifest().mcpServers)
+  assert.equal(readManifest().version, '1.0.1')
   assert.match(fs.readFileSync(path.join(root, 'microlink/SKILL.md'), 'utf8'), /@microlink\/mcp@2\.3\.4/)
   assert.match(fs.readFileSync(pluginFile('skills/microlink/SKILL.md'), 'utf8'), /@microlink\/mcp@2\.3\.4/)
+  assert.equal(readPin({ repoRoot: root, name: 'microlink' }), '2.3.4')
   assert.equal(runCli(root, '--check').status, 0)
+  assert.equal(runCli(root, '--check', '--mcp-version', '2.3.4').status, 0)
+})
+
+test('a prerelease or a fourth component is not read as the release, and an explicit version replaces the whole token', t => {
+  const { root, write } = fixture(t)
+  write('microlink/SKILL.md', skill('microlink', 'npx -y @microlink/mcp@2.20.0-beta.1'))
+  write('microlink-api/SKILL.md', skill('microlink-api', 'npx -y @microlink/mcp@2.20.0-beta.1'))
+  assert.throws(() => readPin({ repoRoot: root, name: 'microlink' }), /@microlink\/mcp version must be exact, got 2\.20\.0-beta\.1/)
+
+  write('microlink/SKILL.md', skill('microlink', 'npx -y @microlink/mcp@2.20.0.1'))
+  write('microlink-api/SKILL.md', skill('microlink-api', 'npx -y @microlink/mcp@2.20.0.1'))
+  assert.throws(() => readPin({ repoRoot: root, name: 'microlink' }), /got 2\.20\.0\.1/)
+
+  write('microlink/SKILL.md', skill('microlink', 'npx -y @microlink/mcp@2.20.0-beta.1+build.2'))
+  write('microlink-api/SKILL.md', skill('microlink-api', 'npx -y @microlink/mcp@2.20.0-beta.1+build.2'))
+  assert.throws(() => readPin({ repoRoot: root, name: 'microlink' }), /got 2\.20\.0-beta\.1\+build\.2/)
+
+  assert.equal(runCli(root, '--mcp-version', '2.21.0').status, 0)
+  assert.equal(fs.readFileSync(path.join(root, 'microlink/SKILL.md'), 'utf8'), skill('microlink', 'npx -y @microlink/mcp@2.21.0'))
+})
+
+test('an explicit version rewrites conflicting pins; latest still requires one pin', t => {
+  const { root, write } = fixture(t)
+  write('microlink/SKILL.md', skill('microlink', 'npx -y @microlink/mcp@2.0.0'))
+  write('microlink-api/SKILL.md', skill('microlink-api', 'npx -y @microlink/mcp@2.0.1'))
+  assert.throws(() => checkPinMove({ repoRoot: root, name: 'microlink', mcpVersion: '2.21.0', onlyUpgrade: true }), /found 2\.0\.0, 2\.0\.1/)
+  assert.equal(runCli(root, '--mcp-version', '2.21.0').status, 0)
+  assert.match(fs.readFileSync(path.join(root, 'microlink/SKILL.md'), 'utf8'), /@microlink\/mcp@2\.21\.0/)
+  assert.match(fs.readFileSync(path.join(root, 'microlink-api/SKILL.md'), 'utf8'), /@microlink\/mcp@2\.21\.0/)
+})
+
+test('the CLI --mcp-version refuses a range and an older npm latest, and writes neither', t => {
+  const { root, write } = fixture(t)
+  write('microlink/SKILL.md', skill('microlink', 'npx -y @microlink/mcp@2.0.0'))
+  const skillFile = path.join(root, 'microlink/SKILL.md')
+  const before = fs.readFileSync(skillFile, 'utf8')
+
+  const range = runCli(root, '--mcp-version', '^2.1.0')
+  assert.equal(range.status, 1)
+  assert.match(range.stderr, /@microlink\/mcp version must be exact, got \^2\.1\.0/)
+  assert.equal(fs.readFileSync(skillFile, 'utf8'), before)
+
+  const preload = path.join(root, 'registry-preload.mjs')
+  fs.writeFileSync(preload, `
+globalThis.fetch = async url => {
+  if (String(url) !== 'https://registry.npmjs.org/@microlink/mcp/latest') throw new Error('unexpected ' + url)
+  return Response.json({ version: '1.9.9' })
+}
+`)
+  const cli = path.join(root, 'plugins/sync.mjs')
+  fs.copyFileSync(SYNC, cli)
+  const latest = spawnSync(process.execPath, ['--import', preload, cli, '--mcp-version', 'latest'], { encoding: 'utf8' })
+  assert.equal(latest.status, 1, latest.stderr)
+  assert.match(latest.stderr, /npm latest @microlink\/mcp@1\.9\.9 is older than the pinned 2\.0\.0; refusing to downgrade/)
+  assert.equal(fs.readFileSync(skillFile, 'utf8'), before)
 })
 
 test('the CLI refuses an unknown flag', t => {
@@ -338,13 +413,14 @@ for (const name of Object.keys(PLUGINS)) {
     assert.deepEqual(planSync({ name }).changes.map(change => change.path), [])
   })
 
-  test(`plugins/${name} pins ${PLUGINS[name].mcpPackage} to an exact version`, () => {
-    assert.match(readPin(repoManifest(), PLUGINS[name].mcpPackage), /^\d+\.\d+\.\d+$/)
+  test(`plugins/${name} declares only the hosted server ${PLUGINS[name].mcpServer.url}`, () => {
+    assert.doesNotThrow(() => assertHostedServer(repoManifest(), PLUGINS[name].mcpServer))
+    assert.equal(repoManifest().userConfig, undefined)
   })
 
-  test(`every ${PLUGINS[name].mcpPackage}@<version> in the skills plugins/${name} bundles matches its pin`, () => {
-    const pin = readPin(repoManifest(), PLUGINS[name].mcpPackage)
-    for (const { file, version } of skillPins({ name })) assert.equal(version, pin, file)
+  test(`the skills plugins/${name} bundles pin one exact ${PLUGINS[name].mcpPackage} version for local setups`, () => {
+    assert.ok(skillPins({ name }).length > 0)
+    assert.match(readPin({ name }), /^\d+\.\d+\.\d+$/)
   })
 
   test(`plugins/${name} manifest has every field the directory reads`, () => {

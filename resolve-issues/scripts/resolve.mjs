@@ -43,6 +43,8 @@ import {
   pullRequestKey,
   pullRequestRepo,
   rankIssues,
+  parseIssueScope,
+  scopeQueue,
   remoteRepo,
   REVIEW_CAP_SECONDS,
   reviewerState,
@@ -77,6 +79,7 @@ const GIT_IN_PROGRESS = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_P
 const USAGE = `usage:
   resolve.mjs preflight
   resolve.mjs next
+  resolve.mjs scope <issue number or url>... | --all
   resolve.mjs check-pr <pull request url> <issue number>
   resolve.mjs review <pull request url> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
   resolve.mjs review-upstream <pull request url> <workspace> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
@@ -187,7 +190,7 @@ const refuseReviewWorkspace = marker => {
 
 const treeContext = tree => ({ tree, gitPath: path => resolvePath(tree, runOrFail('git', ['rev-parse', '--git-path', path], tree)) })
 
-const EMPTY_STATE = { current: null, review: null, stopped: null, reviews: {}, pullRequests: {}, upstream: {} }
+const EMPTY_STATE = { scope: null, current: null, review: null, stopped: null, reviews: {}, pullRequests: {}, upstream: {} }
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -270,18 +273,80 @@ const gitlabMergeRequestNumber = url => url.match(/merge_requests\/(\d+)/)?.[1] 
 const githubOpenPullRequests = (tree, repo, fields) =>
   jsonAsync('gh', ['pr', 'list', '--repo', repoPath(repo), '--state', 'open', '--limit', String(GITHUB_LIMIT), '--json', fields], tree)
 
+const GITHUB_ISSUE_FIELDS = 'number,title,url,createdAt,labels,assignees'
+const GITHUB_ISSUE_NOT_FOUND = /could not resolve to an issue/i
+const GITHUB_PULL_REQUEST_NOT_FOUND = /could not resolve to a pullrequest/i
+
+const githubIssue = async (tree, repo, number, fields) => {
+  try {
+    const issue = await jsonAsync('gh', ['issue', 'view', String(number), '--repo', repoPath(repo), '--json', fields], tree)
+    return issue.state === 'OPEN' && /\/issues\/\d+$/.test(issue.url) ? issue : null
+  } catch (error) {
+    if (GITHUB_ISSUE_NOT_FOUND.test(error.message)) return null
+    throw error
+  }
+}
+
+const GITHUB_ISSUE_STATE_FIELDS = `${GITHUB_ISSUE_FIELDS},state`
+
+const githubOpenIssue = (tree, repo, number) => githubIssue(tree, repo, number, GITHUB_ISSUE_STATE_FIELDS)
+
+const githubScopedIssue = (tree, repo, number) =>
+  githubIssue(tree, repo, number, `${GITHUB_ISSUE_STATE_FIELDS},closedByPullRequestsReferences`)
+
+const githubPullRequestOpen = async (tree, repo, number) => {
+  try {
+    const pullRequest = await jsonAsync('gh', ['pr', 'view', String(number), '--repo', repoPath(repo), '--json', 'state,url,headRefName,isCrossRepository'], tree)
+    return pullRequest.state === 'OPEN' ? pullRequest : null
+  } catch (error) {
+    if (GITHUB_PULL_REQUEST_NOT_FOUND.test(error.message)) return null
+    throw error
+  }
+}
+
+const closingPullRequest = reference => {
+  const owner = reference?.repository?.owner?.login
+  const name = reference?.repository?.name
+  if (!owner || !name || !Number.isSafeInteger(reference.number)) return null
+  return { number: reference.number, repo: `github.com/${owner}/${name}`.toLowerCase() }
+}
+
+const githubIssuesWithOpenClosingPullRequest = async (tree, issues) => {
+  const links = issues.flatMap(issue =>
+    (issue.closedByPullRequestsReferences ?? []).map(reference => ({ issue: issue.number, pullRequest: closingPullRequest(reference) }))
+  )
+  const closingKey = pullRequest => `${pullRequest.repo}#${pullRequest.number}`
+  const pullRequests = []
+  const seen = new Set()
+  for (const { pullRequest } of links) {
+    if (!pullRequest || seen.has(closingKey(pullRequest))) continue
+    seen.add(closingKey(pullRequest))
+    pullRequests.push(pullRequest)
+  }
+  const open = await mapWithLimit(pullRequests, CLOSING_LOOKUP_CONCURRENCY, pullRequest => githubPullRequestOpen(tree, pullRequest.repo, pullRequest.number))
+  const viewed = new Map()
+  for (let index = 0; index < pullRequests.length; index++) {
+    if (open[index]) viewed.set(closingKey(pullRequests[index]), open[index])
+  }
+  const closedIssues = [...new Set(links.filter(({ pullRequest }) => !pullRequest || viewed.has(closingKey(pullRequest))).map(({ issue }) => issue))]
+  const openPullRequests = links.flatMap(({ issue, pullRequest }) => {
+    const found = pullRequest && viewed.get(closingKey(pullRequest))
+    return found ? [{ issue, url: found.url, head: found.headRefName, fork: found.isCrossRepository === true }] : []
+  })
+  return { issues: closedIssues, pullRequests: openPullRequests }
+}
+
 const FORGE = {
   github: {
     me: tree => runAsync('gh', ['api', 'user', '--jq', '.login'], tree),
-    issues: async (tree, repo) => {
-      const fields = 'number,title,url,createdAt,labels,assignees'
-      return jsonAsync('gh', ['issue', 'list', '--repo', repoPath(repo), '--state', 'open', '--limit', String(GITHUB_LIMIT), '--json', fields], tree)
-    },
-    issueOpen: async (tree, repo, number) =>
-      (await jsonAsync('gh', ['issue', 'view', String(number), '--repo', repoPath(repo), '--json', 'state'], tree)).state === 'OPEN',
+    issues: (tree, repo) =>
+      jsonAsync('gh', ['issue', 'list', '--repo', repoPath(repo), '--state', 'open', '--limit', String(GITHUB_LIMIT), '--json', GITHUB_ISSUE_FIELDS], tree),
+    openIssue: githubOpenIssue,
+    scopedIssue: githubScopedIssue,
+    openlyClosed: githubIssuesWithOpenClosingPullRequest,
     closed: async (tree, repo) => {
-      const pullRequests = await githubOpenPullRequests(tree, repo, 'number,url,headRefName,closingIssuesReferences')
-      return pullRequests.map(pr => ({ url: pr.url, head: pr.headRefName, issues: githubClosedIssues(pr.closingIssuesReferences, repo) }))
+      const pullRequests = await githubOpenPullRequests(tree, repo, 'number,url,headRefName,isCrossRepository,closingIssuesReferences')
+      return pullRequests.map(pr => ({ url: pr.url, head: pr.headRefName, fork: pr.isCrossRepository === true, issues: githubClosedIssues(pr.closingIssuesReferences, repo) }))
     },
     pullRequest: async (tree, repo, url) => {
       const number = githubPullRequestNumber(url)
@@ -359,10 +424,34 @@ const next = async () => {
     const { issue } = state.current
     throw new Failure(`${unrecorded.url} closes #${issue}, the issue this run is on, but check-pr has not passed it: run check-pr ${unrecorded.url} ${issue}, then review it (or settle it if you escalated it)`)
   }
-  const openIssues = issues.map(raw => normalizeIssue(forge, raw))
+  const listedOpenIssues = issues.map(raw => normalizeIssue(forge, raw))
+  const listedNumbers = new Set(listedOpenIssues.map(({ number }) => number))
+  const unlistedScope = issuesCut && state.scope ? state.scope.filter(number => !listedNumbers.has(number)) : []
+  const omittedCurrent = issuesCut && state.current && !listedNumbers.has(state.current.issue) ? [state.current.issue] : []
+  const unlistedNumbers = [...new Set([...omittedCurrent, ...unlistedScope])]
+  const listedScope = api.openlyClosed && state.scope ? state.scope.filter(number => listedNumbers.has(number)) : []
+  const listedCurrent = api.openlyClosed && pullRequestsCut && state.current && listedNumbers.has(state.current.issue) ? [state.current.issue] : []
+  const closerNumbers = [...new Set([...unlistedNumbers, ...listedScope, ...listedCurrent])]
+  const fetchedScoped = await mapWithLimit(closerNumbers, CLOSING_LOOKUP_CONCURRENCY, number => (api.scopedIssue ?? api.openIssue)(tree, repo, number))
+  const foundScoped = fetchedScoped.filter(Boolean)
+  const openIssues = [...listedOpenIssues, ...foundScoped.filter(raw => !listedNumbers.has(normalizeIssue(forge, raw).number)).map(raw => normalizeIssue(forge, raw))]
+  const scopedClosed = foundScoped.length && api.openlyClosed ? await api.openlyClosed(tree, foundScoped) : { issues: [], pullRequests: [] }
+  const handoff = scopedClosed.pullRequests.find(pullRequest =>
+    state.current &&
+    pullRequest.issue === state.current.issue &&
+    pullRequest.head === branch &&
+    pullRequest.url &&
+    pullRequestRepo(pullRequest.url) === repo &&
+    !pullRequest.fork &&
+    !state.pullRequests[pullRequestKey(pullRequest.url)]
+  )
+  if (handoff) {
+    const { issue } = state.current
+    throw new Failure(`${handoff.url} closes #${issue}, the issue this run is on, but check-pr has not passed it: run check-pr ${handoff.url} ${issue}, then review it (or settle it if you escalated it)`)
+  }
   const listedIssues = new Set(openIssues.map(issue => issue.number))
   const unlisted = issuesCut ? unlistedWaitingIssues({ pullRequests: state.pullRequests, openUrls: open, openIssues: listedIssues }) : []
-  const unlistedOpen = await Promise.all(unlisted.map(issue => api.issueOpen(tree, repo, issue)))
+  const unlistedOpen = await Promise.all(unlisted.map(issue => api.openIssue(tree, repo, issue)))
   const knownOpenIssues = new Set([...listedIssues, ...unlisted.filter((_, index) => unlistedOpen[index])])
   const [closedUnmerged] = closedWhileWaiting({ pullRequests: state.pullRequests, openUrls: open, openIssues: knownOpenIssues })
   if (closedUnmerged) {
@@ -380,16 +469,17 @@ const next = async () => {
     }
     throw new Failure(`${url} (closes #${issue}) was opened by this run and is not reviewed yet: run review on it, or settle it if it was escalated`)
   }
-  const closed = [...closing.flatMap(({ issues }) => issues), ...recordedIssues({ pullRequests: state.pullRequests, openUrls: open })]
-  const { ranked, skipped } = rankIssues({ issues: openIssues, closed, me })
+  const closed = [...closing.flatMap(({ issues }) => issues), ...scopedClosed.issues, ...recordedIssues({ pullRequests: state.pullRequests, openUrls: open })]
+  const queue = rankIssues({ issues: openIssues, closed, me })
+  const { ranked, skipped, notOpen } = scopeQueue({ ...queue, scope: state.scope })
   const resumed = ranked.find(issue => issue.number === state.current?.issue)
   const dirty = isDirty(tree)
   if (dirty && !resumed) {
-    const lost = state.current && skipped.find(issue => issue.number === state.current.issue)
+    const lost = state.current && queue.skipped.find(issue => issue.number === state.current.issue)
     const why = lost ? `#${lost.number}, the issue this run was on, is no longer available (${lost.reason})` : 'they belong to no open issue of this run'
     throw new Failure(`${tree} has uncommitted changes, and ${why}: commit them where they belong, or run save-leftovers (never git stash)`)
   }
-  const setAside = setAsideIssue({ current: state.current, skipped })
+  const setAside = setAsideIssue({ current: state.current, skipped: queue.skipped })
   const chosen = resumed ?? ranked[0] ?? null
   const latest = readState(stateFile)
   refuseUnfinishedReview(latest)
@@ -398,12 +488,27 @@ const next = async () => {
   return {
     repo,
     next: chosen,
+    ...(state.scope && { scope: state.scope, notOpen }),
     ...(resumed && { resumed: true, dirty }),
     ...(setAside && { setAside }),
     ...summarizeQueue({ ranked, skipped }),
     ...(stillWaiting(pullRequests).length && { stillWaiting: stillWaiting(pullRequests) }),
     ...(truncated && { truncated: true })
   }
+}
+
+const setScope = (references, all) => {
+  const { repo, stateFile } = checkout()
+  if (all && references.length) throw new Failure('pass the issues to work on, or --all, not both')
+  if (all) {
+    writeState(stateFile, { ...readState(stateFile), scope: null })
+    return { scope: null }
+  }
+  const { issues, invalid } = parseIssueScope(references, repo)
+  if (invalid.length) throw new Failure(`not an issue of ${repo}: ${invalid.join(', ')}`)
+  if (!issues.length) throw new Failure('name the issues to work on (numbers or issue URLs), or pass --all to work on every open issue')
+  writeState(stateFile, { ...readState(stateFile), scope: issues })
+  return { scope: issues }
 }
 
 const commitsOnlyIn = (tree, range) => Number(runOrFail('git', ['rev-list', '--count', ...range], tree))
@@ -1137,6 +1242,7 @@ const preflight = () => {
 const COMMANDS = {
   preflight: () => preflight(),
   next: () => next(),
+  scope: (references, values) => setScope(references, values.all),
   'check-pr': ([url, issue]) => checkPullRequest(url, issue),
   review: ([url], values) => review(url, values),
   'review-upstream': (args, values) => reviewUpstream(args, values),
@@ -1158,7 +1264,8 @@ const main = async () => {
       'retry-launch': { type: 'string' },
       'max-seconds': { type: 'string' },
       'abandon-launch': { type: 'boolean' },
-      waiting: { type: 'boolean' }
+      waiting: { type: 'boolean' },
+      all: { type: 'boolean' }
     }
   })
   const [subcommand, ...rest] = positionals

@@ -95,11 +95,22 @@ Sub-parameters:
 - `pdf.height` (string): Override height
 - `pdf.printBackground` (boolean): Include CSS backgrounds
 
+## brand
+
+- Type: `<boolean>` | `<object>`
+- Default: `false`
+
+Design of the page, returned as `data.brand`: `colorScheme` (`light` or `dark`) plus `logo`, `colors`, `typography`, `layout` and `components`. `brand=true` reads every group. Set a group to `false` to leave it out (`brand.components=false`). A group name other than those five is `EINVALQUERY`.
+
+With another group on, an image, a video, or a PDF returns `brand: null`. A logo-only brand returns `colorScheme` and `logo` for an image, a video, or a PDF. A field the page does not expose is `null`. Computed sizes are pixels. Role colors and palette hex are uppercase. `colors.variables` keeps the declared value.
+
+`prerender=false` is `EINVALQUERY` when any group but `logo` is on. A logo-only brand accepts it. `colorScheme=dark` reads the dark theme.
+
 ## embed
 
 - Type: `<string>`
 
-Returns a specific data field directly as the response body with matching content-type headers. Use dot notation: `'screenshot.url'`, `'pdf.url'`, `'image.url'`, `'logo.url'`, `'video.url'`.
+Returns a specific data field directly as the response body with matching content-type headers. Use dot notation: `'screenshot.url'`, `'pdf.url'`, `'image.url'`, `'logo.url'`, `'video.url'`, `'brand.logo.icon.url'`.
 
 Transforms the API from a JSON endpoint into a direct asset server. Useful in `<img>` tags, CSS `background-image`, Markdown, and Open Graph meta tags.
 
@@ -171,7 +182,7 @@ Response headers: `x-fetch-mode` (`'prerender'` or `'fetch'`), `x-fetch-time`.
 
 - Type: `<string>`
 
-Executes JavaScript. If the code does not reference `page`, no browser starts. Receives `{ page, response, headers, url }` plus extra query params forwarded into scope.
+Executes JavaScript. Requires an API key (`pro.microlink.io` with `x-api-key`; the free key works); without one the API answers `EFUNCTION`. If the code does not reference `page`, no browser starts. Receives `{ page, response, headers, url }` plus extra query params forwarded into scope.
 - `url`: target URL (available without a browser)
 - `page`: Puppeteer Page (`metadata()`, `extract(rules)`, plus standard Page methods)
 - `response`: HTTP response from the implicit navigation (only when `page` is used)
@@ -179,7 +190,7 @@ Executes JavaScript. If the code does not reference `page`, no browser starts. R
 
 Compression: Prefix with `lz#`, `gz#`, or `br#` for compressed function bodies.
 
-`require()` any npm package (`require('cheerio@1.0.0')` to pin). Free timeout is 10s (Pro up to 60s).
+`require()` any npm package (`require('cheerio@1.0.0')` to pin). Free timeout is 15s (paid plans up to 60s).
 
 ## device
 
@@ -238,7 +249,7 @@ Queues the request instead of holding the connection open. The request gets 5 mi
 ## Pro-Only Parameters
 
 - `headers` (object): Custom HTTP headers for target URL. Use `x-api-header-*` prefix for sensitive headers (not exposed in URL)
-- `proxy` (string/object): Custom proxy URL or `{ url }` / `{ location }` (country). Reflected in `x-fetch-mode: prerender-proxy`. Pro only. Forces a specific exit, such as `{ location: 'es' }`. Rarely needed: Pro detects antibot protection and picks a proxy on its own
+- `proxy` (string/object): Custom proxy URL or `{ url }` / `{ location }` (country). Reflected in `x-fetch-mode: prerender-proxy`. Forces a specific exit, such as `{ location: 'es' }`. Rarely needed: with a key, Microlink picks a proxy on its own when it detects antibot protection while fetching a page's HTML
 - `filename` (string): Custom filename for generated assets
 - `ttl`, `staleTtl`, `cacheKey`: Cache control
 
@@ -274,7 +285,7 @@ Free responses carry the current window:
 | ERATE           | Daily rate limit reached     | Wait for reset or upgrade                       |
 | EBRWSRTIMEOUT   | Browser navigation timeout   | Reduce page complexity or increase timeout      |
 | EFATAL          | Generic failure              | Contact support with request `id`               |
-| EFATALCLIENT    | Network unreachable, or the API firewall rejected the request | If the body is a Cloudflare block page (403), the firewall rejected the expression: write `catch {` with no binding in `evaluate` when the handler does not read the error. Otherwise check connectivity to the endpoint |
+| EFATALCLIENT    | Network unreachable, or the API firewall rejected the request | If the body is a Cloudflare block page (403), the firewall rejected the expression: write `catch {` with no binding in `evaluate` or `scripts` when the handler does not read the error. Otherwise check connectivity to the endpoint |
 | EFORBIDDENURL   | Forbidden IP range           | Only unicast IPs allowed                        |
 | EINVALURL       | Invalid URL                  | Must be WHATWG URL with protocol                |
 | EINVALPROXY     | Invalid proxy URL            | Must be parseable WHATWG URL                    |
@@ -284,8 +295,8 @@ Free responses carry the current window:
 | EINTEGRATION    | Target needs an integration  | Send with an API key; the free one works        |
 | EMAXREDIRECTS   | Too many redirects           | Max 10 hops allowed                             |
 | EPRO            | Auth on free endpoint        | Use pro.microlink.io for authenticated requests |
-| EPROXY          | Proxy requires Pro           | Send with a Pro key                             |
-| EPROXYNEEDED    | Anti-bot protection detected | Send with a Pro key and no `proxy`: Pro picks a proxy on its own |
+| EPROXY          | Proxy requires a key         | Send with an API key; the free one works        |
+| EPROXYNEEDED    | Anti-bot protection detected | Without a key, send with one and no `proxy`; the free one works. With a key, try again later |
 | EFILENAME       | Filename requires a key      | Send with an API key; the free one works        |
 | EHEADERS        | Headers requires a key       | Send with an API key; the free one works        |
 | ETIMEOUT        | Request timeout              | Resolve before timeout limit                    |

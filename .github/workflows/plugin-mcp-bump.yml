@@ -34,10 +34,8 @@ jobs:
         id: pin
         run: |
           VERSION=$(node --input-type=module -e "
-            import fs from 'node:fs'
             import { readPin } from './plugins/sync.mjs'
-            const manifest = JSON.parse(fs.readFileSync('plugins/microlink/.claude-plugin/plugin.json', 'utf8'))
-            console.log(readPin(manifest, '@microlink/mcp'))
+            console.log(readPin({ name: 'microlink' }))
           ")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           if [ -n "$(git status --porcelain)" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; else echo "changed=false" >> "$GITHUB_OUTPUT"; fi
@@ -101,9 +99,8 @@ jobs:
           commit-message: 'chore(plugin): pin @microlink/mcp@${{ needs.test.outputs.version }}'
           title: 'chore(plugin): pin @microlink/mcp@${{ needs.test.outputs.version }}'
           body: |
-            The microlink plugin and the `microlink` skill's config example now run `npx -y @microlink/mcp@${{ needs.test.outputs.version }}`, the version npm tags `latest`. The plugin version moved one patch so installs pick it up.
+            The `microlink` skill's local-server examples now run `npx -y @microlink/mcp@${{ needs.test.outputs.version }}`, the version npm tags `latest`. The plugin itself uses the hosted `https://mcp.microlink.io`; its version moved one patch because its copy of the skill changed.
 
             A read-only job saved this change before running any package code, then audited the new server's dependencies, ran the plugin tests, started the server to check it has every tool the skills name, and ran `claude plugin validate --strict`. This job applied the saved change without running any package code. The branch is rebuilt from `master` on every run, so the pull request stays current.
 
-            The directory holds every version that changes the pinned npx package for a reviewer, so expect the new version to wait for review before it goes live.
           delete-branch: true

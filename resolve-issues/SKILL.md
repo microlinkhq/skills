@@ -2,16 +2,17 @@
 name: resolve-issues
 description: >-
   Works through a repository's open GitHub or GitLab issues on its own, most
-  urgent first: fixes one issue per pull request, has another agent review
-  each pull request with the loop-review skill through Orca, which
-  squash-merges each one once every comment is addressed. An issue that
-  needs a person's decision becomes a draft pull request, or a labeled issue
-  comment when there is no code yet, saying what is done, what remains and
-  what to decide, and the run moves on. Bugs found on the way become new
-  issues, not extra changes. Use when the user invokes /resolve-issues.
+  urgent first, or only the issues named after the command: fixes one issue
+  per pull request, has another agent review each pull request with the
+  loop-review skill through Orca, which squash-merges each one once every
+  comment is addressed. An issue that needs a person's decision becomes a
+  draft pull request, or a labeled issue comment when there is no code yet,
+  saying what is done, what remains and what to decide, and the run moves
+  on. Bugs found on the way become new issues, not extra changes. Use when
+  the user invokes /resolve-issues.
 disable-model-invocation: true
 metadata:
-  summary: Fix a repo's open GitHub or GitLab issues one pull request at a time, most urgent first, each reviewed by another agent in Orca.
+  summary: Fix a repo's open GitHub or GitLab issues, or the ones you name, one pull request at a time, most urgent first, each reviewed by another agent in Orca.
 ---
 
 # Resolve Issues
@@ -21,10 +22,10 @@ Keep making progress until no actionable issue is left or everything left needs 
 ## Usage
 
 ```text
-/resolve-issues [--reviewer <orca agent id>]
+/resolve-issues [issues] [--reviewer <orca agent id>]
 ```
 
-Run it from a checkout of the repository. `--reviewer` picks the agent that reviews every pull request (`claude` by default); `orca agent installed --json` lists the ids.
+Run it from a checkout of the repository. `issues` limits the run to the issues the user names, in any words around them: `/resolve-issues work on #231 and #232`, or issue URLs of this repository. With none named, the run works on every open issue. `--reviewer` picks the agent that reviews every pull request (`claude` by default); `orca agent installed --json` lists the ids.
 
 `<skill-dir>` is the directory this `SKILL.md` was read from. `resolve.mjs` means `node <skill-dir>/scripts/resolve.mjs`, which prints JSON on success, and one `resolve-issues: <reason>` line with exit code 1 on failure. It keeps the review in progress, and how many times each pull request was reviewed, in `resolve-issues/state.json` under the checkout's git directory (`git rev-parse --git-path resolve-issues/state.json`), so neither is lost when the conversation is compacted.
 
@@ -37,6 +38,7 @@ Run it from a checkout of the repository. `--reviewer` picks the agent that revi
 5. The reviewer can work without a person: its permission settings let it edit files, run tests, and commit and push. A reviewer stopped at a permission prompt is escalated (step 4), which costs that issue. A grok reviewer would also stop at grok's folder-trust question, so `resolve.mjs review` trusts the pull request's workspace for grok first (`grok --trust --cwd <workspace> models`, which starts no session).
 6. Read the repo's `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` for how to test, lint, and name branches and commits there.
 7. `node <skill-dir>/scripts/resolve.mjs preflight` passes (it needs git 2.36 or newer), and prints the `style` command that invokes poteto-mode here. Every run works in pstack's poteto-mode, so pstack must be installed: in Claude Code, `/plugin marketplace add michael-denyer/pstack-claude`, then `/plugin install pstack@pstack-claude`.
+8. Set the run's scope. When the user named issues, pass every one, as numbers or issue URLs: `node <skill-dir>/scripts/resolve.mjs scope 231 232`. When they named none, run `node <skill-dir>/scripts/resolve.mjs scope --all`, so a scope left by an earlier run does not narrow this one. The scope lives in the run's state, so it survives a compaction. It refuses a reference that is not an issue of this repository: fix the list, or ask nothing and drop that reference, saying so in the final report.
 
 If a check fails, stop and report which one.
 
@@ -50,13 +52,15 @@ Invoke poteto-mode first, with the `style` command `preflight` printed (`/pstack
 node <skill-dir>/scripts/resolve.mjs next
 ```
 
-It refuses while a review is running, while a stopped one waits for `review-done`, while a pull request this run opened is still open and not reviewed, while one that waited on CI or a merge queue is no longer open but its issue still is, and while a pull request from the branch checked out here closes the issue it is on but `check-pr` never passed it (run `check-pr` on it, as it says; a pull request someone else opened for that issue just means the issue is taken): finish step 4 first (`review-state` shows where it is), or `settle` a pull request you escalated. It remembers the issue it handed out and hands it back, with `resumed: true`, until the forge marks it (a pull request that closes it, or a label): after a compaction, continue that issue, and treat uncommitted changes (`dirty: true`) as your own work on it. Otherwise `next` is the most urgent open issue, `candidates` how many there are and `upcoming` the first five, in order: priority label (`critical`, `high`, `medium`, none, `low`, written as `priority::high`, `Priority: High`, `High Priority`, `P1` and similar), then bugs, then oldest. `skipped` lists, with a reason each:
+It refuses while a review is running, while a stopped one waits for `review-done`, while a pull request this run opened is still open and not reviewed, while one that waited on CI or a merge queue is no longer open but its issue still is, and while a pull request of this repository, not a fork, from the branch checked out here closes the issue it is on but `check-pr` never passed it (run `check-pr` on it, as it says; a pull request someone else opened for that issue just means the issue is taken): finish step 4 first (`review-state` shows where it is), or `settle` a pull request you escalated. It remembers the issue it handed out and hands it back, with `resumed: true`, until the forge marks it (a pull request that closes it, or a label): after a compaction, continue that issue, and treat uncommitted changes (`dirty: true`) as your own work on it. Otherwise `next` is the most urgent open issue, `candidates` how many there are and `upcoming` the first five, in order: priority label (`critical`, `high`, `medium`, none, `low`, written as `priority::high`, `Priority: High`, `High Priority`, `P1` and similar), then bugs, then oldest. `skipped` lists, with a reason each:
 
 - an issue that the forge says an open pull request will close, drafts included,
 - an issue assigned to someone else,
 - an issue whose label says it waits on a person: `blocked`, `on hold`, `needs input`, `needs decision`, `needs info`, `awaiting response`, `question`, `discussion`, `duplicate`, `invalid` or `wontfix`, in any scope or spelling (`workflow::blocked`, `Status: Blocked`).
 
 If `truncated` is `true`, the forge returned only its first 1000 issues or pull requests: say so in the final report.
+
+With a scope set, `next` shows it as `scope`, and `candidates`, `upcoming` and `skipped` hold only the scoped issues, still in urgency order. `notOpen` lists the scoped issues that are not open: closed, a pull request, or not found. When GitHub returns only its first 1000 open issues, `next` looks each missing scoped issue up before deciding, and the current issue too when the list left it out, including after the scope changes. It looks the current issue up the same way when the pull request list is cut and the issue itself is listed, so a pull request past that cut is not forgotten. A scoped issue that is already in the list is checked for a closing pull request too, including one opened in another repository. That lookup needs GitHub CLI 2.73.0 or newer. A pull request from a fork is not the one this checkout opened, even when the branch name matches. A scoped issue in `skipped` stays as it is: an open pull request already closes it, someone else has it, or a label says it waits on a person. Name each in the final report with its reason; never take one over. `next` is `null` once every scoped issue is done, skipped or not open.
 
 The forge is the only memory this run trusts. Every issue you take or set aside leaves a mark there (a pull request that closes it, or a label), so run `next` at the start of every issue and after any compaction, and trust it over this conversation.
 
@@ -187,4 +191,4 @@ When `next` is `null`, or every remaining issue needs the user, report:
 | --- | --- | --- | --- |
 | #N title | link | ready, ready but waiting on: …, or draft: the decision needed | `review-<number>` (its reviewer's tab is open only if the reviewer finished), or none if `review` never ran on it |
 
-Then list the issues answered with a finding, the issues escalated without code (with the decision each needs), the issues still labeled `blocked` with the pull request each waits for (their pull request is still open: remove the label once a person merges it), each pull request in another repository with its workspace and the state of its reviewer (its issue stays `blocked` until a release ships the fix, even after the pull request merges; `resolve.mjs upstream` lists them with the state of each pull request, and forgets one once it has listed it closed or merged, unless a lost launch of its reviewer still waits for `--retry-launch`; `orca agent list --worktree path:<workspace> --json` shows whether the reviewer still works), the pull requests `next` lists under `stillWaiting` (settled at the hour, still waiting on CI or the merge queue, as "ready but waiting on: …"), the issues created along the way, and the leftover refs `save-leftovers` made (`git for-each-ref refs/resolve-issues/leftovers`). A pull request's workspace stays until the user removes it in Orca once the pull request merges. Put the decisions waiting on the user first, most urgent first.
+With a scope set, list each scoped issue the run did not work, with why: `notOpen`, or its `skipped` reason. Then list the issues answered with a finding, the issues escalated without code (with the decision each needs), the issues still labeled `blocked` with the pull request each waits for (their pull request is still open: remove the label once a person merges it), each pull request in another repository with its workspace and the state of its reviewer (its issue stays `blocked` until a release ships the fix, even after the pull request merges; `resolve.mjs upstream` lists them with the state of each pull request, and forgets one once it has listed it closed or merged, unless a lost launch of its reviewer still waits for `--retry-launch`; `orca agent list --worktree path:<workspace> --json` shows whether the reviewer still works), the pull requests `next` lists under `stillWaiting` (settled at the hour, still waiting on CI or the merge queue, as "ready but waiting on: …"), the issues created along the way, and the leftover refs `save-leftovers` made (`git for-each-ref refs/resolve-issues/leftovers`). A pull request's workspace stays until the user removes it in Orca once the pull request merges. Put the decisions waiting on the user first, most urgent first.

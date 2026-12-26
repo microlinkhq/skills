@@ -36,7 +36,7 @@ const SKIP_PHRASES = [
   ['wont', 'fix'],
   ["won't", 'fix']
 ]
-const FORGE_HOST_ALIASES = { 'ssh.github.com': 'github.com', 'altssh.gitlab.com': 'gitlab.com' }
+const FORGE_HOST_ALIASES = { 'ssh.github.com': 'github.com', 'www.github.com': 'github.com', 'altssh.gitlab.com': 'gitlab.com', 'www.gitlab.com': 'gitlab.com' }
 const SCP_REMOTE = /^(?:[^@/]+@)?([^/:]+):(.+?)(?:\.git)?\/?$/
 const UNDELIVERED_PROMPT = 'not-delivered'
 const LOOP_REVIEW_SKILL = 'loop-review'
@@ -397,7 +397,7 @@ export const orphanLaunch = ({ busy, elapsedSeconds }) => {
 
 export const unrecordedPullRequest = ({ current, closing, pullRequests, branch }) =>
   current
-    ? closing.find(({ url, head, issues }) => head === branch && issues.includes(current.issue) && !pullRequests[pullRequestKey(url)]) ?? null
+    ? closing.find(({ url, head, issues, fork }) => head === branch && !fork && issues.includes(current.issue) && !pullRequests[pullRequestKey(url)]) ?? null
     : null
 
 const SET_ASIDE_REASON = 'labeled as waiting on a person'
@@ -406,6 +406,61 @@ export const setAsideIssue = ({ current, skipped }) =>
   current ? skipped.find(issue => issue.number === current.issue && issue.reason === SET_ASIDE_REASON)?.number ?? null : null
 
 export const UPCOMING_SHOWN = 5
+
+const ISSUE_NUMBER = /^#?([1-9]\d*)$/
+const GITHUB_ISSUE_PATH = /^(\/[^/]+\/[^/]+)\/issues\/([1-9]\d*)(?:\/.*)?$/
+const GITLAB_ISSUE_PATH = /^(\/.+)\/-\/(?:issues(?:\/incident)?|work_items)\/([1-9]\d*)(?:\/.*)?$/
+const REFERENCE_SEPARATORS = /[\s,;]+/
+const SURROUNDING_PUNCTUATION = /^\(+|[.:)]+$/g
+
+const exactNumber = digits => {
+  const number = Number(digits)
+  return Number.isSafeInteger(number) ? number : null
+}
+
+const issueRoute = host => {
+  const canonical = FORGE_HOST_ALIASES[host.toLowerCase()] ?? host.toLowerCase()
+  if (canonical === 'gitlab.com') return GITLAB_ISSUE_PATH
+  if (canonical === 'github.com') return GITHUB_ISSUE_PATH
+  return null
+}
+
+const issueOfUrl = (reference, repo) => {
+  if (!URL.canParse(reference)) return null
+  const url = new URL(reference)
+  const pattern = issueRoute(url.host)
+  const [, project, number] = pattern ? url.pathname.match(pattern) ?? [] : []
+  return number && remoteRepo(`${url.protocol}//${url.host}${project}`) === repo ? exactNumber(number) : null
+}
+
+const issueOf = (reference, repo) => {
+  const number = reference.match(ISSUE_NUMBER)?.[1]
+  return number ? exactNumber(number) : issueOfUrl(reference, repo)
+}
+
+export const parseIssueScope = (references, repo) => {
+  const issues = new Set()
+  const invalid = []
+  for (const reference of references.flatMap(value => value.split(REFERENCE_SEPARATORS))) {
+    const token = reference.replace(SURROUNDING_PUNCTUATION, '')
+    if (!token) continue
+    const number = issueOf(token, repo)
+    if (number) issues.add(number)
+    else invalid.push(token)
+  }
+  return { issues: [...issues].sort((a, b) => a - b), invalid }
+}
+
+export const scopeQueue = ({ ranked, skipped, scope }) => {
+  if (!scope) return { ranked, skipped }
+  const inScope = new Set(scope)
+  const listed = new Set([...ranked, ...skipped].map(({ number }) => number))
+  return {
+    ranked: ranked.filter(({ number }) => inScope.has(number)),
+    skipped: skipped.filter(({ number }) => inScope.has(number)),
+    notOpen: scope.filter(number => !listed.has(number))
+  }
+}
 
 export const summarizeQueue = ({ ranked, skipped }) => ({
   candidates: ranked.length,
