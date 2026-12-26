@@ -191,7 +191,7 @@ Success: library result under `structuredContent.data` (and pretty-printed JSON 
 
 Nullable fields can legitimately be absent (`logo`, `markdown` when the selector matches nothing).
 
-Failure: MCP `isError` plus `{ error: { message, code?, status?, statusCode?, url?, more?, details? } }`. `EAUTH` includes `reason: "invalid_api_key"` and a hint to run `microlink_login` (and, only when the rejected key came from an `Authorization` or `x-api-key` header, to remove that header, which overrides the saved key). Capability errors (`EPROXYNEEDED`, `EINTEGRATION`) also include `reason: "upgrade_required"`, `capability`, `upgrade`, and `hint`. A `429` includes `reason: "quota_exceeded"` and a hint naming the keyless quota (5/day); with an API key, the limit is the quota on that key. Read `hint`/`reason` instead of retrying blindly.
+Failure: MCP `isError` plus `{ error: { message, code?, status?, statusCode?, url?, more?, details? } }`. `EAUTH` includes `reason: "invalid_api_key"` and a hint to run `microlink_login` (and, only when the rejected key came from an `Authorization` or `x-api-key` header, to remove that header, which overrides the saved key). A call that needs a key and has none (`EFUNCTION`, `ENETWORK`, `EINTEGRATION` from `microlink_search`) includes `reason: "api_key_required"`; older servers report that search as `upgrade_required`. Capability errors (`EPROXYNEEDED`, or `EINTEGRATION` with a key) also include `reason: "upgrade_required"`, `capability`, `upgrade`, and `hint`. A `429` includes `reason: "quota_exceeded"` and a hint naming the keyless quota (5/day); with an API key, the limit is the quota on that key. Read `hint`/`reason` instead of retrying blindly.
 
 Parameters labeled PRO in Microlink docs need a paid plan.
 
