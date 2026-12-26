@@ -35,6 +35,12 @@ test('no skill asks for a paid plan to get a proxy', () => {
   assert.match(lineStarting(SKILL, '| `EHEADERS` / `EPROXY`'), /a free development key works/)
 })
 
+test('the Pro-only headings say a free key is enough', () => {
+  for (const file of [API_SKILL, API_REFERENCE]) {
+    assert.match(read(file), /Pro-[Oo]nly[^\n]*\n\nPro means the `pro\.microlink\.io` endpoint: these need an API key, and the free one works\./, file)
+  }
+})
+
 test('a walled screenshot or PDF is told to set a proxy', () => {
   assert.match(lineStarting(SKILL, '| `EPROXYNEEDED` |'), /A screenshot or PDF does not, so set `proxy\.location` there/)
   assert.match(lineStarting(API_REFERENCE, '| EPROXYNEEDED    |'), /a screenshot or PDF: set `proxy\.location`/)

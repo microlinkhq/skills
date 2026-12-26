@@ -248,6 +248,8 @@ Queues the request instead of holding the connection open. The request gets 5 mi
 
 ## Pro-Only Parameters
 
+Pro means the `pro.microlink.io` endpoint: these need an API key, and the free one works.
+
 - `headers` (object): Custom HTTP headers for target URL. Use `x-api-header-*` prefix for sensitive headers (not exposed in URL)
 - `proxy` (string/object): Custom proxy URL or `{ url }` / `{ location }` (country). Reflected in `x-fetch-mode: prerender-proxy`. Forces a specific exit, such as `{ location: 'es' }`. Rarely needed: with a key, Microlink picks a proxy on its own when it detects antibot protection while fetching a page's HTML
 - `filename` (string): Custom filename for generated assets

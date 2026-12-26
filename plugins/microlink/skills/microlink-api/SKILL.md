@@ -122,6 +122,8 @@ PDF keys (`pdf.<key>`): `format`, `margin`, `scale`, `landscape`, `pageRanges`, 
 
 ### Pro-only
 
+Pro means the `pro.microlink.io` endpoint: these need an API key, and the free one works.
+
 `headers`, `proxy`, `filename`, `ttl`, `staleTtl`, `cacheKey`. Prefer `x-api-header-*` request headers over a `headers` query object for secrets. `proxy` is a URL, `proxy.url`, or `proxy.location` (country); it forces a specific exit and is rarely needed, since with a key Microlink picks a proxy on its own when it detects antibot protection while fetching a page's HTML.
 
 ```bash
