@@ -1202,15 +1202,14 @@ const recordOutcome = (pullRequests, stopped) => {
   return { ...pullRequests, [stopped.url]: { ...pullRequests[stopped.url], reviewed: false, waitingOn, waitingSince: waitingOn && Date.now(), stillWaitingOn: undefined } }
 }
 
-const unrebuildableIgnoredFile = tree =>
-  runOrFail('git', ['status', '--porcelain', '--ignored'], tree)
-    .split('\n')
-    .filter(line => line.startsWith('!! '))
-    .map(line => line.slice(3))
-    .find(path => !isRebuildable(path))
+const uncommittedFileWorthKeeping = tree =>
+  runOrFail('git', ['status', '--porcelain', '-z', '--ignored', '--untracked-files=normal'], tree)
+    .split('\0')
+    .filter(Boolean)
+    .find(entry => !(entry.startsWith('!! ') && isRebuildable(entry.slice(3))))
+    ?.replace(/^\s*\S{1,2} /, '')
 
-const hasMergedEverything = (tree, tip, sha) => {
-  if (tip === sha) return true
+const isAncestor = (tree, tip, sha) => {
   try {
     run('git', ['merge-base', '--is-ancestor', tip, sha], tree)
     return true
@@ -1219,31 +1218,48 @@ const hasMergedEverything = (tree, tip, sha) => {
   }
 }
 
+const hasMergedEverything = (tree, tip, sha) => {
+  if (isAncestor(tree, tip, sha)) return true
+  runOrFail('git', ['fetch', '--quiet', 'origin', sha], tree)
+  return isAncestor(tree, tip, sha)
+}
+
 const deleteBranchAt = (tree, branch, tip) => {
-  const ref = `refs/heads/${branch}`
   if (!hasLocalBranch(tree, branch)) return true
-  if (worktreeOfBranch(worktreeList(tree), branch)) return false
-  runOrFail('git', ['update-ref', '-d', ref, tip], tree)
+  try {
+    if (worktreeOfBranch(worktreeList(tree), branch)) return false
+    run('git', ['update-ref', '-d', `refs/heads/${branch}`, tip], tree)
+  } catch {
+    return false
+  }
   try {
     run('git', ['config', '--remove-section', `branch.${branch}`], tree)
   } catch {}
   return true
 }
 
-const removeMergedWorkspace = async (runTree, reviewTree, url) => {
-  const pr = await listedPullRequest(url, runTree)
+const removeIfMerged = async (runTree, reviewTree, url) => {
+  const pr = await upstreamPullRequest(url, runTree)
   if (!pr.merged) return undefined
   const kept = reason => `kept ${reviewTree}: ${reason}`
   const branch = runOrFail('git', ['branch', '--show-current'], reviewTree)
   if (branch !== pr.head) return kept(`it is not on ${pr.head}`)
-  const ignored = unrebuildableIgnoredFile(reviewTree)
-  if (ignored) return kept(`it has the ignored file ${ignored}`)
+  const file = uncommittedFileWorthKeeping(reviewTree)
+  if (file) return kept(`it has the uncommitted or ignored file ${file}`)
   const tip = runOrFail('git', ['rev-parse', 'HEAD'], reviewTree)
   if (!hasMergedEverything(reviewTree, tip, pr.sha)) return kept('it has commits the pull request does not')
-  const reply = orcaReply(['worktree', 'rm', '--worktree', `path:${reviewTree}`, '--json'])
-  if (!reply.ok) return kept(orcaError(['worktree', 'rm'], reply).message)
+  refuseBusyTree(reviewTree, '')
+  orca(['worktree', 'rm', '--worktree', `path:${reviewTree}`, '--json'])
   const gone = deleteBranchAt(runTree, branch, tip)
   return `removed ${reviewTree}${gone ? ' and its branch' : `, kept its branch ${branch}`}`
+}
+
+const removeMergedWorkspace = async (runTree, reviewTree, url) => {
+  try {
+    return await removeIfMerged(runTree, reviewTree, url)
+  } catch (error) {
+    return `kept ${reviewTree}: ${error.message}`
+  }
 }
 
 const reviewDone = async () => {

@@ -21,6 +21,7 @@ import {
   pullRequestKey,
   pullRequestRepo,
   ciWaitOf,
+  isRebuildable,
   waitsOnCi,
   reviewFinished,
   rankIssues,
@@ -639,4 +640,14 @@ test('git is new enough only from 2.36, the first to list worktrees with -z', ()
   assert.equal(gitAtLeast('git version 2.35.9', [2, 36]), false)
   assert.equal(gitAtLeast('git version 1.99.0', [2, 36]), false)
   assert.equal(gitAtLeast('not git', [2, 36]), false)
+})
+
+test('only build output counts as rebuildable', () => {
+  const names = ['node_modules', 'dist', 'build', 'coverage', '.nyc_output', '.next', '.turbo', '.cache', '.eslintcache', '.DS_Store']
+  for (const name of names) {
+    assert.equal(isRebuildable(name), true, name)
+    assert.equal(isRebuildable(`packages/a/${name}/`), true, name)
+  }
+  assert.equal(isRebuildable('packages/a/tsconfig.tsbuildinfo'), true)
+  for (const path of ['.env', 'secrets/', 'dist/.env', 'node_modules.bak', 'tsbuildinfo']) assert.equal(isRebuildable(path), false, path)
 })
