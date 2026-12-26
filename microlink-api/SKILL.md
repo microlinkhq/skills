@@ -5,14 +5,14 @@ description: Not an entry point. Product methods, options, and the raw HTTP quer
 
 # Microlink API
 
-HTTP API at `api.microlink.io`. Every call is a `GET` with query parameters. Any HTTP client can send it. Product methods and the CLI live in the [microlink](https://raw.githubusercontent.com/microlinkhq/skills/master/microlink/SKILL.md) skill.
+HTTP API at `api.microlink.io`. Every call is a `GET` with query parameters. Any HTTP client can send it. Product methods and the CLI live in the `microlink` skill.
 
 Parameter names accept `camelCase` and `snake_case`. Nested options use dots (`screenshot.fullPage`). Encode every value. `curl --data-urlencode` does that for the text after `=`.
 
 ## Endpoints
 
 - Free: `https://api.microlink.io` — no key, 5 requests per day
-- Pro: `https://pro.microlink.io` — `x-api-key` request header. A free development key gets 25 requests per day; paid plans start at 46,000 requests per month
+- Pro: `https://pro.microlink.io` — `x-api-key` request header. A free development key gets 25 requests per day; paid plans start at 45,500 requests per month
 
 ```bash
 curl -G "https://api.microlink.io" \
@@ -64,6 +64,7 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 | Metadata | `url` (`meta` defaults to `true`) | `data.title`, `description`, `author`, `publisher`, `date`, `lang`, `url`, `image`, `logo` — each may be `null` |
 | One metadata field | `filter=title,description,image.url` | those fields only |
 | Logo | included in metadata; `meta.logo.square=true` for the icon | `data.logo` (asset or `null`) |
+| Design (logo variants, colors, fonts, layout, components) | `brand=true`; leave a group out with `brand.components=false` | `data.brand` (`colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`). With another group on, an image, a video, or a PDF returns `null`. A logo-only brand returns `colorScheme` and `logo` |
 | Screenshot | `screenshot=true` | `data.screenshot` |
 | PDF | `pdf=true` | `data.pdf` |
 | Video / audio source | `video=true` / `audio=true` | `data.video` / `data.audio` (asset or `null`) |
@@ -79,7 +80,7 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 
 An asset is `{ url, type, size, size_pretty, width, height }`. Set `meta=false` when the response only needs an asset or `data` fields.
 
-Copy-paste requests: [common-workflows](https://raw.githubusercontent.com/microlinkhq/skills/master/microlink-api/common-workflows/README.md).
+Copy-paste requests: [common-workflows](common-workflows/README.md).
 
 ## Parameters At A Glance
 
@@ -95,6 +96,7 @@ Copy-paste requests: [common-workflows](https://raw.githubusercontent.com/microl
 
 - `screenshot` / `screenshot.*`: page image under `data.screenshot` (`url`, `type`, `width`, `height`, `size`, `size_pretty`)
 - `pdf` / `pdf.*`: PDF under `data.pdf`
+- `brand` / `brand.<group>`: design under `data.brand` (`colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`). A group set to `false` is left out. `prerender=false` is `EINVALQUERY` when any group but `logo` is on
 - `video`, `audio`: playable source under `data.video` / `data.audio`
 - `iframe`: oEmbed under `data.iframe`. Limits: `iframe.maxWidth`, `iframe.maxHeight`.
 - `insights.technologies`, `insights.lighthouse`: turn one on and the other off. Lighthouse keys: `onlyCategories`, `onlyAudits`, `skipAudits`, `output` (`insights.lighthouse.onlyCategories`).
@@ -236,33 +238,35 @@ curl -G "https://api.microlink.io" \
 
 ## function
 
-`function` is a JavaScript expression. The result is `data.function`: `isFulfilled`, `value`, `profiling`, `logging`. The function receives `page`, `response`, `headers`, and `url`, plus any extra query parameter. `page.metadata()` returns the metadata object. `page.extract(rules)` runs the same `data` rules inside the page. Code that never mentions `page` does not start a browser. `require()` loads an npm package (`require('cheerio@1.0.0')` pins it).
+`function` is a JavaScript expression. The result is `data.function`: `isFulfilled`, `value`, `profiling`, `logging`. The function receives `page`, `response`, `headers`, and `url`, plus any extra query parameter. `page.metadata()` returns the metadata object. `page.extract(rules)` runs the same `data` rules inside the page. Code that never mentions `page` does not start a browser. `require()` loads an npm package (`require('cheerio@1.0.0')` pins it). It requires an API key, so call `pro.microlink.io` with `x-api-key`; the free key works. `api.microlink.io` answers `EFUNCTION`.
 
 ```bash
-curl -G "https://api.microlink.io" \
+curl -G "https://pro.microlink.io" \
+  -H "x-api-key: $MICROLINK_API_KEY" \
   --data-urlencode "url=https://example.com" \
   --data-urlencode "meta=false" \
   --data-urlencode 'function=() => 40 + 2'
 ```
 
 ```bash
-curl -G "https://api.microlink.io" \
+curl -G "https://pro.microlink.io" \
+  -H "x-api-key: $MICROLINK_API_KEY" \
   --data-urlencode "url=https://example.com" \
   --data-urlencode "meta=false" \
-  --data-urlencode 'function=async ({ page }) => page.$eval("h1", el => el.textContent)'
+  --data-urlencode 'function=async ({ page }) => page.$eval("title", el => el.textContent)'
 ```
 
 Prefix the code with `lz#`, `gz#`, or `br#` when the source is compressed. Thrown code still returns JSON: `isFulfilled` is `false` and `value` is `{ name, message }`.
 
-| | Free | Pro |
+| | Free API key | Paid |
 | --- | --- | --- |
 | Timeout | 15s | 60s |
 | Memory | 64 MB | 128 MB |
 | Code size | 5120 bytes | unlimited |
-| Concurrency | 1 per IP | unlimited |
+| Concurrency | 2 concurrent requests | unlimited |
 | Outgoing requests | same origin only | unrestricted |
 
-Resource errors: `TimeoutError`, `CpuTimeError`, `MemoryError`, `CodeSizeError`, `ConcurrencyError`, `OutgoingRequestError`. Function errors: `EINVALFUNCTION` (syntax), `EINVALEVAL` (runtime).
+Resource errors: `TimeoutError`, `CpuTimeError`, `MemoryError`, `CodeSizeError`, `OutgoingRequestError`. Function errors: `EFUNCTION` (no API key), `EINVALFUNCTION` (syntax), `EINVALEVAL` (runtime).
 
 ## Embed URLs
 
@@ -272,7 +276,7 @@ Resource errors: `TimeoutError`, `CpuTimeError`, `MemoryError`, `CodeSizeError`,
 <img src="https://api.microlink.io/?url=https://example.com&screenshot=true&meta=false&embed=screenshot.url">
 ```
 
-Paths: `screenshot.url`, `pdf.url`, `image.url`, `logo.url`, `video.url`.
+Paths: `screenshot.url`, `pdf.url`, `image.url`, `logo.url`, `video.url`, `brand.logo.icon.url`.
 
 ## Errors
 
@@ -292,7 +296,7 @@ Common codes: `EAUTH`, `ERATE`, `EINVALURL`, `EBRWSRTIMEOUT`, `EPRO`, `ETIMEOUT`
 
 ## Rate Limit
 
-Quota follows the endpoint ([rate limit](https://microlink.io/docs/api/basics/rate-limit)). Keyless is 5 requests per day. A free development key is 25 per day. Paid plans start at 46,000 per month. HTTP 429 (`ERATE`) means the quota is spent — wait for reset, or upgrade. Parallel requests are allowed inside the quota.
+Quota follows the endpoint ([rate limit](https://microlink.io/docs/api/basics/rate-limit)). Keyless is 5 requests per day. A free development key is 25 per day. Paid plans start at 45,500 per month. HTTP 429 with `ERATE` means the quota is spent: wait for the reset, or upgrade. The free endpoint and the free key also run at most 2 requests at once (per IP without a key, per key with one); above that they answer 429 with `ECONCURRENCY` even with quota left, so wait a second and retry. Paid plans run as many parallel requests as the quota allows.
 
 Free responses include the current window:
 
@@ -304,7 +308,7 @@ Free responses include the current window:
 
 ## Buy an API key
 
-Start here when the free endpoint returns `ERATE` (HTTP 429), or when a call needs Pro (`EPRO`, `EHEADERS`, `EPROXY`, `ETTL`, `ESTTL`, `EFILENAME`). Checkout is `https://dashboard.microlink.io`. The secret is emailed. It is never in these responses. `keyId` is only a handle.
+Start here when the free endpoint returns `ERATE` (HTTP 429) and the free key's quota is not enough. `EHEADERS`, `EPROXY`, `EPROXYNEEDED`, `ETTL`, `ESTTL`, `EFILENAME` and `EINTEGRATION` only need a key: a free development key (`https://dashboard.microlink.io/signup`) fixes them, so offer that and retry on `pro.microlink.io` before a paid plan. `EPRO` is not about the plan: the key went to `api.microlink.io`, so send it to `pro.microlink.io`. Checkout is `https://dashboard.microlink.io`. The secret is emailed. It is never in these responses. `keyId` is only a handle.
 
 1. List plans. `limit` is the monthly request quota. `price` is minor units (`3900` + `eur` is €39.00).
 
@@ -356,4 +360,4 @@ curl "https://dashboard.microlink.io/api/v1/checkout/sessions/$SESSION_ID"
 
 ## Deep Reference
 
-Parameter defaults, the full error matrix, and response headers: [api-reference.md](https://raw.githubusercontent.com/microlinkhq/skills/master/microlink-api/api-reference.md).
+Parameter defaults, the full error matrix, and response headers: [api-reference.md](api-reference.md).

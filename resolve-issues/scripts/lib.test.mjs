@@ -24,6 +24,8 @@ import {
   waitsOnCi,
   reviewFinished,
   rankIssues,
+  parseIssueScope,
+  scopeQueue,
   remoteRepo,
   REVIEW_CAP_SECONDS,
   reviewerState,
@@ -73,6 +75,8 @@ test('remoteRepo reads ssh, https, ports and the forges\' ssh-over-443 hosts', (
   assert.equal(remoteRepo('ssh://git@gitlab.com:2222/a/b.git'), 'gitlab.com/a/b')
   assert.equal(remoteRepo('ssh://git@ssh.github.com:443/acme/api.git'), 'github.com/acme/api')
   assert.equal(remoteRepo('ssh://git@altssh.gitlab.com:443/acme/api.git'), 'gitlab.com/acme/api')
+  assert.equal(remoteRepo('https://www.github.com/acme/api.git'), 'github.com/acme/api')
+  assert.equal(remoteRepo('https://www.gitlab.com/acme/api.git'), 'gitlab.com/acme/api')
   assert.equal(remoteRepo('not a remote'), null)
 })
 
@@ -196,6 +200,68 @@ test('rankIssues skips issues a person must act on first', () => {
     [2, 'labeled as waiting on a person'],
     [3, 'assigned to someone']
   ])
+})
+
+test('parseIssueScope reads numbers, #numbers and issue URLs of this repo, in any separators', () => {
+  assert.deepEqual(
+    parseIssueScope(
+      ['#231,', '232', 'https://gitlab.com/acme/api/-/work_items/254', 'https://gitlab.com/acme/api/-/issues/255#note_1', 'https://github.com/acme/api/issues/9', '232'],
+      'gitlab.com/acme/api'
+    ),
+    { issues: [231, 232, 254, 255], invalid: ['https://github.com/acme/api/issues/9'] }
+  )
+  assert.deepEqual(parseIssueScope(['https://github.com/Acme/API/issues/7'], 'github.com/acme/api'), { issues: [7], invalid: [] })
+  assert.deepEqual(
+    parseIssueScope(['these', 'issues', '0', '#07', '12abc', 'https://github.com/acme/api/issues/12abc'], 'github.com/acme/api'),
+    { issues: [], invalid: ['these', 'issues', '0', '#07', '12abc', 'https://github.com/acme/api/issues/12abc'] }
+  )
+  assert.deepEqual(
+    parseIssueScope(['3 4;5', '(#6)', '#7.', '#8:', 'https://github.com/acme/api/issues/9/', 'https://github.com/acme/api/issues/10?x=1'], 'github.com/acme/api'),
+    { issues: [3, 4, 5, 6, 7, 8, 9, 10], invalid: [] }
+  )
+  assert.deepEqual(parseIssueScope(['https://gitlab.com/acme/api/-/issues/incident/11'], 'gitlab.com/acme/api'), { issues: [11], invalid: [] })
+  assert.deepEqual(parseIssueScope(['https://www.github.com/acme/api/issues/12'], 'github.com/acme/api'), { issues: [12], invalid: [] })
+  assert.deepEqual(parseIssueScope(['https://www.gitlab.com/acme/api/-/issues/13'], 'gitlab.com/acme/api'), { issues: [13], invalid: [] })
+  assert.deepEqual(parseIssueScope(['https://gitlab.com/acme/issues/123/-/issues/5'], 'gitlab.com/acme/issues/123'), { issues: [5], invalid: [] })
+  assert.deepEqual(parseIssueScope(['https://gitlab.com/acme/issues/123/-/issues/5'], 'gitlab.com/acme/issues'), { issues: [], invalid: ['https://gitlab.com/acme/issues/123/-/issues/5'] })
+  assert.deepEqual(parseIssueScope(['https://gitlab.com/acme/api/issues/5/-/issues/9'], 'gitlab.com/acme/api/issues/5'), { issues: [9], invalid: [] })
+  assert.deepEqual(parseIssueScope(['https://gitlab.com/acme/api/issues/5/-/issues/9'], 'gitlab.com/acme/api'), { issues: [], invalid: ['https://gitlab.com/acme/api/issues/5/-/issues/9'] })
+  assert.deepEqual(parseIssueScope(['https://gitlab.com/acme/api/-/issues/15/'], 'gitlab.com/acme/api'), { issues: [15], invalid: [] })
+  assert.deepEqual(parseIssueScope(['https://gitlab.com/acme/group/api/-/issues/8'], 'gitlab.com/acme/group/api'), { issues: [8], invalid: [] })
+  assert.deepEqual(parseIssueScope(['https://github.com/acme/issues/issues/14'], 'github.com/acme/issues'), { issues: [14], invalid: [] })
+  assert.deepEqual(parseIssueScope(['https://github.com/acme/api/issues/9/issues/10'], 'github.com/acme/api'), { issues: [9], invalid: [] })
+  assert.deepEqual(parseIssueScope(['https://github.com/acme/api/-/work_items/5', 'https://github.com/acme/api/-/issues/16'], 'github.com/acme/api'), { issues: [], invalid: ['https://github.com/acme/api/-/work_items/5', 'https://github.com/acme/api/-/issues/16'] })
+  const unsafe = ['9007199254740993', '#9007199254740993', '1'.repeat(400), 'https://github.com/acme/api/issues/9007199254740993']
+  assert.deepEqual(parseIssueScope(unsafe, 'github.com/acme/api'), { issues: [], invalid: unsafe })
+  const notIssuePaths = ['https://github.com/acme/api?next=/issues/231', 'https://github.com/acme/api#/issues/232', 'https://github.com/acme/api/pull/5?from=/issues/6']
+  assert.deepEqual(parseIssueScope(notIssuePaths, 'github.com/acme/api'), { issues: [], invalid: notIssuePaths })
+})
+
+test('scopeQueue keeps only the scoped issues, in urgency order, and names the ones that are not open', () => {
+  const queue = rankIssues({
+    me: 'kiko',
+    closed: [3, 5],
+    issues: [
+      issue(1, ['priority::low']),
+      issue(2, ['priority::high']),
+      issue(3),
+      issue(4),
+      issue(5),
+      issue(6, ['blocked']),
+      issue(7, ['blocked']),
+      issue(8, [], { assignees: ['ada'] }),
+      issue(10, [], { assignees: ['ada'] })
+    ]
+  })
+  const scoped = scopeQueue({ ...queue, scope: [1, 2, 3, 6, 8, 9] })
+  assert.deepEqual(order(scoped), [2, 1])
+  assert.deepEqual(scoped.skipped.map(({ number, reason }) => [number, reason]), [
+    [3, 'an open pull request already closes it'],
+    [6, 'labeled as waiting on a person'],
+    [8, 'assigned to ada']
+  ])
+  assert.deepEqual(scoped.notOpen, [9])
+  assert.deepEqual(scopeQueue({ ...queue, scope: null }), queue)
 })
 
 test('installedSkillName finds loop-review under whatever prefix it was installed with', t => {
@@ -360,6 +426,7 @@ test('unrecordedPullRequest finds the open pull request that closes the current 
   assert.deepEqual(unrecordedPullRequest({ current: { issue: 2 }, closing, pullRequests: {}, branch: 'b' }), { url: 'u2', head: 'b', issues: [2, 3] })
   assert.equal(unrecordedPullRequest({ current: { issue: 2 }, closing, pullRequests: { u2: {} }, branch: 'b' }), null)
   assert.equal(unrecordedPullRequest({ current: null, closing, pullRequests: {}, branch: 'b' }), null)
+  assert.equal(unrecordedPullRequest({ current: { issue: 2 }, closing: [{ url: 'fork', head: 'b', issues: [2], fork: true }], pullRequests: {}, branch: 'b' }), null)
 })
 
 test('summarizeQueue keeps the output short however many issues are open', () => {

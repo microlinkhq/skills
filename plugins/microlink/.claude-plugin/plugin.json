@@ -1,0 +1,45 @@
+{
+  "name": "microlink",
+  "displayName": "Microlink",
+  "version": "1.0.16",
+  "description": "Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo or structured data. Microlink renders each page in a real browser, so JavaScript-heavy sites work too.",
+  "author": {
+    "name": "Microlink",
+    "email": "hello@microlink.io",
+    "url": "https://microlink.io"
+  },
+  "homepage": "https://microlink.io",
+  "repository": "https://github.com/microlinkhq/skills",
+  "license": "MIT",
+  "keywords": [
+    "screenshot",
+    "pdf",
+    "markdown",
+    "scraping",
+    "metadata",
+    "link-preview",
+    "headless-browser",
+    "web"
+  ],
+  "icon": "./logo.png",
+  "documentationUrl": "https://microlink.io/docs/api/getting-started/overview",
+  "supportUrl": "https://microlink.io/contact",
+  "privacyPolicyUrl": "https://microlink.io/privacy",
+  "termsOfServiceUrl": "https://microlink.io/terms",
+  "network": {
+    "hosts": [
+      "microlink.io",
+      "*.microlink.io",
+      "registry.npmjs.org"
+    ]
+  },
+  "mcpServers": {
+    "microlink": {
+      "type": "http",
+      "url": "https://mcp.microlink.io"
+    }
+  },
+  "metadata": {
+    "contentHash": "sha256:e1b3a0c6740025651a12f7f513d3461030f650194b3931513f7bf5887078434f"
+  }
+}

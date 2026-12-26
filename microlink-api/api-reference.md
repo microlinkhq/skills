@@ -2,8 +2,8 @@
 
 Use this file as the deep reference.
 
-- For quick task-oriented guidance, start in https://raw.githubusercontent.com/microlinkhq/skills/master/microlink-api/SKILL.md
-- For practical examples, use https://raw.githubusercontent.com/microlinkhq/skills/master/microlink-api/common-workflows/README.md
+- For quick task-oriented guidance, start in SKILL.md
+- For practical examples, use common-workflows/README.md
 - For exact parameter behavior, defaults, and edge cases, use this file.
 - Parameter names accept both `camelCase` and `snake_case`.
 
@@ -95,11 +95,22 @@ Sub-parameters:
 - `pdf.height` (string): Override height
 - `pdf.printBackground` (boolean): Include CSS backgrounds
 
+## brand
+
+- Type: `<boolean>` | `<object>`
+- Default: `false`
+
+Design of the page, returned as `data.brand`: `colorScheme` (`light` or `dark`) plus `logo`, `colors`, `typography`, `layout` and `components`. `brand=true` reads every group. Set a group to `false` to leave it out (`brand.components=false`). A group name other than those five is `EINVALQUERY`.
+
+With another group on, an image, a video, or a PDF returns `brand: null`. A logo-only brand returns `colorScheme` and `logo` for an image, a video, or a PDF. A field the page does not expose is `null`. Computed sizes are pixels. Role colors and palette hex are uppercase. `colors.variables` keeps the declared value.
+
+`prerender=false` is `EINVALQUERY` when any group but `logo` is on. A logo-only brand accepts it. `colorScheme=dark` reads the dark theme.
+
 ## embed
 
 - Type: `<string>`
 
-Returns a specific data field directly as the response body with matching content-type headers. Use dot notation: `'screenshot.url'`, `'pdf.url'`, `'image.url'`, `'logo.url'`, `'video.url'`.
+Returns a specific data field directly as the response body with matching content-type headers. Use dot notation: `'screenshot.url'`, `'pdf.url'`, `'image.url'`, `'logo.url'`, `'video.url'`, `'brand.logo.icon.url'`.
 
 Transforms the API from a JSON endpoint into a direct asset server. Useful in `<img>` tags, CSS `background-image`, Markdown, and Open Graph meta tags.
 
@@ -171,7 +182,7 @@ Response headers: `x-fetch-mode` (`'prerender'` or `'fetch'`), `x-fetch-time`.
 
 - Type: `<string>`
 
-Executes JavaScript. If the code does not reference `page`, no browser starts. Receives `{ page, response, headers, url }` plus extra query params forwarded into scope.
+Executes JavaScript. Requires an API key (`pro.microlink.io` with `x-api-key`; the free key works); without one the API answers `EFUNCTION`. If the code does not reference `page`, no browser starts. Receives `{ page, response, headers, url }` plus extra query params forwarded into scope.
 - `url`: target URL (available without a browser)
 - `page`: Puppeteer Page (`metadata()`, `extract(rules)`, plus standard Page methods)
 - `response`: HTTP response from the implicit navigation (only when `page` is used)
@@ -179,7 +190,7 @@ Executes JavaScript. If the code does not reference `page`, no browser starts. R
 
 Compression: Prefix with `lz#`, `gz#`, or `br#` for compressed function bodies.
 
-`require()` any npm package (`require('cheerio@1.0.0')` to pin). Free timeout is 10s (Pro up to 60s).
+`require()` any npm package (`require('cheerio@1.0.0')` to pin). Free timeout is 15s (paid plans up to 60s).
 
 ## device
 
@@ -252,11 +263,11 @@ Quota depends on the endpoint. See [Rate limit](https://microlink.io/docs/api/ba
 
 - Free (unauthenticated): 5 requests per day
 - Free API key (development plan): 25 requests per day, sign up at https://dashboard.microlink.io/signup
-- Pro (authenticated): the plan on the API key, from 46,000 requests per month
+- Pro (authenticated): the plan on the API key, from 45,500 requests per month
 
 HTTP 429 (`ERATE`) when the quota is spent. Wait for reset, or upgrade.
 
-The keyless endpoint and the free API key run up to 2 concurrent requests (per IP without a key, per key with one). Requests above that also get 429 with quota left: wait a second and retry instead of waiting for the reset. Paid plans don't throttle: parallel requests are allowed inside the quota.
+The keyless endpoint and the free API key run up to 2 concurrent requests (per IP without a key, per key with one). Requests above that also get 429 (`ECONCURRENCY`) with quota left: wait a second and retry instead of waiting for the reset. Paid plans don't throttle: parallel requests are allowed inside the quota.
 
 Free responses carry the current window:
 
@@ -281,16 +292,17 @@ Free responses carry the current window:
 | EINVALTTL       | Invalid TTL                  | Must be between 1m and 31d                      |
 | EINVALSTTL      | Invalid staleTtl             | Must be less than current TTL                   |
 | EINVALOVERLAYBG | Invalid gradient             | Follow CSS gradient syntax                      |
+| EINTEGRATION    | Target needs an integration  | Send with an API key; the free one works        |
 | EMAXREDIRECTS   | Too many redirects           | Max 10 hops allowed                             |
 | EPRO            | Auth on free endpoint        | Use pro.microlink.io for authenticated requests |
-| EPROXY          | Proxy requires Pro           | Upgrade plan                                    |
-| EPROXYNEEDED    | Anti-bot protection detected | Upgrade to Pro plan                             |
-| EFILENAME       | Filename requires Pro        | Upgrade plan                                    |
-| EHEADERS        | Headers requires Pro         | Upgrade plan                                    |
+| EPROXY          | Proxy requires a key         | Send with an API key; the free one works        |
+| EPROXYNEEDED    | Anti-bot protection detected | Send with an API key; the free one works        |
+| EFILENAME       | Filename requires a key      | Send with an API key; the free one works        |
+| EHEADERS        | Headers requires a key       | Send with an API key; the free one works        |
 | ETIMEOUT        | Request timeout              | Resolve before timeout limit                    |
 | EDETACHQUEUE    | Detach queue is full         | Send the same request again                     |
-| ETTL            | TTL requires Pro             | Upgrade plan                                    |
-| ESTTL           | staleTtl requires Pro        | Upgrade plan                                    |
+| ETTL            | TTL requires a key           | Send with an API key; the free one works        |
+| ESTTL           | staleTtl requires a key      | Send with an API key; the free one works        |
 
 ## Response Headers
 

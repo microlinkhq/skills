@@ -1,0 +1,106 @@
+name: plugin-mcp-bump
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [microlink-mcp-released]
+
+concurrency:
+  group: plugin-mcp-bump
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.pin.outputs.changed }}
+      version: ${{ steps.pin.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Master has no skill drift
+        run: node plugins/sync.mjs --check
+      - name: Pin the latest @microlink/mcp
+        run: node plugins/sync.mjs --mcp-version latest
+      - name: Read the pin
+        id: pin
+        run: |
+          VERSION=$(node --input-type=module -e "
+            import { readPin } from './plugins/sync.mjs'
+            console.log(readPin({ name: 'microlink' }))
+          ")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ -n "$(git status --porcelain)" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; else echo "changed=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Save the change before any package code runs
+        if: steps.pin.outputs.changed == 'true'
+        run: |
+          git add -A plugins/microlink microlink microlink-api
+          git diff --cached --binary --no-color --no-ext-diff > "$RUNNER_TEMP/bump.patch"
+      - if: steps.pin.outputs.changed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: bump-patch
+          path: ${{ runner.temp }}/bump.patch
+      - name: The new server has no high or critical advisories
+        if: steps.pin.outputs.changed == 'true'
+        run: node plugins/audit-mcp.mjs
+      - name: Test the bumped plugin
+        if: steps.pin.outputs.changed == 'true'
+        run: |
+          node --test 'plugins/*.test.mjs'
+          node plugins/smoke-mcp.mjs
+          npx -y @anthropic-ai/claude-code@2.1.346 plugin validate plugins/microlink --strict
+
+  pull-request:
+    needs: test
+    if: needs.test.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      HAS_TOKEN: ${{ secrets.GH_TOKEN != '' }}
+    steps:
+      - name: No token to open the pull request
+        if: env.HAS_TOKEN != 'true'
+        run: echo "::warning::Add a GH_TOKEN secret (contents and pull requests write) so this job can open the @microlink/mcp@${{ needs.test.outputs.version }} pull request."
+      - if: env.HAS_TOKEN == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: master
+          persist-credentials: false
+      - if: env.HAS_TOKEN == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: bump-patch
+      - name: Apply the tested change
+        if: env.HAS_TOKEN == 'true'
+        run: |
+          git apply --3way --index bump.patch
+          rm bump.patch
+      - name: Open or update the pull request
+        if: env.HAS_TOKEN == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.GH_TOKEN }}
+          branch: bot/microlink-mcp
+          base: master
+          add-paths: |
+            plugins/microlink
+            microlink
+            microlink-api
+          commit-message: 'chore(plugin): pin @microlink/mcp@${{ needs.test.outputs.version }}'
+          title: 'chore(plugin): pin @microlink/mcp@${{ needs.test.outputs.version }}'
+          body: |
+            The `microlink` skill's local-server examples now run `npx -y @microlink/mcp@${{ needs.test.outputs.version }}`, the version npm tags `latest`. The plugin itself uses the hosted `https://mcp.microlink.io`; its version moved one patch because its copy of the skill changed.
+
+            A read-only job saved this change before running any package code, then audited the new server's dependencies, ran the plugin tests, started the server to check it has every tool the skills name, and ran `claude plugin validate --strict`. This job applied the saved change without running any package code. The branch is rebuilt from `master` on every run, so the pull request stays current.
+
+          delete-branch: true

@@ -1,5 +1,17 @@
 # skills
 
+## Claude plugin
+
+[`plugins/microlink`](plugins/microlink) bundles the `microlink` and `microlink-api` skills, five `/microlink:` commands and the [`@microlink/mcp`](https://www.npmjs.com/package/@microlink/mcp) server as one Claude plugin, for Claude Code, Cowork and claude.ai chat.
+
+```
+/plugin marketplace add microlinkhq/skills
+/plugin install microlink@microlink
+```
+
+The copies under `plugins/microlink/skills/` come from the root folders. Edit the root folders, then run `node plugins/sync.mjs`.
+
+## Skills
 
 ### use-pnpm
 
@@ -17,7 +29,7 @@ Create project-local skills for Cursor and Claude Code when users ask to create,
 
 > `npx -y skills add microlinkhq/skills/microlink`
 
-Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo, embed, or structured data with the Microlink API, which renders JavaScript-heavy pages in a real browser. Complete reference for return shapes, options, CLI, and when to run a method over HTTP or MCP. Use when the user mentions screenshots or PDFs of web pages, URL to Markdown for LLMs, link preview metadata (title, description, image), scraping JavaScript-rendered pages, Microlink, microlink.io, api.microlink.io, embed URLs, the microlink CLI, or wiring Microlink into an assistant, or wants to report a Microlink bug or feedback. This file is enough to call any product. Installs `@microlink/mcp` when this session must execute a product.
+Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo, brand design, embed, or structured data with the Microlink API, which renders JavaScript-heavy pages in a real browser. Complete reference for return shapes, options, CLI, and when to run a method over HTTP or MCP. Use when the user mentions screenshots or PDFs of web pages, URL to Markdown for LLMs, link preview metadata (title, description, image), a site's design (colors, fonts, layout, DESIGN.md), scraping JavaScript-rendered pages, Microlink, microlink.io, api.microlink.io, embed URLs, the microlink CLI, or wiring Microlink into an assistant, or wants to report a Microlink bug or feedback. This file is enough to call any product. Runs products through the Microlink MCP tools when they are loaded, and over HTTP when they are not.
 
 ### unavatar-api
 
@@ -89,7 +101,7 @@ Drives each pull request it is given to an empty code review and an empty simpli
 
 > `npx -y skills add microlinkhq/skills/resolve-issues`
 
-Works through a repository's open GitHub or GitLab issues on its own, most urgent first: fixes one issue per pull request, has another agent review each pull request with the loop-review skill through Orca, which squash-merges each one once every comment is addressed. An issue that needs a person's decision becomes a draft pull request, or a labeled issue comment when there is no code yet, saying what is done, what remains and what to decide, and the run moves on. Bugs found on the way become new issues, not extra changes. Use when the user invokes /resolve-issues.
+Works through a repository's open GitHub or GitLab issues on its own, most urgent first, or only the issues named after the command: fixes one issue per pull request, has another agent review each pull request with the loop-review skill through Orca, which squash-merges each one once every comment is addressed. An issue that needs a person's decision becomes a draft pull request, or a labeled issue comment when there is no code yet, saying what is done, what remains and what to decide, and the run moves on. Bugs found on the way become new issues, not extra changes. Use when the user invokes /resolve-issues.
 
 ### seo-link-building
 

@@ -7,7 +7,9 @@ metadata:
 
 # @microlink/mcp
 
-Runtime opened from the [microlink](https://raw.githubusercontent.com/microlinkhq/skills/master/microlink/SKILL.md) skill. Not a separate product or install. The microlink skill installs this server when the assistant must execute a call. Product tools wrap `microlink.io` methods (same inputs, same direct result). `microlink_docs` loads canonical product markdown. Checkout tools buy a key without returning the secret.
+Runtime opened from the [microlink](https://raw.githubusercontent.com/microlinkhq/skills/master/microlink/SKILL.md) skill. Not a separate product or install. The microlink skill installs this server when the assistant must execute a call and the human wants a key-based setup or the client cannot reach a remote server. Product tools wrap `microlink.io` methods (same inputs, same direct result). `microlink_docs` loads canonical product markdown. Checkout tools buy a key without returning the secret.
+
+Most assistants should use the hosted server at `https://mcp.microlink.io` instead: same tools, OAuth sign-in, no API key, nothing to install. This page covers the local server.
 
 Requires Node.js 24+.
 
@@ -18,8 +20,6 @@ npx -y @microlink/mcp
 ```
 
 Optional global: `npm install -g @microlink/mcp` then `microlink-mcp`.
-
-Claude Desktop extension: the human downloads `microlink.mcpb` from the latest [`@microlink/mcp` release](https://github.com/microlinkhq/microlink/releases?q=%40microlink%2Fmcp&expanded=true) and double-clicks it. It bundles the server and runs on Claude Desktop's built-in Node.js, so no Node install is needed. It has one optional setting, the API key, passed as `MICROLINK_API_KEY`. It does not auto-update: a newer server needs a newer `microlink.mcpb`.
 
 The keyless endpoint gives 5 requests/day; a free development key gives 25/day. Keys come from the dashboard: `microlink_login` saves one, checkout saves a bought one. Pricing: [microlink.io/#pricing](https://microlink.io/#pricing).
 
@@ -76,6 +76,7 @@ Local checkout:
 | `microlink_get_checkout_session` | dashboard Checkout API | `open` / `paid` / `ready` (`saved`, `configPath`) / `expired` |
 | `microlink_metadata` | `metadata(url)` | title, description, image, logo, … |
 | `microlink_logo` | `logo(url)` | logo asset or `null`; `square` prefers icon variant |
+| `microlink_brand` | `brand(url)` | `colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`; a group set to `false` is skipped. An image, a video, or a PDF returns `null`, except a logo-only brand, which returns `colorScheme` and `logo` |
 | `microlink_markdown` / `_html` / `_text` | `markdown` / `html` / `text` | page content string or `null`; `microlink_markdown` with `chunk` (`true` or `{ tokens, overlap }`) → `{ text, tokens, headings }[]`, and refuses `toc: true` |
 | `microlink_screenshot` | `screenshot(url)` | asset (`url`, `type`, `width`, `height`, `size`) |
 | `microlink_pdf` | `pdf(url)` | PDF asset |
@@ -85,12 +86,37 @@ Local checkout:
 | `microlink_technologies` | `technologies(url)` | Wappalyzer array |
 | `microlink_lighthouse` | `lighthouse(url)` | Lighthouse report |
 | `microlink_search` | `search(query)` | structured Google; **requires API key** |
-| `microlink_function` | `function(url, code)` | `{ value, isFulfilled, profiling, logging }` |
+| `microlink_function` | `function(url, code)` | `{ value, isFulfilled, profiling, logging }`; **requires API key** (the free one works), `reason: "api_key_required"` without it |
 | `microlink_extract` | `extract(url, rules)` | custom CSS rules; can compose screenshot/pdf/insights |
+| `microlink_load_metrics` | recipe `page.loadMetrics` | `requests`, `transferSize`, `resourcesSize`, `ttfb`, `fcp`, `domContentLoaded`, `loadEventEnd`; **requires API key**, the free one works |
+| `microlink_<site>` | site recipes | what its `action` returns, see [Site tools](#site-tools) |
+
+### Site tools
+
+One tool per site, with `action` and `url` required. `url` is a URL, and some actions also take a short form: a handle (`x` `tweets` and `profile`; `instagram`, `tiktok` and `github` `profile`), an id (`x` `tweet`, `screenshot` and `article`; `youtube`), an ASIN (`amazon`), `owner/repo` (`github` `repo`, `readme` and `screenshot`) or a `spotify:` URI. `facebook`, `linkedin` and `substack` take URLs only. Prefer it over `microlink_metadata`, `microlink_markdown` or `microlink_extract` for a page of that site: it knows the right URL, selectors and function.
+
+| Tool | Actions |
+| --- | --- |
+| `microlink_seo` | `audit` (the pages the sitemaps list, or the start page's links when they list none), `page`, `sitemap`, `crawlers` (robots.txt, search and AI bots), `links` (broken same-site links of one page, up to 500; `coverage` counts the ones not checked) |
+| `microlink_x` | `tweet`, `screenshot`, `tweets`, `profile`, `article` |
+| `microlink_instagram` | `post`, `embed`, `screenshot`, `profile` |
+| `microlink_youtube` | `transcript`, `metadata`, `video`, `audio`, `embed` |
+| `microlink_tiktok` | `metadata`, `audio`, `embed`, `screenshot`, `profile` |
+| `microlink_facebook` | `post`, `embed`, `screenshot`, `page` |
+| `microlink_amazon` | `product`, `screenshot` |
+| `microlink_linkedin` | `profile`, `post`, `screenshot` |
+| `microlink_substack` | `article`, `metadata`, `screenshot` |
+| `microlink_spotify` | `metadata`, `audio`, `embed` |
+| `microlink_github` | `repo`, `readme`, `profile`, `screenshot` |
+
+- Every `microlink_seo` action, and `tweet`, `tweets` and `profile` of `microlink_x`, need a paid plan: `CodeSizeError` or `OutgoingRequestError` with `reason: "upgrade_required"` (`not_in_plan` on the hosted server) means the plan does not run them. Without an API key the reason is `api_key_required`: run `microlink_login`.
+- `microlink_seo` `audit` reads `limit` pages per call (up to 50, the default). Pass its `next` back as `cursor`, unchanged, until `next` is `null`. Before that the audit is partial. When a result has `truncated: true`, its pages were cut: repeat that call with the same `cursor` and a lower `limit` before using its `next`. If it is still truncated at `limit: 1`, report the audit as partial, say that pages are missing, and go on with `next`. When the cursor does not fit the result, the call fails with `reason: "result_too_large"`: repeat it with a lower `limit`, and if it still fails at `limit: 1`, follow its `hint` and report the audit as partial. `skippedSitemaps` lists the sitemaps whose address is too long to read in a later call, and an entry of `sitemaps` with a `problem` was not read; report both as not audited, except a `guessedSitemap` that answers 404: the site has none there.
+- `microlink_x` `tweets` returns about 5 tweets, or dozens with `authToken`, the `auth_token` cookie of the user's X session. Use it only when the user gives it; never ask for it. Only `tweets` and `profile` take it. `unread` lists the tweets X did not return in time.
+- An input the action cannot read fails with `EINVALINPUT` before any request, and the message says what to pass. Some pass anyway: `x` `profile` and `tweets` read a tweet URL as its author, and `facebook` does not tell posts from pages.
 
 Call `microlink_docs({ product })` before guessing nested options.
 
-Shared request knobs (most URL tools): `device`, `viewport`, `colorScheme`, `click`, `scroll`, `scripts`, `modules`, `styles`, `waitUntil`, `waitForSelector`, `waitForTimeout`, `prerender`, `adblock`, `animations`, `javascript`, `mediaType`, `ttl`, `staleTtl` (PRO), `cacheKey` (PRO), `force`, `retry`, `timeout`, `detach`, `headers` (PRO), `proxy` (PRO), `filename` (PRO), `filter`.
+Shared request knobs (most URL tools; the site tools take only `force`): `device`, `viewport`, `colorScheme`, `click`, `scroll`, `scripts`, `modules`, `styles`, `waitUntil`, `waitForSelector`, `waitForTimeout`, `prerender`, `adblock`, `animations`, `javascript`, `mediaType`, `ttl`, `staleTtl` (PRO), `cacheKey` (PRO), `force`, `retry`, `timeout`, `detach`, `headers` (PRO), `proxy` (PRO), `filename` (PRO), `filter`.
 
 `detach: true` runs the request in the background, where it gets 5 minutes once it starts. The tool waits and sends it again until it is done, for up to an hour, then fails with `EDETACHPENDING`. Only the first try and the one that gets the result count as requests: the tries in between are answered at the edge. `microlink_search` has no `detach`. Cancelling the MCP call stops the wait.
 
@@ -115,9 +141,9 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 
 `microlink_docs` extras: `product` (required) — `metadata`, `logo`, `markdown`, `html`, `text`, `video`, `audio`, `emails`, `links`, `images`, `videos`, `audios`, `extract`, `screenshot`, `pdf`, `embed`, `technologies`, `lighthouse`, `search`, `function`.
 
-`microlink_search` extras: `query` (required), `type` (`search`/`news`/`images`/`videos`/`places`/`maps`/`shopping`/`scholar`/`patents`/`autocomplete`), `limit`, `page`, `location`, `period`. Missing key → `microlink_login` (existing account) or checkout tools (buy a plan).
+`microlink_search` extras: `query` (required), `type` (`search`/`news`/`images`/`videos`/`places`/`maps`/`shopping`/`scholar`/`patents`/`autocomplete`), `limit`, `page`, `location`, `period`, and `html` / `markdown` (booleans: also fetch the first Google results page (whatever `page` is) and every result, one more request each, so set `limit`; a failed page is `null` with `htmlError` / `markdownError`, and a cut one has `htmlTruncated` / `markdownTruncated`). Missing key → `microlink_login` (existing account) or checkout tools (buy a plan).
 
-`microlink_function` extras: `code` (function source string, e.g. `"async ({ page }) => page.title()"`).
+`microlink_function` extras: `code` (function source string, e.g. `"async ({ page }) => page.title()"`) and `args` (an object whose values, any JSON value, the function receives next to `page` and `url`, e.g. `{ "limit": 10 }`; a key named `page` or `url` replaces that value).
 
 ### Sign in (existing account, or `EAUTH`)
 
@@ -162,6 +188,6 @@ Key resolution order:
 2. `Authorization: Bearer <key>` request header
 3. `x-api-key` request header
 4. Key saved by a dashboard login (`microlink_login`, checkout, or `microlink login` in a terminal) in `~/.config/microlink/config.json` (`$XDG_CONFIG_HOME/microlink/config.json` when set), read on every call
-5. `MICROLINK_API_KEY` env: set it in a headless client config, or through the Claude Desktop extension's API key setting (a saved login wins over it, in MCP and in the `microlink` CLI alike)
+5. `MICROLINK_API_KEY` env (headless setups only; a saved login wins over it, in MCP and in the `microlink` CLI alike)
 
 With a key → `https://pro.microlink.io`. Without → `https://api.microlink.io`.
