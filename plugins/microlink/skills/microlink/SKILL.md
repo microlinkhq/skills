@@ -35,6 +35,7 @@ Every product is `product(url, options)`. Keys are routed automatically:
 
 - `headers` — real HTTP request headers (never in the URL). The API forwards `x-api-header-<name>` to the target as `<name>` (cookies, auth).
 - `signal` — an `AbortSignal` for that HTTP call (never in the URL). It also stops a detached wait.
+- `fetch` — the `fetch` that sends each API request (never in the URL). It gets the final request, headers and API key included.
 - Well-known capability keys nest under the product (`fullPage` → screenshot, `format` → pdf, `selector` → markdown).
 - Everything else is a top-level API query param (`device`, `waitUntil`, `prerender`, `ttl`, `proxy`, …).
 
@@ -331,7 +332,7 @@ const report = await microlink.lighthouse('https://example.com', {
 
 ### search(query, options)
 
-Google as structured data. Requires `apiKey`. The argument is a query, not a URL. Operators (`site:`, `filetype:`, quotes) pass through. Browser and page options do not apply. `timeout`, `headers` and `signal` do, on every request the call makes (`next()`, `html()`, `markdown()` included). `detach` is ignored.
+Google as structured data. Requires `apiKey`. The argument is a query, not a URL. Operators (`site:`, `filetype:`, quotes) pass through. Browser and page options do not apply. `timeout`, `headers`, `signal` and `fetch` do, on every request the call makes (`next()`, `html()`, `markdown()` included). `detach` is ignored.
 
 ```js
 const page = await microlink.search('Lotus Elise S2')
@@ -424,7 +425,7 @@ Limit errors resolve with `isFulfilled: false`: `TimeoutError`, `CpuTimeError`, 
 
 ## Shared options
 
-Any URL product takes these alongside its own keys. `search` does not, except `timeout`, `headers` and `signal`.
+Any URL product takes these alongside its own keys. `search` does not, except `timeout`, `headers`, `signal` and `fetch`.
 
 ### Browser
 
@@ -456,6 +457,7 @@ Any URL product takes these alongside its own keys. `search` does not, except `t
 - `retry` `<number>` — retries after an internal browser error. Default `2`.
 - `detach` `<boolean | { webhook }>` — run in the background. The request gets 5 minutes, and the API answers `202` with `Retry-After` (seconds or an HTTP date) while it is queued or running. The call sends that same request again, waiting the `Retry-After` and backing off up to 30 seconds. Only the first try and the one that gets the result count as requests: the tries in between are answered at the edge. `EDETACHQUEUE` is sent again; any other error rejects. After an hour the call rejects with `EDETACHPENDING`. The request keeps running, and the same call later collects it. `search` ignores it. Set it on the factory to use it on every other call. `{ webhook }` (an `https` URL, needs `apiKey`) sends one request instead of waiting: the call resolves `undefined` once it is queued (`request` resolves the `202` answer), and the API posts the outcome to the webhook, signed with the API key. A result that is already cached resolves as usual, and no webhook follows. The types add `undefined` to the result when `detach` can be a webhook. See https://microlink.io/docs/api/parameters/detach#webhook for the payload and how to verify it.
 - `signal` `<AbortSignal>` — abort the HTTP call, including a detached wait.
+- `fetch` `<function>` — send each HTTP call with this `fetch` instead of `globalThis.fetch`.
 - `ping` `<boolean | object>` — check that URLs in the payload are reachable. Default `true`. Disable per type: `{ audio: false }`.
 - `palette` `<boolean>` — color fields on image assets. Default `false`.
 - `filter` `<string>` — comma-separated fields to keep, with dot paths: `'url,title,image.url'`.
