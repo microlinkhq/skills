@@ -226,7 +226,7 @@ const { url, type, duration_pretty } = await microlink.video('https://vimeo.com/
 | `videos` | `selectorAll: ['video[src]', 'video source[src]']`, `attr: 'src'`, `type: 'url'` | Provider pages (YouTube, Vimeo) have no direct `video` source — use `video` |
 | `audios` | `selectorAll: ['audio[src]', 'audio source[src]']`, `attr: 'src'`, `type: 'url'` | Provider pages (Spotify) — use `audio`. Episode files: `selectorAll: 'a[href$=".mp3"]'`, `attr: 'href'` |
 | `emails` | `selector: 'html'`, `attr: 'html'`, `type: 'email'` | `mailto:` prefix is stripped. Obfuscated addresses are missed — use `function` |
-| `phones` | `selector: 'body'`, `type: 'phone'` | Numbers written without `+`, unless you pass `country` |
+| `phones` | `selector: 'body'`, `type: 'phone'` | Numbers written without `+` are skipped unless you pass `country` |
 
 ```js
 const links = await microlink.links('https://example.com', { selectorAll: 'nav a' })
