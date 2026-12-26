@@ -36,6 +36,7 @@ import {
   unlistedWaitingIssues,
   stillWaiting,
   orphanLaunch,
+  isRebuildable,
   reviewFinished,
   paneKeyOf,
   parsePages,
@@ -884,12 +885,12 @@ const review = (url, { agent, command, 'retry-launch': retry }) => {
 
 const UPSTREAM_PULL_REQUEST = {
   github: async (repo, number, tree) => {
-    const pr = await jsonAsync('gh', ['pr', 'view', number, '--repo', repoPath(repo), '--json', 'headRefName,state,isCrossRepository'], tree)
-    return { head: pr.headRefName, open: pr.state === 'OPEN', state: pr.state, fork: pr.isCrossRepository === true }
+    const pr = await jsonAsync('gh', ['pr', 'view', number, '--repo', repoPath(repo), '--json', 'headRefName,headRefOid,state,isCrossRepository'], tree)
+    return { head: pr.headRefName, sha: pr.headRefOid, merged: pr.state === 'MERGED', open: pr.state === 'OPEN', state: pr.state, fork: pr.isCrossRepository === true }
   },
   gitlab: async (repo, number, tree) => {
     const mr = await jsonAsync('glab', ['api', `${gitlabProjectPath(repo)}/merge_requests/${number}`], tree)
-    return { head: mr.source_branch, open: mr.state === 'opened', state: mr.state, fork: mr.source_project_id !== mr.target_project_id }
+    return { head: mr.source_branch, sha: mr.sha, merged: mr.state === 'merged', open: mr.state === 'opened', state: mr.state, fork: mr.source_project_id !== mr.target_project_id }
   }
 }
 
@@ -1201,7 +1202,51 @@ const recordOutcome = (pullRequests, stopped) => {
   return { ...pullRequests, [stopped.url]: { ...pullRequests[stopped.url], reviewed: false, waitingOn, waitingSince: waitingOn && Date.now(), stillWaitingOn: undefined } }
 }
 
-const reviewDone = () => {
+const unrebuildableIgnoredFile = tree =>
+  runOrFail('git', ['status', '--porcelain', '--ignored'], tree)
+    .split('\n')
+    .filter(line => line.startsWith('!! '))
+    .map(line => line.slice(3))
+    .find(path => !isRebuildable(path))
+
+const hasMergedEverything = (tree, tip, sha) => {
+  if (tip === sha) return true
+  try {
+    run('git', ['merge-base', '--is-ancestor', tip, sha], tree)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const deleteBranchAt = (tree, branch, tip) => {
+  const ref = `refs/heads/${branch}`
+  if (!hasLocalBranch(tree, branch)) return true
+  if (worktreeOfBranch(worktreeList(tree), branch)) return false
+  runOrFail('git', ['update-ref', '-d', ref, tip], tree)
+  try {
+    run('git', ['config', '--remove-section', `branch.${branch}`], tree)
+  } catch {}
+  return true
+}
+
+const removeMergedWorkspace = async (runTree, reviewTree, url) => {
+  const pr = await listedPullRequest(url, runTree)
+  if (!pr.merged) return undefined
+  const kept = reason => `kept ${reviewTree}: ${reason}`
+  const branch = runOrFail('git', ['branch', '--show-current'], reviewTree)
+  if (branch !== pr.head) return kept(`it is not on ${pr.head}`)
+  const ignored = unrebuildableIgnoredFile(reviewTree)
+  if (ignored) return kept(`it has the ignored file ${ignored}`)
+  const tip = runOrFail('git', ['rev-parse', 'HEAD'], reviewTree)
+  if (!hasMergedEverything(reviewTree, tip, pr.sha)) return kept('it has commits the pull request does not')
+  const reply = orcaReply(['worktree', 'rm', '--worktree', `path:${reviewTree}`, '--json'])
+  if (!reply.ok) return kept(orcaError(['worktree', 'rm'], reply).message)
+  const gone = deleteBranchAt(runTree, branch, tip)
+  return `removed ${reviewTree}${gone ? ' and its branch' : `, kept its branch ${branch}`}`
+}
+
+const reviewDone = async () => {
   const context = checkout()
   const state = readState(context.stateFile)
   const { stopped } = state
@@ -1211,7 +1256,8 @@ const reviewDone = () => {
   if (reviewed) requireCleanTree(reviewed)
   const pullRequests = recordOutcome(state.pullRequests, stopped)
   writeState(context.stateFile, { ...state, stopped: null, pullRequests })
-  return { url: stopped.url, done: true, reviewed: reviewFinished(stopped), status: stopped.status ?? null, autopilot: stopped.autopilot ?? null }
+  const workspace = reviewed && reviewed.tree !== context.tree ? await removeMergedWorkspace(context.tree, reviewed.tree, stopped.url) : undefined
+  return { url: stopped.url, done: true, reviewed: reviewFinished(stopped), status: stopped.status ?? null, autopilot: stopped.autopilot ?? null, ...(workspace && { workspace }) }
 }
 
 const settle = (url, keepWaiting) => {

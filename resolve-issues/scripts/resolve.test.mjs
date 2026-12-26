@@ -871,6 +871,70 @@ test('a git operation in progress in the review workspace stops its next review'
   assert.equal(calls().filter(call => call[2] === 'launch').length, 1)
 })
 
+const stoppedReview = t => {
+  const harness = reviewedPullRequest(t)
+  assert.equal(harness.resolve(['review-stop'], STOP_DONE).status, 0)
+  const inTree = (...args) => execFileSync('git', ['-C', harness.reviewTree, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim()
+  const sha = inTree('rev-parse', 'HEAD')
+  const done = (mr = {}, extra = {}) =>
+    harness.resolve(['review-done'], {
+      ...NOBODY,
+      'glab api projects/acme%2Fapi/merge_requests/5': { stdout: { state: 'merged', source_branch: 'feature', sha, ...mr } },
+      'orca worktree rm': { orca: 'rm' },
+      ...extra
+    })
+  const removals = () => harness.calls().filter(call => call[0] === 'orca' && call[2] === 'rm')
+  const hasBranch = () => harness.git('branch', '--list', 'feature') !== ''
+  return { ...harness, inTree, sha, done, removals, hasBranch }
+}
+
+test('review-done removes the workspace and the branch of a merged pull request', t => {
+  const { done, reviewTree, removals, hasBranch } = stoppedReview(t)
+  const { json, stderr } = done()
+  assert.equal(json?.workspace, `removed ${reviewTree} and its branch`, stderr)
+  assert.equal(existsSync(reviewTree), false)
+  assert.equal(hasBranch(), false)
+  assert.equal(removals().length, 1)
+  assert.equal(removals()[0].includes('--force'), false)
+})
+
+test('review-done keeps the workspace of a pull request that is still open', t => {
+  const { done, reviewTree, hasBranch } = stoppedReview(t)
+  assert.equal(done({ state: 'opened' }).json.workspace, undefined)
+  assert.equal(existsSync(reviewTree), true)
+  assert.equal(hasBranch(), true)
+})
+
+test('review-done keeps a merged workspace with commits the pull request lacks', t => {
+  const { done, inTree, reviewTree, hasBranch } = stoppedReview(t)
+  inTree('commit', '-q', '--allow-empty', '-m', 'local only')
+  assert.equal(done().json.workspace, `kept ${reviewTree}: it has commits the pull request does not`)
+  assert.equal(existsSync(reviewTree), true)
+  assert.equal(hasBranch(), true)
+})
+
+test('review-done keeps a merged workspace that holds an ignored file, but not build output', t => {
+  const { done, tree, reviewTree } = stoppedReview(t)
+  writeFileSync(join(tree, '.git', 'info', 'exclude'), '.env\n*.tsbuildinfo\n')
+  writeFileSync(join(reviewTree, '.env'), 'KEY=1')
+  writeFileSync(join(reviewTree, 'tsconfig.tsbuildinfo'), '{}')
+  assert.equal(done().json.workspace, `kept ${reviewTree}: it has the ignored file .env`)
+})
+
+test('review-done keeps a merged workspace that is on another branch', t => {
+  const { done, inTree, reviewTree } = stoppedReview(t)
+  inTree('switch', '-q', '-c', 'other')
+  assert.equal(done().json.workspace, `kept ${reviewTree}: it is not on feature`)
+})
+
+test('review-done says why Orca did not remove a merged workspace', t => {
+  const { done, reviewTree, hasBranch } = stoppedReview(t)
+  const refused = { stdout: { ok: false, error: { code: 'worktree_busy', message: 'a terminal is busy' } }, code: 1 }
+  assert.match(done({}, { 'orca worktree rm': refused }).json.workspace, /^kept .+review-5: .*a terminal is busy/)
+  assert.equal(existsSync(reviewTree), true)
+  assert.equal(hasBranch(), true)
+})
+
 test('review-done waits while someone works in the pull request workspace', t => {
   const { resolve, state, reviewTree } = reviewedPullRequest(t)
   assert.equal(resolve(['review-stop'], STOP_DONE).status, 0)

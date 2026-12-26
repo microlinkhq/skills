@@ -124,7 +124,7 @@ Then stop the reviewer, whatever the state:
 node <skill-dir>/scripts/resolve.mjs review-stop
 ```
 
-It reads the reviewer's pane and keeps the verdict on record. A reviewer that finished keeps its tab open, so the user can ask it about the review. Any other reviewer has its tab closed. The record holds `tree` (the pull request's workspace), `forced` (true unless the reviewer finished with a report), `reviewer` (its last state), `status` and `autopilot` (the report's lines), `report`, and `tail` (the pane's last lines). `review-state` shows it again after a compaction, and `next` and `review` refuse until `review-done`.
+It reads the reviewer's pane and keeps the verdict on record. A reviewer that finished keeps its tab open until `review-done`, so the user can ask it about an unmerged pull request. Any other reviewer has its tab closed. The record holds `tree` (the pull request's workspace), `forced` (true unless the reviewer finished with a report), `reviewer` (its last state), `status` and `autopilot` (the report's lines), `report`, and `tail` (the pane's last lines). `review-state` shows it again after a compaction, and `next` and `review` refuse until `review-done`.
 
 Clean the pull request's workspace (the `tree` on record). First check that no agent works there (`orca agent list --worktree path:<tree> --json`): the user may be using the reviewer's tab, so wait for them, as `save-leftovers` and `review-done` do. Run the `git` commands below in the workspace, and `resolve.mjs` from the run's checkout as always:
 
@@ -133,7 +133,7 @@ Clean the pull request's workspace (the `tree` on record). First check that no a
 - **After a finished review**, uncommitted changes are fixes loop-review left for you. Read them: commit and push the ones that belong to this pull request, `save-leftovers` the rest, and file what they point at (step 6).
 - `git pull --ff-only` there, so the workspace holds everything the reviewer pushed. Skip it when the pull request is merged: the verdict is `merged`, or, after a forced stop, `gh pr view <n> --json state` (`glab mr view <n> -F json` on GitLab) says so, since a reviewer stopped after its merge leaves no report. The pull request is in the base branch, and its branch may be gone from the remote.
 
-Then, with the workspace clean, clear the stopped record. `review` and `settle` both refuse while it is there:
+Then, with the workspace clean, clear the stopped record. `review` and `settle` both refuse while it is there. When the forge shows the pull request merged, this also removes the review workspace, its tabs and its local branch, and says so in `workspace`. A `kept` answer names why: an ignored file that is not build output, commits the pull request lacks, another branch, or a removal Orca refused.
 
 ```bash
 node <skill-dir>/scripts/resolve.mjs review-done
