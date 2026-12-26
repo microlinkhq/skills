@@ -912,6 +912,24 @@ test('review-done keeps the workspace of a pull request that is still open', t =
   assert.equal(hasBranch(), true)
 })
 
+test('review-done keeps a merged workspace with an uncommitted file in a folder named like build output', t => {
+  const { done, git, reviewTree } = stoppedReview(t)
+  git('config', 'status.showUntrackedFiles', 'no')
+  mkdirSync(join(reviewTree, 'build'))
+  writeFileSync(join(reviewTree, 'build', 'notes.md'), 'mine')
+  assert.equal(done().json.workspace, `kept ${reviewTree}: it has the uncommitted or ignored file build/`)
+})
+
+test('review-done never removes the run checkout, even for a merged pull request', t => {
+  const { resolve, setState, onPullRequest, tree, calls } = setup(t)
+  onPullRequest()
+  setState({ stopped: { url: MR, tree, forced: false, status: 'DONE', autopilot: 'merge-ready' } })
+  const { json, stderr } = resolve(['review-done'], { 'glab api projects/acme%2Fapi/merge_requests/5': { stdout: { state: 'merged', source_branch: 'feature' } } })
+  assert.equal(json?.done, true, stderr)
+  assert.equal(json.workspace, undefined)
+  assert.equal(calls().length, 0)
+})
+
 test('review-done keeps a merged workspace with commits the pull request lacks', t => {
   const { done, inTree, reviewTree, hasBranch } = stoppedReview(t)
   inTree('commit', '-q', '--allow-empty', '-m', 'local only')
