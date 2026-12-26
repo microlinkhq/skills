@@ -45,6 +45,13 @@ const removeWorktree = () => {
   writeFileSync(registry, JSON.stringify(registered().filter(entry => entry.path !== where)))
   return { reply: { ok: true, result: {} }, code: 0 }
 }
+const removeThenMoveBranch = () => {
+  const where = option('--worktree').replace(/^path:/, '')
+  const common = git(where, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+  const removed = removeWorktree()
+  git(path.dirname(common), 'branch', '-f', 'feature', 'main')
+  return removed
+}
 const isLinked = repo => git(repo, 'rev-parse', '--path-format=absolute', '--git-dir') !== git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir')
 const listWorktrees = () => {
   if (isLinked(option('--repo').replace(/^path:/, ''))) return { reply: { ok: false, error: { code: 'repo_not_found', message: 'repo_not_found' } }, code: 1 }
@@ -64,6 +71,7 @@ const simulate = mode => {
   if (mode === 'busy-later') return busyAfterFirstList()
   if (mode === 'list') return listWorktrees()
   if (mode === 'rm') return removeWorktree()
+  if (mode === 'rm-then-move-branch') return removeThenMoveBranch()
   return createWorktree(mode)
 }
 if (!key) { process.stderr.write('no fake reply for ' + line); process.exitCode = 2 } else {
@@ -1032,6 +1040,13 @@ const stoppedGithubReview = t => {
     })
   return { ...harness, reviewTree, inTree, done }
 }
+
+test('review-done keeps a branch that moved while the workspace was removed', t => {
+  const { done, reviewTree, hasBranch } = stoppedReview(t)
+  const { json } = done({}, { 'orca worktree rm': { orca: 'rm-then-move-branch' } })
+  assert.equal(json.workspace, `removed ${reviewTree}, kept its branch feature`)
+  assert.equal(hasBranch(), true)
+})
 
 test('review-done removes the workspace and the branch of a merged GitHub pull request', t => {
   const { done, reviewTree, git } = stoppedGithubReview(t)
