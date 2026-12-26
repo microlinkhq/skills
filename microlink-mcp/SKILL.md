@@ -93,6 +93,7 @@ From 3.0.0, `microlink_extract` replaces 12 tools that returned one field each. 
 | Option | Returns | Before 3.0.0 |
 | --- | --- | --- |
 | `emails`, `images`, `videos`, `audios` | `string[]`, `[]` when there are none | `microlink_emails`, `microlink_images`, `microlink_videos`, `microlink_audios` |
+| `phones`: `true` or `{ country: ['US', 'ES'] }` | `string[]` in international format, `[]` when there are none. `true` finds only the numbers written with `+`. `country`, one code or up to 5 in order of preference, also finds local numbers; `phones: 'US'` is refused | new in 3.3.0 |
 | `links` | `{ url, text }[]`, each URL once, `text` is `null` when the link has none; redirects are not followed and dead links stay | `microlink_links`, a `string[]` |
 | `text`, `html` | string or `null` | `microlink_text`, `microlink_html` |
 | `video`, `audio` | primary playable asset or `null` | `microlink_video`, `microlink_audio` |
@@ -102,7 +103,7 @@ From 3.0.0, `microlink_extract` replaces 12 tools that returned one field each. 
 
 - `selector`, `selectorAll`, `attr` and `type` of the removed tools are a `data` rule: `"links": { "selectorAll": "nav a", "attr": "href", "type": "url" }`.
 - An option that returns a field takes the place of a `data` rule with its name. With `embed`, a rule cannot be named `iframe`.
-- When the call asks for `emails`, `images`, `videos`, `audios`, `links`, `text`, `html`, `logo` or `embed`, an answer over the size limit has its longest fields cut, each with a flag in `data` such as `linksTruncated`, and `truncated` stays unset. A field that cannot be shortened is `null` with its flag. Any other call is cut as in [Response Shape](#response-shape).
+- When the call asks for `emails`, `phones`, `images`, `videos`, `audios`, `links`, `text`, `html`, `logo` or `embed`, an answer over the size limit has its longest fields cut, each with a flag in `data` such as `linksTruncated`, and `truncated` stays unset. A field that cannot be shortened is `null` with its flag. Any other call is cut as in [Response Shape](#response-shape).
 
 ### Site tools
 
@@ -152,7 +153,7 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 }
 ```
 
-`microlink_docs` extras: `product` (required) — `metadata`, `logo`, `markdown`, `html`, `text`, `video`, `audio`, `emails`, `links`, `images`, `videos`, `audios`, `extract`, `screenshot`, `pdf`, `embed`, `technologies`, `lighthouse`, `search`, `function`.
+`microlink_docs` extras: `product` (required) — `metadata`, `logo`, `markdown`, `html`, `text`, `video`, `audio`, `emails`, `phones`, `links`, `images`, `videos`, `audios`, `extract`, `screenshot`, `pdf`, `embed`, `technologies`, `lighthouse`, `search`, `function`.
 
 `microlink_search` extras: `query` (required), `type` (`search`/`news`/`images`/`videos`/`places`/`maps`/`shopping`/`scholar`/`patents`/`autocomplete`), `limit`, `page`, `location`, `period`, and `html` / `markdown` (booleans: also fetch the first Google results page (whatever `page` is) and every result, one more request each, so set `limit`; a failed page is `null` with `htmlError` / `markdownError`, and a cut one has `htmlTruncated` / `markdownTruncated`). Missing key → `microlink_login` (existing account) or checkout tools (buy a plan).
 
