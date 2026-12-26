@@ -7,6 +7,15 @@ const root = path.join(import.meta.dirname, '..')
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
 
 const REMOVED_TOOL_COUNT = 12
+const SMOKE_TESTED_DIRS = ['plugins/microlink/skills', 'plugins/microlink/commands']
+
+const smokeTestedFiles = () =>
+  SMOKE_TESTED_DIRS.flatMap(dir =>
+    fs
+      .readdirSync(path.join(root, dir), { recursive: true, withFileTypes: true })
+      .filter(entry => entry.isFile())
+      .map(entry => path.relative(root, path.join(entry.parentPath, entry.name)))
+  )
 
 const pageFieldRows = () => {
   const [, section] = read('microlink-mcp/SKILL.md').split('### Page fields\n')
@@ -25,9 +34,9 @@ test('the page fields table names each removed tool once', () => {
   assert.equal(new Set(tools).size, REMOVED_TOOL_COUNT)
 })
 
-test('the bundled skill names no removed tool, which would fail the smoke test of a 3.0.0 pin', () => {
-  const skill = read('microlink/SKILL.md')
-  const named = removedTools().filter(tool => new RegExp(`\\b${tool}\\b`).test(skill))
+test('the plugin names no removed tool, which would fail the smoke test of a 3.0.0 pin', () => {
+  const removed = new RegExp(`\\b(${removedTools().join('|')})\\b`, 'g')
+  const named = smokeTestedFiles().flatMap(file => (read(file).match(removed) ?? []).map(tool => `${file}: ${tool}`))
   assert.deepEqual(named, [])
 })
 
