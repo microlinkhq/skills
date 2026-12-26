@@ -1064,6 +1064,20 @@ test('review-done keeps a merged GitHub workspace with commits the pull request 
   assert.equal(done().json.workspace, `kept ${reviewTree}: it has commits the pull request does not`)
 })
 
+test('review-done keeps a merged workspace that is on another branch', t => {
+  const { done, inTree, reviewTree } = stoppedReview(t)
+  inTree('switch', '-q', '-c', 'other')
+  assert.equal(done().json.workspace, `kept ${reviewTree}: it is not on feature`)
+})
+
+test('review-done says why Orca did not remove a merged workspace', t => {
+  const { done, reviewTree, hasBranch } = stoppedReview(t)
+  const refused = { stdout: { ok: false, error: { code: 'worktree_busy', message: 'a terminal is busy' } }, code: 1 }
+  assert.match(done({}, { 'orca worktree rm': refused }).json.workspace, /^kept .+review-5: .*a terminal is busy/)
+  assert.equal(existsSync(reviewTree), true)
+  assert.equal(hasBranch(), true)
+})
+
 test('review-done waits while someone works in the pull request workspace', t => {
   const { resolve, state, reviewTree } = reviewedPullRequest(t)
   assert.equal(resolve(['review-stop'], STOP_DONE).status, 0)
