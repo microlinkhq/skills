@@ -366,7 +366,7 @@ const page = await microlink.search('Lotus Elise S2')
 | `include` / `exclude` | Domain or list of domains, 10 at most between the two. `search`, `videos`, `images` |
 | `html` / `markdown` | boolean, default `false`. Fetch that content for the first Google results page (whatever `page` is) and every result up front. One more request each, so set `limit` |
 
-A filter on another `type`, a wrong date or a wrong domain rejects with `EINVALQUERY`, and the message names the option. `next()` keeps the filters. The page's own `html()` and `markdown()` do not apply them.
+A filter on another `type`, a wrong date or a wrong domain rejects with `EINVALQUERY`, and the message names the option. `next()` keeps the filters. The page's own `html()` and `markdown()` do not apply them. Pass `include` and `exclude` on the call: an `exclude` given to `createClient` belongs to `markdown`, so `search` ignores it.
 
 The page has `results`, plus `knowledgeGraph`, `peopleAlsoAsk`, and `relatedSearches` when the vertical returns them.
 
