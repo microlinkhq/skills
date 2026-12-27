@@ -5,7 +5,7 @@ import { test } from 'node:test'
 
 import { REPO_ROOT } from './sync.mjs'
 
-const SKILLS = ['microlink/SKILL.md', 'microlink-mcp/SKILL.md']
+const LOGIN_STEP = '`microlink_login` with no arguments'
 
 const CALL_FIRST = /(make the call first|Call the tool you need first): a key may be saved already, and you cannot see it/i
 
@@ -24,11 +24,19 @@ const ONCE_PER_FAILURE = /Sign in once per failed call: if the retry fails the s
 
 const read = file => fs.readFileSync(path.join(REPO_ROOT, file), 'utf8')
 
+const SKILLS = fs.readdirSync(REPO_ROOT)
+  .map(directory => path.join(directory, 'SKILL.md'))
+  .filter(file => fs.existsSync(path.join(REPO_ROOT, file)) && read(file).includes(LOGIN_STEP))
+
 const signInRule = file => {
   const rule = read(file).split('\n').find(line => CALL_FIRST.test(line))
   assert.ok(rule, `${file}: no line says to call a tool before signing in`)
   return rule
 }
+
+test('the sign-in checks read every skill that walks through a login', () => {
+  assert.deepEqual(SKILLS, ['microlink-mcp/SKILL.md', 'microlink/SKILL.md'])
+})
 
 for (const [trigger, pattern] of Object.entries(SIGN_IN_TRIGGERS)) {
   test(`the sign-in rule of both MCP skills covers ${trigger}`, () => {
@@ -42,4 +50,8 @@ test('both MCP skills stop after one sign-in that did not help', () => {
 
 test('a human with no account is offered a key only after a call asked for one', () => {
   assert.match(read('microlink/SKILL.md'), /no account yet, and a call answered that it needs a key or a pro plan:/)
+})
+
+test('a search without a key leads to a login only after the answer says so', () => {
+  assert.match(read('microlink-mcp/SKILL.md'), /An answer that says the key is missing → `microlink_login`/)
 })

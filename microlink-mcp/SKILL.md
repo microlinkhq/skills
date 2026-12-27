@@ -160,7 +160,7 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 
 `microlink_docs` extras: `product` (required) — `metadata`, `logo`, `markdown`, `html`, `text`, `video`, `audio`, `emails`, `phones`, `links`, `images`, `videos`, `audios`, `extract`, `screenshot`, `pdf`, `brand`, `embed`, `network`, `technologies`, `lighthouse`, `search`, `function`.
 
-`microlink_search` extras: `query` (required), `type` (`search`/`news`/`images`/`videos`/`places`/`maps`/`shopping`/`scholar`/`patents`/`autocomplete`), `limit`, `page`, `location`, `period`, and `html` / `markdown` (booleans: also fetch the first Google results page (whatever `page` is) and every result, one more request each, so set `limit`; a failed page is `null` with `htmlError` / `markdownError`, and a cut one has `htmlTruncated` / `markdownTruncated`). Missing key → `microlink_login` (existing account) or checkout tools (buy a plan).
+`microlink_search` extras: `query` (required), `type` (`search`/`news`/`images`/`videos`/`places`/`maps`/`shopping`/`scholar`/`patents`/`autocomplete`), `limit`, `page`, `location`, `period`, and `html` / `markdown` (booleans: also fetch the first Google results page (whatever `page` is) and every result, one more request each, so set `limit`; a failed page is `null` with `htmlError` / `markdownError`, and a cut one has `htmlTruncated` / `markdownTruncated`). An answer that says the key is missing → `microlink_login` (existing account) or checkout tools (buy a plan).
 
 `microlink_function` extras: `code` (function source string, e.g. `"async ({ page }) => page.title()"`) and `args` (an object whose values, any JSON value, the function receives next to `page` and `url`, e.g. `{ "limit": 10 }`; a key named `page` or `url` replaces that value).
 
