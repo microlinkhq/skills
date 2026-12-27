@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
+import { REPO_ROOT } from './sync.mjs'
 
-const root = path.join(import.meta.dirname, '..')
-const read = file => fs.readFileSync(path.join(root, file), 'utf8')
+const read = file => fs.readFileSync(path.join(REPO_ROOT, file), 'utf8')
 
 const DEDUPE_OPTION = /\bdedupe\b/
 
@@ -16,9 +16,9 @@ const FACTS = {
   'images past the limit stay': /compares 50 images at most: the rest stay/
 }
 
-const dedupeDocs = () => fs.readdirSync(root, { withFileTypes: true })
-  .filter(entry => entry.isDirectory() && fs.existsSync(path.join(root, entry.name, 'SKILL.md')))
-  .flatMap(entry => fs.readdirSync(path.join(root, entry.name), { recursive: true })
+const dedupeDocs = () => fs.readdirSync(REPO_ROOT, { withFileTypes: true })
+  .filter(entry => entry.isDirectory() && fs.existsSync(path.join(REPO_ROOT, entry.name, 'SKILL.md')))
+  .flatMap(entry => fs.readdirSync(path.join(REPO_ROOT, entry.name), { recursive: true })
     .filter(file => file.endsWith('.md'))
     .map(file => path.join(entry.name, file)))
   .filter(file => DEDUPE_OPTION.test(read(file)))
