@@ -265,7 +265,7 @@ Five types check or parse the value, and in TypeScript they set the type of the 
 | `['pattern', '^SKU-\\d+$']` | The text, when the regular expression matches. A string in RE2 syntax, never a `RegExp` |
 | `'phone'` or `['phone', { country }]` | `string[]` in international format |
 
-No match is `null`, and `selectorAll` answers a list of the matches. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `attr: 'markdown'` and `attr: 'json'` skip the check. The MCP tools refuse the list of `enum`: there, write it as `['pattern', '^(S|M)$']`.
+No match is `null`, and `selectorAll` answers a list of the matches. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `attr: 'markdown'` and `attr: 'json'` skip the check. `@microlink/mcp` takes the list of `enum` from 3.4.3.
 
 A rule needs `selector`, `selectorAll`, or `evaluate`, or `attr` alone to serialize the whole page. A field that is `rule[]` uses the first rule that yields a value. `page.extract(rules)` takes this same object.
 
@@ -679,7 +679,7 @@ Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Str
   "mcpServers": {
     "microlink": {
       "command": "npx",
-      "args": ["-y", "@microlink/mcp@3.4.0"]
+      "args": ["-y", "@microlink/mcp@3.4.3"]
     }
   }
 }
@@ -687,9 +687,9 @@ Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Str
 
 VS Code: `.vscode/mcp.json` with top-level `servers` and `"type": "stdio"` in the same entry. Clients with an `mcp add` command take the same server in one line:
 
-- Claude Code: `claude mcp add --scope user microlink -- npx -y @microlink/mcp@3.4.0`
-- Codex: `codex mcp add microlink -- npx -y @microlink/mcp@3.4.0`
-- Gemini CLI: `gemini mcp add --scope user microlink npx -y @microlink/mcp@3.4.0`
+- Claude Code: `claude mcp add --scope user microlink -- npx -y @microlink/mcp@3.4.3`
+- Codex: `codex mcp add microlink -- npx -y @microlink/mcp@3.4.3`
+- Gemini CLI: `gemini mcp add --scope user microlink npx -y @microlink/mcp@3.4.3`
 
 The local server needs Node.js 24 or newer.
 
