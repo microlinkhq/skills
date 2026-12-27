@@ -357,7 +357,7 @@ for await (const page of microlink.sitemap('https://shop.com')) {
 - `subdomains` `<boolean>`: also the pages of the subdomains. Default `false`.
 - `limit` `<number>`: the most pages in total. Default: all of them. Each request answers up to 50,000, so 120,000 pages cost 3 requests.
 
-The paging is automatic and there is no cursor. Nothing is requested until you `await` or loop. `for await` sends the next request when the current pages run out, and leaving the loop stops it.
+The paging is automatic and there is no cursor. Nothing is requested until you `await` or loop. `for await` sends the next request when the current pages run out, and leaving the loop stops it. With `detach: { webhook }`, use `await`: a loop over a queued call throws `EDETACHED`.
 
 ### technologies(url, options)
 
