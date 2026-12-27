@@ -27,6 +27,7 @@ const read = file => fs.readFileSync(path.join(REPO_ROOT, file), 'utf8')
 const SKILLS = fs.readdirSync(REPO_ROOT)
   .map(directory => path.join(directory, 'SKILL.md'))
   .filter(file => fs.existsSync(path.join(REPO_ROOT, file)) && read(file).includes(LOGIN_STEP))
+  .sort()
 
 const signInRule = file => {
   const rule = read(file).split('\n').find(line => CALL_FIRST.test(line))
