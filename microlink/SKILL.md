@@ -357,7 +357,7 @@ const report = await microlink.lighthouse('https://example.com', {
 
 ### search(query, options)
 
-Google as structured data. Requires `apiKey`. The argument is a query, not a URL. Operators (`site:`, `filetype:`, quotes) pass through. Browser and page options do not apply. `timeout`, `headers`, `signal` and `fetch` do, on every request the call makes (`next()`, `html()`, `markdown()` included). `detach` is ignored.
+Google as structured data. Requires `apiKey`. The argument is a query, not a URL. Operators (`site:`, `filetype:`, quotes) pass through. Browser and page options do not apply. `timeout`, `headers`, `signal` and `fetch` do, on every request the call makes (`next()`, `html()`, `markdown()` included). `detach` applies too: `true` waits for the results, and `next()`, `html()` and `markdown()` run in the background as well. With `{ webhook }`, a search that is not cached resolves `undefined`, so there is no page and no `next()`: ask for another page with the `page` option. The `html` and `markdown` options request nothing for it. On a cached page, `next()`, `html()` and `markdown()` resolve `undefined` when what they ask for is not cached.
 
 ```js
 const page = await microlink.search('Lotus Elise S2')
@@ -454,7 +454,7 @@ Limit errors resolve with `isFulfilled: false`: `TimeoutError`, `CpuTimeError`, 
 
 ## Shared options
 
-Any URL product takes these alongside its own keys. `search` does not, except `timeout`, `headers`, `signal` and `fetch`.
+Any URL product takes these alongside its own keys. `search` does not, except `timeout`, `headers`, `signal`, `fetch` and `detach`.
 
 ### Browser
 
@@ -484,7 +484,7 @@ Any URL product takes these alongside its own keys. `search` does not, except `t
 - `cacheKey` `<string>` — extra cache-key segment. **Pro.**
 - `force` `<boolean>` — skip the cache. Default `false`.
 - `retry` `<number>` — retries after an internal browser error. Default `2`.
-- `detach` `<boolean | { webhook }>` — run in the background. The request gets 5 minutes, and the API answers `202` with `Retry-After` (seconds or an HTTP date) while it is queued or running. The call sends that same request again, waiting the `Retry-After` and backing off up to 30 seconds. Only the first try and the one that gets the result count as requests: the tries in between are answered at the edge. `EDETACHQUEUE` is sent again; any other error rejects. After an hour the call rejects with `EDETACHPENDING`. The request keeps running, and the same call later collects it. `search` ignores it. Set it on the factory to use it on every other call. `{ webhook }` (an `https` URL, needs `apiKey`) sends one request instead of waiting: the call resolves `undefined` once it is queued (`request` resolves the `202` answer), and the API posts the outcome to the webhook, signed with the API key. A result that is already cached resolves as usual, and no webhook follows. The types add `undefined` to the result when `detach` can be a webhook. See https://microlink.io/docs/api/parameters/detach#webhook for the payload and how to verify it.
+- `detach` `<boolean | { webhook }>` — run in the background. The request gets 5 minutes, and the API answers `202` with `Retry-After` (seconds or an HTTP date) while it is queued or running. The call sends that same request again, waiting the `Retry-After` and backing off up to 30 seconds. Only the first try and the one that gets the result count as requests: the tries in between are answered at the edge. `EDETACHQUEUE` is sent again; any other error rejects. After an hour the call rejects with `EDETACHPENDING`. The request keeps running, and the same call later collects it. Set it on the factory to use it on every call. `{ webhook }` (an `https` URL, needs `apiKey`) sends one request instead of waiting: the call resolves `undefined` once it is queued (`request` resolves the `202` answer), and the API posts the outcome to the webhook, signed with the API key. A result that is already cached resolves as usual, and no webhook follows. The types add `undefined` to the result when `detach` can be a webhook. See https://microlink.io/docs/api/parameters/detach#webhook for the payload and how to verify it.
 - `signal` `<AbortSignal>` — abort the HTTP call, including a detached wait.
 - `fetch` `<function>` — send each HTTP call with this `fetch` instead of `globalThis.fetch`.
 - `ping` `<boolean | object>` — check that URLs in the payload are reachable. Default `true`. Disable per type: `{ audio: false }`.
@@ -639,7 +639,7 @@ npx microlink.io extract https://microlink.io --data '{"image":{"selector":"meta
 npx microlink.io function https://example.com --file ./fn.js --selector h1
 ```
 
-Shared flags: `--api-key`, `--endpoint`, `--header` / `-H`, `--http.header.<name>`, `--trace`, `--trace-full`, `--detach`. `--detach` is a boolean (`--detach=false` turns it off) and is ignored for `search`. `--detach.webhook=<url>` queues the request once and prints `{ "status": "pending" }`; the result goes to the webhook. A cached result prints as usual, and no webhook follows. `--trace` is not supported for `search` / `function`.
+Shared flags: `--api-key`, `--endpoint`, `--header` / `-H`, `--http.header.<name>`, `--trace`, `--trace-full`, `--detach`. `--detach` is a boolean (`--detach=false` turns it off), and `search` takes both forms too. `--detach.webhook=<url>` queues the request once and prints `{ "status": "pending" }`; the result goes to the webhook. A cached result prints as usual, and no webhook follows. `--trace` is not supported for `search` / `function`.
 
 On `429`, the CLI hints to run `microlink buy` or `microlink login`.
 
