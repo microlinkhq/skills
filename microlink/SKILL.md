@@ -265,7 +265,7 @@ Five types check or parse the value, and in TypeScript they set the type of the 
 | `['pattern', '^SKU-\\d+$']` | The text, when the regular expression matches. A string in RE2 syntax, never a `RegExp` |
 | `'phone'` or `['phone', { country }]` | `string[]` in international format |
 
-No match is `null`, and `selectorAll` answers a list of the matches. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `attr: 'markdown'` and `attr: 'json'` skip the check. The MCP tools refuse the list of `enum`: there, write it as `['pattern', '^(S|M)$']`.
+No match is `null`, and `selectorAll` answers a list of the matches. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `enum` and `pattern` check what `attr` reads, HTML by default: to check the text of an element, use `attr: 'text'`. `attr: 'markdown'` and `attr: 'json'` skip the check. An MCP server older than `@microlink/mcp` 3.4.3 refuses the list of `enum`: write it there as `['pattern', '^(S|M)$']`.
 
 A rule needs `selector`, `selectorAll`, or `evaluate`, or `attr` alone to serialize the whole page. A field that is `rule[]` uses the first rule that yields a value. `page.extract(rules)` takes this same object.
 
@@ -679,7 +679,7 @@ Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Str
   "mcpServers": {
     "microlink": {
       "command": "npx",
-      "args": ["-y", "@microlink/mcp@3.4.0"]
+      "args": ["-y", "@microlink/mcp@3.4.3"]
     }
   }
 }
@@ -687,9 +687,9 @@ Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Str
 
 VS Code: `.vscode/mcp.json` with top-level `servers` and `"type": "stdio"` in the same entry. Clients with an `mcp add` command take the same server in one line:
 
-- Claude Code: `claude mcp add --scope user microlink -- npx -y @microlink/mcp@3.4.0`
-- Codex: `codex mcp add microlink -- npx -y @microlink/mcp@3.4.0`
-- Gemini CLI: `gemini mcp add --scope user microlink npx -y @microlink/mcp@3.4.0`
+- Claude Code: `claude mcp add --scope user microlink -- npx -y @microlink/mcp@3.4.3`
+- Codex: `codex mcp add microlink -- npx -y @microlink/mcp@3.4.3`
+- Gemini CLI: `gemini mcp add --scope user microlink npx -y @microlink/mcp@3.4.3`
 
 The local server needs Node.js 24 or newer.
 
@@ -703,7 +703,7 @@ Pages of a known site have their own tool, with an `action` and a `url` (some ac
 
 No key goes in the client config. The hosted server signs the human in with OAuth and has no key to manage. It has no `microlink_login` or checkout tools: the human signs in again as the plugin section says, and a plan is bought at `https://dashboard.microlink.io`. The rest of this section is for the local server: its keys come from the dashboard through `microlink_login`, below, or from the `MICROLINK_API_KEY` variable. A saved login wins over the variable.
 
-Success is `{ data }` under `structuredContent` — the direct result (`markdown` is a string, `screenshot` is an asset, `microlink_extract` with `emails` is `{ emails: string[] }`; its `links` is `{ url, text }[]`). A result cut to fit has `truncated: true` next to `data`, except two that flag each cut part inside `data`: `microlink_extract` with any page field but `video`, `audio` or `insights` (`linksTruncated`) and `microlink_search` with `html` or `markdown` (`htmlTruncated`, `markdownTruncated`). Failure is MCP `isError` plus `{ error: { message, code?, status?, statusCode?, hint?, reason? } }`. `reason: "upgrade_required"` (`not_in_plan` on the hosted server) means the call needs a key or a bigger plan: for `EPROXYNEEDED` and `EINTEGRATION` without a key, a free development key works; `CodeSizeError` and `OutgoingRequestError` take a paid plan. `microlink_function` returns those two as a success with `isFulfilled: false` and the code in `value.name`: check it. `reason: "api_key_required"` means a function or `network` ran without a key; a free one is enough for `microlink_load_metrics` and small functions. `reason: "quota_exceeded"` is a spent quota or too many concurrent requests. `reason: "firewall_blocked"` means the API firewall rejected the request (known trigger: `catch (err) {` in `evaluate`, `scripts` or `modules`). With a key, `EPROXYNEEDED` means the proxy could not get past, even when the hint mentions a plan: try again later. `reason: "invalid_api_key"` (`EAUTH`) on the hosted server means that sign-in, not a tool call; on the local server it means run `microlink_login`. Read `hint` before retrying.
+Success is `{ data }` under `structuredContent` — the direct result (`markdown` is a string, `screenshot` is an asset, `microlink_extract` with `emails` is `{ emails: string[] }`; its `links` is `{ url, text }[]`). A result cut to fit has `truncated: true` next to `data`, except two that flag each cut part inside `data`: `microlink_extract` with any page field but `video`, `audio` or `insights` (`linksTruncated`) and `microlink_search` with `html` or `markdown` (`htmlTruncated`, `markdownTruncated`). Failure is MCP `isError` plus `{ error: { message, code?, status?, statusCode?, hint?, reason? } }`. `reason: "upgrade_required"` (`not_in_plan` on the hosted server) means the call needs a key or a bigger plan: for `EPROXYNEEDED` without a key, a free development key works; `CodeSizeError` and `OutgoingRequestError` take a paid plan. `microlink_function` returns those two as a success with `isFulfilled: false` and the code in `value.name`: check it. `reason: "api_key_required"` means a function, `network` or a search (`EINTEGRATION`) ran without a key; a free one is enough for a search, `microlink_load_metrics` and small functions. `reason: "quota_exceeded"` is a spent quota or too many concurrent requests. `reason: "firewall_blocked"` means the API firewall rejected the request (known trigger: `catch (err) {` in `evaluate`, `scripts` or `modules`). With a key, `EPROXYNEEDED` means the proxy could not get past, even when the hint mentions a plan: try again later. `reason: "invalid_api_key"` (`EAUTH`) on the hosted server means that sign-in, not a tool call; on the local server it means run `microlink_login`. Read `hint` before retrying.
 
 On the local server, the human has a Microlink account, a call failed with `EAUTH`, or `search` needs a key:
 
