@@ -164,6 +164,8 @@ Types with options go as `type.0` and `type.1`:
 
 No match is `null`. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `enum` and `pattern` check what `attr` reads, HTML by default: to check the text of an element, use `attr=text`. `attr=markdown` and `attr=json` skip the check, so the value comes back as it is.
 
+`type` also takes your own function as text, such as `data.price.type=value => Number(value.slice(1))` (URL-encoded). It gets the text of the value, once per match with `selectorAll`, and returns the final one, or `null` to reject it. It needs an API key (`ETYPE` without one; the free one works), and it must be an arrow or a function expression, `async` or not, that uses nothing from outside. When it fails, the field is `null`, a list leaves out the values that failed, and the body says why in `warnings`, next to `data`, by query parameter. It is `EINVALQUERY` next to `evaluate`, with `attr=markdown`, on a rule with nested rules and in `page.extract` inside a function; `attr=json` answers `null`. It travels as plain text: the API firewall blocks `catch (error) {`, so write `catch {`.
+
 ### Single value
 
 ```bash

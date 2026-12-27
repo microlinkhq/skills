@@ -63,6 +63,8 @@ Types with options go as `type.0` and `type.1`:
 
 No match is `null`. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `enum` and `pattern` check what `attr` reads, HTML by default: to check the text of an element, use `attr=text`. `attr=markdown` and `attr=json` skip the check, so the value comes back as it is.
 
+`type` also takes your own function as text, such as `data.price.type=value => Number(value.slice(1))` (URL-encoded). It gets the text of the value, once per match with `selectorAll`, and returns the final one, or `null` to reject it. It needs an API key (`ETYPE` without one; the free one works), and it must be an arrow or a function expression, `async` or not, that uses nothing from outside. When it fails, the field is `null`, a list leaves out the values that failed, and the body says why in `warnings`, next to `data`, by query parameter. It is `EINVALQUERY` next to `evaluate`, with `attr=markdown`, on a rule with nested rules and in `page.extract` inside a function; `attr=json` answers `null`. It travels as plain text: the API firewall blocks `catch (error) {`, so write `catch {`.
+
 Supports:
 
 - **Fallback rules**: Pass array of rule objects; first truthy result wins
@@ -312,7 +314,7 @@ Free responses carry the current window:
 | ERATE           | Daily rate limit reached     | Wait for reset or upgrade                       |
 | EBRWSRTIMEOUT   | Browser navigation timeout   | Reduce page complexity or increase timeout      |
 | EFATAL          | Generic failure              | Contact support with request `id`               |
-| EFATALCLIENT    | Network unreachable, or the API firewall rejected the request | If the body is a Cloudflare block page (403), the firewall rejected the expression: write `catch {` with no binding in `evaluate`, `scripts` or `modules` when the handler does not read the error. Otherwise check connectivity to the endpoint |
+| EFATALCLIENT    | Network unreachable, or the API firewall rejected the request | If the body is a Cloudflare block page (403), the firewall rejected the expression: write `catch {` with no binding in `evaluate`, a `type` function, `scripts` or `modules` when the handler does not read the error. Otherwise check connectivity to the endpoint |
 | EFORBIDDENURL   | Forbidden IP range           | Only unicast IPs allowed                        |
 | EINVALURL       | Invalid URL                  | Must be WHATWG URL with protocol                |
 | EINVALPROXY     | Invalid proxy URL            | Must be parseable WHATWG URL                    |
