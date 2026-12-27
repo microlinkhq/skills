@@ -826,7 +826,8 @@ test('by default an ask a person posted on the head is waited for until it is an
   assert.equal(stateOf(waiting.out, 'coderabbitai[bot]'), 'asked')
   const refused = run({ comments: [asked, botComment('coderabbitai[bot]', 'Review rate limited. Try again in 20 minutes.', '2026-12-06T15:35:06Z')] })
   const expired = run({ now: '2026-12-06T15:50:30Z' })
-  for (const { code, out } of [refused, expired]) {
+  const spent = run({ comments: [asked, person('@coderabbitai review', '2026-12-06T15:51:00Z')], now: '2026-12-06T16:06:30Z' })
+  for (const { code, out } of [refused, expired, spent]) {
     assert.equal(code, 0, out)
     assert.equal(stateOf(out, 'coderabbitai[bot]'), 'optional')
     assert.doesNotMatch(out, /^(ASK|RETRY)=/m)
