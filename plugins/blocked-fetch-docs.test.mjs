@@ -60,6 +60,6 @@ test('the firewall trigger names every code parameter that travels as plain text
     [MCP_SKILL, 'Failure: MCP `isError`'],
     [API_REFERENCE, '| EFATALCLIENT']
   ]) {
-    assert.match(lineStarting(file, start), /`evaluate`, `scripts` or `modules`/, `${file}: ${start}`)
+    assert.match(lineStarting(file, start), /`evaluate`, a `type` function, `scripts` or `modules`/, `${file}: ${start}`)
   }
 })
