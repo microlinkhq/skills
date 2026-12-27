@@ -123,6 +123,28 @@ With another group on, an image, a video, or a PDF returns `brand: null`. A logo
 
 `prerender=false` is `EINVALQUERY` when any group but `logo` is on. A logo-only brand accepts it. `colorScheme=dark` reads the dark theme.
 
+## sitemap
+
+The pages of a site, returned as `data.sitemap`. It reads `robots.txt` and the sitemaps it names, then `/sitemap.xml` and `/sitemap-index.xml`, and lists the links of the page when there is none. It never opens the listed pages. Every plan, the free endpoint included. One request per call.
+
+`sitemap=true` uses every default.
+
+- `sitemap.include` / `sitemap.exclude` (string/string[]): paths that start with `/`, where `*` matches anything. For a list, send `sitemap.include.0`, `sitemap.include.1`. `exclude` wins
+- `sitemap.subdomains` (boolean, default `false`): also the pages of the subdomains
+- `sitemap.limit` (number, default `10000`, at most `50000`): pages in the answer
+- `sitemap.cursor` (string): the `cursor` of the last answer, with the same `url` and filters
+
+```json
+{
+  "total": 248,
+  "pages": [{ "url": "https://shop.com/shoes/runner-1", "lastmod": "2026-12-01" }],
+  "cursor": "eyJhZnRlciI6Imh0dHBzOi8vc2hvcC5jb20vc2hvZXMvcnVubmVyLTEifQ",
+  "errors": [{ "url": "https://shop.com/sitemap-old.xml", "message": "The sitemap answered 404" }]
+}
+```
+
+`total` counts every page that matches, not only the ones in this answer. `cursor` is `null` on the last answer; an answer can stop below `limit` at about 8 MB. `errors` lists the sitemaps that could not be read: the request still succeeds, and pages can be missing. A `limit` out of range, a `cursor` of another site or an unknown option is `EINVALQUERY`.
+
 ## network
 
 - Type: `<string>` | `<string[]>`
