@@ -49,6 +49,8 @@ const bugbot = options => check('cursor', 'Cursor Bugbot', { title: 'Bugbot Revi
 const person = (body, created) => ({ user: { login: 'Kikobeats', type: 'User' }, created_at: created, body })
 const botComment = (login, body, created) => ({ user: { login, type: 'Bot' }, created_at: created, body })
 const botReview = (login, state, submitted) => ({ user: { login, type: 'Bot' }, state, commit_id: 'b46d471', submitted_at: submitted })
+const EVERY_BOT = 'coderabbitai[bot],cursor[bot]'
+const DEFAULT_ASK_BOTS = { LOOP_REVIEW_ASK_BOTS: undefined }
 const checkPages = checks => (checks.pages ?? [checks]).map(runs => ({ check_runs: runs }))
 
 const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev000', headDate = '2026-12-06T15:33:57Z', pushedAt = '', reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], edits = [], current = {}, args = [PR], now = RUN_ENDED, env = {} } = {}) => {
@@ -71,7 +73,7 @@ const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev0
   checks.forEach((runs, index) => writeFileSync(join(fake, `checks.${index + 1}.json`), JSON.stringify(checkPages(runs))))
   const proc = spawnSync('python3', [BOTS, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE: fake, LOOP_REVIEW_POLL_SECONDS: '0.05', LOOP_REVIEW_NOW: now, ...env },
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE: fake, LOOP_REVIEW_POLL_SECONDS: '0.05', LOOP_REVIEW_NOW: now, LOOP_REVIEW_ASK_BOTS: EVERY_BOT, ...env },
     timeout: 20000
   })
   const calls = existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8').trim().split('\n') : []
@@ -743,4 +745,88 @@ test('a lapsed notice that the bot has since edited into a plain rate limit is s
     checks: [[coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started: '2026-12-07T13:35:25Z' }), bugbotReviewed45]]
   })
   assert.equal(stateOf(out, 'coderabbitai[bot]'), 'skipped')
+})
+
+const limitedCodeRabbit = coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started: '2026-12-06T15:34:12Z' })
+
+test('by default a CodeRabbit that skipped or missed the head is optional: not asked, not waited for, its limit not read', () => {
+  const skipped = pullRequest45({ now: '2026-12-07T13:37:55Z', checks: [[limitedAtThePush45[0], bugbotReviewed45]], env: DEFAULT_ASK_BOTS })
+  assert.equal(skipped.code, 0, skipped.out)
+  assert.deepEqual(lines(skipped.out), [
+    'HEAD=ba37f62',
+    'BOT=coderabbitai[bot] STATE=optional CHECK=CodeRabbit: Review rate limited',
+    'BOT=cursor[bot] STATE=reviewed CHECK=Cursor Bugbot: Bugbot Review',
+    'STATUS=reviewed'
+  ])
+  assert.ok(!skipped.calls.some(call => call.includes('userContentEdits')))
+  const missing = bots({ reviews: [], comments: [], checks: [[bugbot()]], previous: [coderabbit()], args: [PR, '--wait', '30'], env: DEFAULT_ASK_BOTS })
+  assert.equal(missing.code, 0, missing.out)
+  assert.equal(stateOf(missing.out, 'coderabbitai[bot]'), 'optional')
+  assert.equal(missing.checkReads, 1)
+  assert.doesNotMatch(missing.out, /^(ASK|RETRY)=/m)
+})
+
+test('an empty LOOP_REVIEW_ASK_BOTS is the default, never a run that waits for no bot', () => {
+  for (const value of ['', ' , ']) {
+    const { code, out } = bots({ reviews: [], comments: [], checks: [[limitedCodeRabbit]], previous: [bugbot()], env: { LOOP_REVIEW_ASK_BOTS: value } })
+    assert.equal(code, 3, out)
+    assert.equal(stateOf(out, 'coderabbitai[bot]'), 'optional')
+    assert.match(out, /^ASK=cursor\[bot\] bugbot run$/m)
+  }
+})
+
+test('LOOP_REVIEW_ASK_BOTS names the bots that are asked, and only those', () => {
+  const run = value => bots({ reviews: [], comments: [], checks: [[limitedCodeRabbit]], previous: [bugbot()], env: { LOOP_REVIEW_ASK_BOTS: value } })
+  const both = run('coderabbitai[bot], cursor[bot]')
+  assert.equal(both.code, 3)
+  assert.match(both.out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  assert.match(both.out, /^ASK=cursor\[bot\] bugbot run$/m)
+  const onlyCodeRabbit = run('coderabbitai[bot]')
+  assert.match(onlyCodeRabbit.out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  assert.equal(stateOf(onlyCodeRabbit.out, 'cursor[bot]'), 'optional')
+})
+
+test('a login LOOP_REVIEW_ASK_BOTS misspells is blocked, not read as a bot nobody waits for', () => {
+  const { code, out } = bots({ env: { LOOP_REVIEW_ASK_BOTS: 'cursor,coderabbitai[bot]' } })
+  assert.equal(code, 2)
+  assert.match(out, /^STATUS=blocked\nREASON=LOOP_REVIEW_ASK_BOTS names an unknown bot: cursor /)
+})
+
+test('by default a CodeRabbit whose last verdict requests changes is still asked, waited for and approved', () => {
+  const requested = [botReview('coderabbitai[bot]', 'CHANGES_REQUESTED', '2026-12-06T15:20:16Z')]
+  const run = options => bots({ reviews: requested, comments: [], checks: [[limitedCodeRabbit, bugbot()]], env: DEFAULT_ASK_BOTS, ...options })
+  const skipped = run()
+  assert.equal(skipped.code, 3)
+  assert.equal(stateOf(skipped.out, 'coderabbitai[bot]'), 'skipped')
+  assert.match(skipped.out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  const missing = run({ checks: [[bugbot()]] })
+  assert.equal(stateOf(missing.out, 'coderabbitai[bot]'), 'missing')
+  assert.match(missing.out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  const asked = [person('@coderabbitai review', '2026-12-06T15:35:00Z')]
+  assert.equal(stateOf(run({ comments: asked }).out, 'coderabbitai[bot]'), 'asked')
+  const limited = run({ comments: [...asked, botComment('coderabbitai[bot]', 'Review rate limited. Try again in 20 minutes.', '2026-12-06T15:35:06Z')] })
+  assert.match(limited.out, /^RETRY=coderabbitai\[bot\] 1140$/m)
+  const reviewed = run({ checks: [[coderabbit(), bugbot()]] })
+  assert.equal(reviewed.code, 3)
+  assert.match(reviewed.out, /^APPROVE=coderabbitai\[bot\] @coderabbitai approve$/m)
+  for (const verdict of ['APPROVED', 'DISMISSED']) {
+    const settled = run({ reviews: [...requested, botReview('coderabbitai[bot]', verdict, '2026-12-06T15:30:00Z')] })
+    assert.equal(settled.code, 0, settled.out)
+    assert.equal(stateOf(settled.out, 'coderabbitai[bot]'), 'optional', verdict)
+  }
+})
+
+test('by default a CodeRabbit check still running on the head is waited for', () => {
+  const { code, out } = bots({ reviews: [], comments: [], checks: [[coderabbit({ status: 'in_progress', conclusion: null }), bugbot()]], env: DEFAULT_ASK_BOTS })
+  assert.equal(code, 3)
+  assert.equal(stateOf(out, 'coderabbitai[bot]'), 'running')
+})
+
+test('by default Bugbot is asked and waited for as before', () => {
+  const { code, out } = bots({ head: '0833029', reviews: [], checks: [checksOf('0833029')], env: DEFAULT_ASK_BOTS })
+  assert.equal(code, 3)
+  assert.match(out, /^BOT=cursor\[bot\] STATE=skipped CHECK=Cursor Bugbot: Bugbot Review\nASK=cursor\[bot\] bugbot run$/m)
+  const missing = bots({ reviews: [], comments: [], checks: [[]], previous: [bugbot()], env: DEFAULT_ASK_BOTS })
+  assert.equal(missing.code, 3)
+  assert.match(missing.out, /^BOT=cursor\[bot\] STATE=missing\nASK=cursor\[bot\] bugbot run$/m)
 })
