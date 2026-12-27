@@ -162,7 +162,7 @@ Types with options go as `type.0` and `type.1`:
 | `range` | `type.0=range`, `type.1.min=0`, `type.1.max=5` | A number within the limits. One limit is enough |
 | `pattern` | `type.0=pattern`, `type.1=^SKU-\d+$` (URL-encoded) | The text, when the RE2 regular expression matches |
 
-No match is `null`. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `attr=markdown` and `attr=json` skip the check, so the value comes back as it is.
+No match is `null`. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `enum` and `pattern` check what `attr` reads, HTML by default: read them with `attr=text`. `attr=markdown` and `attr=json` skip the check, so the value comes back as it is.
 
 ### Single value
 

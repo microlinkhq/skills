@@ -265,7 +265,7 @@ Five types check or parse the value, and in TypeScript they set the type of the 
 | `['pattern', '^SKU-\\d+$']` | The text, when the regular expression matches. A string in RE2 syntax, never a `RegExp` |
 | `'phone'` or `['phone', { country }]` | `string[]` in international format |
 
-No match is `null`, and `selectorAll` answers a list of the matches. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `attr: 'markdown'` and `attr: 'json'` skip the check. `@microlink/mcp` takes the list of `enum` from 3.4.3.
+No match is `null`, and `selectorAll` answers a list of the matches. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `enum` and `pattern` check what `attr` reads, HTML by default: read them with `attr: 'text'`. `attr: 'markdown'` and `attr: 'json'` skip the check. `@microlink/mcp` takes the list of `enum` from 3.4.3.
 
 A rule needs `selector`, `selectorAll`, or `evaluate`, or `attr` alone to serialize the whole page. A field that is `rule[]` uses the first rule that yields a value. `page.extract(rules)` takes this same object.
 
