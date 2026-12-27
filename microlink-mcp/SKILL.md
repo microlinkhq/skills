@@ -166,12 +166,12 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 
 ### Sign in (existing account, or `EAUTH`)
 
-Call the tool you need first: a key may be saved already, and you cannot see it. Sign in only when its answer says that it needs an API key or a pro plan (for example `EINTEGRATION` from `microlink_search`, `EFUNCTION`, `ENETWORK`, or `EPROXY` for a PRO option), or that the key is invalid (`EAUTH`), or when the human asks to.
+Call the tool you need first: a key may be saved already, and you cannot see it. Sign in only when its answer says that it needs an API key or a pro plan (for example `EINTEGRATION` from `microlink_search`, `EFUNCTION`, `ENETWORK`, or `EPROXY` for a PRO option), or that the key is invalid (`EAUTH`), or that the free daily quota is reached and the human already has a key, or when the human asks to.
 
 1. `microlink_login` with no arguments. Give `connectUrl` to the human on the machine running MCP. Do not open it.
 2. Poll `microlink_login({ sessionId })` until `ready`, or stop on `expired`.
 3. `choose` lists `keys` (`label`, `maskedKey`). Ask the human, then `microlink_login({ sessionId, key })` with that `label` or `maskedKey`. Any other `key` fails with `unknown_api_key` and the same `keys`; a `key` that two keys share (labels or masks can repeat) fails with `ambiguous_api_key`: ask again and use the value only one key has. The session stays open.
-4. `ready` saved the key; retry the failed call without `apiKey`.
+4. `ready` saved the key; retry the failed call without `apiKey`. Sign in once per failed call: if the retry fails the same way, stop and tell the human which limit stopped it.
 
 A failed login ends the session; follow its `hint`. `no_api_keys`: create a key, then log in again. `config_write_failed`: make `configPath` writable, or run `microlink login` in a terminal; logging in again does not help until then. A dashboard error: log in again.
 
