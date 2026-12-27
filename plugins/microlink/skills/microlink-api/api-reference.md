@@ -215,7 +215,7 @@ Executes JavaScript. Requires an API key (`pro.microlink.io` with `x-api-key`; t
 
 Compression: Prefix with `lz#`, `gz#`, or `br#` for compressed function bodies.
 
-`require()` any npm package (`require('cheerio@1.0.0')` to pin). Free timeout is 15s (paid plans up to 60s).
+`require()` any npm package (`require('cheerio@1.0.0')` to pin). Free timeout is 10s (paid plans 30s to 90s, by plan, custom on Enterprise).
 
 ## device
 
@@ -237,7 +237,7 @@ Custom browser viewport: `width`, `height`, `deviceScaleFactor`, `isMobile`, `ha
 - `waitUntil` (string/string[], default `'auto'`): Navigation events: `'load'`, `'domcontentloaded'`, `'networkidle0'`, `'networkidle2'`
 - `waitForSelector` (string): Wait for CSS selector to appear
 - `waitForTimeout` (string/number): Wait fixed duration (e.g., `'3s'`, `3000`)
-- `timeout` (string/number, default `28s`): Max request lifecycle
+- `timeout` (string/number, default the plan maximum: 30s free, 30s to 90s paid, by plan, custom on Enterprise): Max request lifecycle. A `detach` request gets 5 minutes instead
 
 ## Content Injection
 
@@ -289,12 +289,12 @@ Brotli (`br`) and gzip are supported. Send `Accept-Encoding` and check `content-
 Quota depends on the endpoint. See [Rate limit](https://microlink.io/docs/api/basics/rate-limit).
 
 - Free (unauthenticated): 5 requests per day
-- Free API key (development plan): 25 requests per day, sign up at https://dashboard.microlink.io/signup
-- Pro (authenticated): the plan on the API key, from 45,500 requests per month
+- Free API key (development plan): 5 requests per day, sign up at https://dashboard.microlink.io/signup
+- Pro (authenticated): the plan on the API key, from 2,000 requests per month
 
 HTTP 429 (`ERATE`) when the quota is spent. Wait for reset, or upgrade.
 
-The keyless endpoint and the free API key run up to 2 concurrent requests (per IP without a key, per key with one). Requests above that also get 429 (`ECONCURRENCY`) with quota left: wait a second and retry instead of waiting for the reset. Paid plans don't throttle: parallel requests are allowed inside the quota.
+The keyless endpoint and the free API key run up to 2 concurrent requests (per IP without a key, per key with one). Requests above that also get 429 (`ECONCURRENCY`) with quota left: wait a second and retry instead of waiting for the reset. Paid plans have no per-minute rate limit: each key runs 5 to 100 requests at once by plan (custom on Enterprise), and more than that gets the same 429. A `detach` background run takes no slot.
 
 Free responses carry the current window:
 
