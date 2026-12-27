@@ -69,10 +69,11 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 | PDF | `pdf=true` | `data.pdf` |
 | Video / audio source | `video=true` / `audio=true` | `data.video` / `data.audio` (asset or `null`) |
 | oEmbed player | `iframe=true` | `data.iframe` (`html`, `scripts`) |
+| Data the page loads in the background (`xhr` and `fetch`) | `network=<URL pattern>`, repeated for several; needs an API key | `data.network` (list of `url`, `status`, `headers`, `body`) |
 | Tech stack | `insights.technologies=true` and `insights.lighthouse=false` | `data.insights.technologies` |
 | Lighthouse | `insights.lighthouse=true` and `insights.technologies=false` | `data.insights.lighthouse` |
 | Page as markdown, HTML, or text | `data.markdown.attr=markdown` (same for `html`, `text`) | `data.markdown` (string or `null`; with `data.markdown.chunk`, a `{ text, tokens, headings }` list, `[]` when nothing matches) |
-| Links, images, videos, audios, emails | `data` rules below | `string[]` |
+| Links, images, videos, audios, emails, phone numbers | `data` rules below | `string[]`, or `null` when there are none |
 | Custom DOM fields | `data.<field>.*` | `data.<field>` |
 | One field as the body | `embed=screenshot.url` | raw body |
 | Run JavaScript | `function=<expression>` | `data.function` |
@@ -97,6 +98,7 @@ Copy-paste requests: [common-workflows](common-workflows/README.md).
 - `screenshot` / `screenshot.*`: page image under `data.screenshot` (`url`, `type`, `width`, `height`, `size`, `size_pretty`)
 - `pdf` / `pdf.*`: PDF under `data.pdf`
 - `brand` / `brand.<group>`: design under `data.brand` (`colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`). A group set to `false` is left out. `prerender=false` is `EINVALQUERY` when any group but `logo` is on
+- `network`: `xhr` and `fetch` responses under `data.network`. 1 to 10 full URL patterns, `*` matches anything, one parameter per pattern. `ENETWORK` without an API key. `prerender=false` is `EINVALQUERY`
 - `video`, `audio`: playable source under `data.video` / `data.audio`
 - `iframe`: oEmbed under `data.iframe`. Limits: `iframe.maxWidth`, `iframe.maxHeight`.
 - `insights.technologies`, `insights.lighthouse`: turn one on and the other off. Lighthouse keys: `onlyCategories`, `onlyAudits`, `skipAudits`, `output` (`insights.lighthouse.onlyCategories`).
@@ -146,10 +148,21 @@ Each `data.<field>` key is a field on `data`. Rule properties:
 | `selector` | `querySelector`. One selector, or several via `selector.0`, `selector.1` |
 | `selectorAll` | `querySelectorAll` — result is an array. Same list form as `selector` |
 | `attr` | HTML attribute, or `html`, `outerHTML`, `text`, `markdown`, `val`. A list reads several attributes. An object nests more rules. |
-| `type` | `auto`, `string`, `number`, `boolean`, `date`, `url`, `image`, `audio`, `video`, `email`, `ip`, `lang`, `logo`, `object`, `regexp`, `author`, `description`, `publisher`, `title` |
+| `type` | `auto`, `string`, `number`, `boolean`, `date`, `url`, `image`, `audio`, `video`, `email`, `phone`, `price`, `enum`, `range`, `pattern`, `ip`, `lang`, `logo`, `object`, `regexp`, `author`, `description`, `publisher`, `title` |
 | `evaluate` | JavaScript expression in the page. Sent as plain text: the API firewall blocks a catch with a binding such as `catch (err) {`, so write `catch {` with no binding, which works only when the handler does not read the error |
 
 `type=url` returns a URL string. `type=image`, `audio`, `video`, and `logo` return an asset.
+
+Types with options go as `type.0` and `type.1`:
+
+| Type | Query | Answers |
+| --- | --- | --- |
+| `price` | `type=price` | `{ amount, currency, symbol }`. `currency` is `null` when several share the symbol, such as `$` |
+| `enum` | `type.0=enum`, `type.1.0=S`, `type.1.1=M` | The listed text the page shows |
+| `range` | `type.0=range`, `type.1.min=0`, `type.1.max=5` | A number within the limits. One limit is enough |
+| `pattern` | `type.0=pattern`, `type.1=^SKU-\d+$` (URL-encoded) | The text, when the RE2 regular expression matches |
+
+No match is `null`. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `attr=markdown` and `attr=json` skip the check, so the value comes back as it is.
 
 ### Single value
 
@@ -181,6 +194,7 @@ Canonical collections. Override `selector` / `selectorAll` to scope them (`nav a
 | `videos` | `selectorAll.0=video[src]`, `selectorAll.1=video source[src]`, `attr=src`, `type=url` |
 | `audios` | `selectorAll.0=audio[src]`, `selectorAll.1=audio source[src]`, `attr=src`, `type=url` |
 | `emails` | `selector=html`, `attr=html`, `type=email` |
+| `phones` | `selector=body`, `type=phone`. Numbers written without `+` need a country: `type.0=phone`, `type.1.country=US` (up to 5: `type.1.country.0=US`, `type.1.country.1=ES`). No match is `null` |
 
 ### Whole page
 

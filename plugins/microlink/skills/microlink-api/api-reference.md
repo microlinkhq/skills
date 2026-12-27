@@ -43,10 +43,23 @@ Custom data extraction using CSS selectors. Each key defines a field name, value
 | selector    | string \| string[]          | CSS selector (`querySelector`). A list is `selector.0`, `selector.1`                                                                                                                                 |
 | selectorAll | string \| string[]          | CSS selector for collections (`querySelectorAll`). Same list form                                                                                                                                    |
 | attr        | string \| string[] \| object | HTML attribute, or `'html'`, `'outerHTML'`, `'text'`, `'markdown'`, `'val'`. A list reads several attributes. An object nests more rules                                                             |
-| type        | string                      | `'auto'`, `'string'`, `'number'`, `'boolean'`, `'date'`, `'url'`, `'image'`, `'audio'`, `'video'`, `'email'`, `'ip'`, `'lang'`, `'logo'`, `'object'`, `'regexp'`, `'author'`, `'description'`, `'publisher'`, `'title'` |
+| type        | string \| [type, options]   | `'auto'`, `'string'`, `'number'`, `'boolean'`, `'date'`, `'url'`, `'image'`, `'audio'`, `'video'`, `'email'`, `'phone'`, `'price'`, `'enum'`, `'range'`, `'pattern'`, `'ip'`, `'lang'`, `'logo'`, `'object'`, `'regexp'`, `'author'`, `'description'`, `'publisher'`, `'title'` |
 | evaluate    | string                      | JavaScript to evaluate in browser context                                                                                                                                                            |
 
 `type=url` returns a URL string. `type=image`, `audio`, `video`, and `logo` return an asset (`url`, `type`, `size`, `size_pretty`, `width`, `height`).
+
+`type=phone` returns a list of phone numbers in international format, or `null`. Numbers written without `+` need a country: `type.0=phone` with `type.1.country=US`, or up to 5 as `type.1.country.0=US`, `type.1.country.1=ES`. The first country that accepts a number wins.
+
+Types with options go as `type.0` and `type.1`:
+
+| Type | Query | Answers |
+| --- | --- | --- |
+| `price` | `type=price` | `{ amount, currency, symbol }`. `currency` is `null` when several share the symbol, such as `$` |
+| `enum` | `type.0=enum`, `type.1.0=S`, `type.1.1=M` | The listed text the page shows |
+| `range` | `type.0=range`, `type.1.min=0`, `type.1.max=5` | A number within the limits. One limit is enough |
+| `pattern` | `type.0=pattern`, `type.1=^SKU-\d+$` (URL-encoded) | The text, when the RE2 regular expression matches |
+
+No match is `null`. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `attr=markdown` and `attr=json` skip the check, so the value comes back as it is.
 
 Supports:
 
@@ -105,6 +118,16 @@ Design of the page, returned as `data.brand`: `colorScheme` (`light` or `dark`) 
 With another group on, an image, a video, or a PDF returns `brand: null`. A logo-only brand returns `colorScheme` and `logo` for an image, a video, or a PDF. A field the page does not expose is `null`. Computed sizes are pixels. Role colors and palette hex are uppercase. `colors.variables` keeps the declared value.
 
 `prerender=false` is `EINVALQUERY` when any group but `logo` is on. A logo-only brand accepts it. `colorScheme=dark` reads the dark theme.
+
+## network
+
+- Type: `<string>` | `<string[]>`
+
+The `xhr` and `fetch` responses of the page whose URL matches a pattern, returned as `data.network`. Requires an API key (`pro.microlink.io` with `x-api-key`; the free key works); without one the API answers `ENETWORK`.
+
+A pattern is a full `http(s)` URL where `*` matches anything. Send 1 to 10, one `network` parameter each (`network=a&network=b`), never joined with commas. Add `meta=false` when only the responses are needed: with metadata the page loads twice. `prerender=false` is `EINVALQUERY`.
+
+Each response is `{ url, status, headers, body }`. `body` is parsed when it is JSON, text otherwise. When a body can't be answered it is `null` and `error` says why: at most 20 bodies, 2 MiB each and 8 MiB together. At most 100 responses are listed. No match returns `[]`.
 
 ## embed
 
@@ -297,6 +320,7 @@ Free responses carry the current window:
 | EINTEGRATION    | Target needs an integration  | Send with an API key; the free one works        |
 | EMAXREDIRECTS   | Too many redirects           | Max 10 hops allowed                             |
 | EPRO            | Auth on free endpoint        | Use pro.microlink.io for authenticated requests |
+| ENETWORK        | Network requires a key       | Send with an API key; the free one works        |
 | EPROXY          | Proxy requires a key         | Send with an API key; the free one works        |
 | EPROXYNEEDED    | Anti-bot protection detected | Without a key, send with one and no `proxy` (a screenshot or PDF: set `proxy.location`); the free one works. With a key, try again later |
 | EFILENAME       | Filename requires a key      | Send with an API key; the free one works        |
