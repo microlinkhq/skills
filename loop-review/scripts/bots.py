@@ -33,7 +33,8 @@ States, one BOT line each:
              tier allows, so it is not waited for or asked; its threads still count
   optional   it skipped or missed the head, LOOP_REVIEW_ASK_BOTS leaves it out, and
              its latest verdict does not request changes: it is not waited for or
-             asked; its threads still count
+             asked, not even for a check about to appear; its threads still count. An ask
+             a person posted on the head makes it asked until it is answered or expires
   untracked  a bot this script does not know: its threads are all there is
 
 After a skipped or missing bot, one of:
@@ -59,8 +60,8 @@ command that approves (CodeRabbit resolves its threads and approves):
 STATUS=reviewed (exit 0) when no known bot is running, asked, approving, skipped
 or missing, and none has an APPROVE to post.
 STATUS=pending (exit 3) otherwise. --wait polls while a bot is running, asked or approving,
-and while a bot is missing for the first MISSING_GRACE_SECONDS (a check appears
-seconds after a push), for at most that many seconds.
+and while a bot is missing (not optional) for the first MISSING_GRACE_SECONDS (a
+check appears seconds after a push), for at most that many seconds.
 STATUS=closed (exit 0) when the pull request is no longer open.
 STATUS=unsupported (exit 0) on GitLab, whose review bots post no checks.
 STATUS=blocked (exit 2) with a REASON when a command fails, or gets no answer in
@@ -270,8 +271,6 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, 
         return {**result, 'approve': bot['approve']} if approval else result
     if state not in ('skipped', 'missing'):
         return result
-    if login not in ASK_BOTS and blocking_verdict(login, reviews) is None:
-        return {**result, 'state': 'optional'}
     notices = limit_notices(login, bot, [date_notice(notice) for notice in limit_notices(login, bot, comments)])
     if subscription_lapsed(notices):
         return {**result, 'state': 'unavailable'}
@@ -283,6 +282,8 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, 
     answered = asked_since_check and reply is not None and answers(reply, ask)
     if asked_since_check and not answered and (moment - parse_time(ask['created_at'])).total_seconds() <= ASK_EXPIRY_SECONDS:
         return {**result, 'state': 'asked'}
+    if login not in ASK_BOTS and blocking_verdict(login, reviews) is None:
+        return {**result, 'state': 'optional'}
     if len(spent_asks(asks, replies, asks_since(checks, pushed_at))) >= MAX_ASKS_PER_HEAD:
         return result
     return {**result, 'retry': retry_seconds(reply, notices, moment), 'ask': bot['commands'][0]}
@@ -406,7 +407,6 @@ def require_known(logins):
 
 def main(argv):
     try:
-        require_known(ASK_BOTS)
         ref, wait_seconds = parse_args(argv)
         pr = parse_ref(ref)
         if pr['kind'] != 'github':
@@ -416,6 +416,7 @@ def main(argv):
         if pull['state'] != 'OPEN':
             print(f"STATE={pull['state']}\nSTATUS=closed")
             return 0
+        require_known(ASK_BOTS)
         pull = {**pull, 'pushed_at': first_check_suite(pr, pull['head']) or pull['committed_at']}
         text, code = report(pull['head'], poll(pr, pull, wait_seconds))
         print(text)

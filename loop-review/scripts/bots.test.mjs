@@ -749,7 +749,7 @@ test('a lapsed notice that the bot has since edited into a plain rate limit is s
 
 const limitedCodeRabbit = coderabbit({ conclusion: 'neutral', title: 'Review rate limited', started: '2026-12-06T15:34:12Z' })
 
-test('by default a CodeRabbit that skipped or missed the head is optional: not asked, not waited for, its limit not read', () => {
+test('by default a CodeRabbit that skipped or missed the head is optional: not asked, not waited for', () => {
   const skipped = pullRequest45({ now: '2026-12-07T13:37:55Z', checks: [[limitedAtThePush45[0], bugbotReviewed45]], env: DEFAULT_ASK_BOTS })
   assert.equal(skipped.code, 0, skipped.out)
   assert.deepEqual(lines(skipped.out), [
@@ -758,7 +758,6 @@ test('by default a CodeRabbit that skipped or missed the head is optional: not a
     'BOT=cursor[bot] STATE=reviewed CHECK=Cursor Bugbot: Bugbot Review',
     'STATUS=reviewed'
   ])
-  assert.ok(!skipped.calls.some(call => call.includes('userContentEdits')))
   const missing = bots({ reviews: [], comments: [], checks: [[bugbot()]], previous: [coderabbit()], args: [PR, '--wait', '30'], env: DEFAULT_ASK_BOTS })
   assert.equal(missing.code, 0, missing.out)
   assert.equal(stateOf(missing.out, 'coderabbitai[bot]'), 'optional')
@@ -790,6 +789,9 @@ test('a login LOOP_REVIEW_ASK_BOTS misspells is blocked, not read as a bot nobod
   const { code, out } = bots({ env: { LOOP_REVIEW_ASK_BOTS: 'cursor,coderabbitai[bot]' } })
   assert.equal(code, 2)
   assert.match(out, /^STATUS=blocked\nREASON=LOOP_REVIEW_ASK_BOTS names an unknown bot: cursor /)
+  const env = { LOOP_REVIEW_ASK_BOTS: 'cursor' }
+  assert.match(bots({ state: 'MERGED', env }).out, /^STATUS=closed$/m)
+  assert.match(bots({ args: ['https://gitlab.com/acme/app/-/merge_requests/7'], env }).out, /^STATUS=unsupported$/m)
 })
 
 test('by default a CodeRabbit whose last verdict requests changes is still asked, waited for and approved', () => {
@@ -813,6 +815,21 @@ test('by default a CodeRabbit whose last verdict requests changes is still asked
     const settled = run({ reviews: [...requested, botReview('coderabbitai[bot]', verdict, '2026-12-06T15:30:00Z')] })
     assert.equal(settled.code, 0, settled.out)
     assert.equal(stateOf(settled.out, 'coderabbitai[bot]'), 'optional', verdict)
+  }
+})
+
+test('by default an ask a person posted on the head is waited for until it is answered or expires, and never repeated', () => {
+  const asked = person('@coderabbitai review', '2026-12-06T15:35:00Z')
+  const run = options => bots({ reviews: [], comments: [asked], checks: [[limitedCodeRabbit, bugbot()]], env: DEFAULT_ASK_BOTS, ...options })
+  const waiting = run()
+  assert.equal(waiting.code, 3)
+  assert.equal(stateOf(waiting.out, 'coderabbitai[bot]'), 'asked')
+  const refused = run({ comments: [asked, botComment('coderabbitai[bot]', 'Review rate limited. Try again in 20 minutes.', '2026-12-06T15:35:06Z')] })
+  const expired = run({ now: '2026-12-06T15:50:30Z' })
+  for (const { code, out } of [refused, expired]) {
+    assert.equal(code, 0, out)
+    assert.equal(stateOf(out, 'coderabbitai[bot]'), 'optional')
+    assert.doesNotMatch(out, /^(ASK|RETRY)=/m)
   }
 })
 
