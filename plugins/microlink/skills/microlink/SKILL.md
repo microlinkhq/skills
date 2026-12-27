@@ -361,8 +361,12 @@ const page = await microlink.search('Lotus Elise S2')
 | `limit` | Max results per page |
 | `page` | Page number, default `1`. `page.next()` fetches the next page with the same options |
 | `location` | Two-letter country code, e.g. `'es'` |
-| `period` | `'hour'`, `'day'`, `'week'`, `'month'`, `'year'` |
+| `period` | `'hour'`, `'day'`, `'week'`, `'month'`, `'year'`. Not with `from` or `to` |
+| `from` / `to` | Date like `'2026-11-01'`, both days included, either one alone. `search`, `news`, `videos`, `images` |
+| `include` / `exclude` | Domain or list of domains, 10 at most between the two. `search`, `videos`, `images` |
 | `html` / `markdown` | boolean, default `false`. Fetch that content for the first Google results page (whatever `page` is) and every result up front. One more request each, so set `limit` |
+
+A filter on another `type`, a wrong date or a wrong domain rejects with `EINVALQUERY`, and the message names the option. `next()` keeps the filters. The page's own `html()` and `markdown()` do not apply them. Pass `include` and `exclude` on the call: an `exclude` given to `createClient` belongs to `markdown`, so `search` ignores it.
 
 The page has `results`, plus `knowledgeGraph`, `peopleAlsoAsk`, and `relatedSearches` when the vertical returns them.
 
@@ -370,11 +374,11 @@ The page has `results`, plus `knowledgeGraph`, `peopleAlsoAsk`, and `relatedSear
 - `peopleAlsoAsk[]`: `question`, `snippet`, `title`, `link`
 - `relatedSearches[]`: `query`
 
-A result with `url` has lazy `.html()` and `.markdown()`. The page has the same helpers. `{ html: true }` or `{ markdown: true }` resolves them immediately. `autocomplete` has no `url`.
+A result with `url` has lazy `.html()` and `.markdown()`. The page has the same helpers. `{ html: true }` or `{ markdown: true }` resolves them immediately. `autocomplete` has no `url`. On older `news` and `videos` results, `date` is approximate and can fall outside `from` / `to`.
 
 | `type` | Result fields |
 | --- | --- |
-| `search` | `title`, `url`, `description` |
+| `search` | `title`, `url`, `description`, `date?` |
 | `news` | `title`, `url`, `description`, `date` (ISO 8601), `publisher`, `image? { url }` |
 | `images` | `title`, `url` (source page), `image { url, width, height }`, `thumbnail { url, width, height }`, `google? { url }`, `creator?`, `credit?` |
 | `videos` | `title`, `url`, `description`, `image? { url }`, `video? { url }`, `duration?` (ms), `duration_pretty?`, `publisher?`, `channel?`, `date?` |
@@ -506,7 +510,7 @@ The body is JSend. Read the product from `data`. `status` is `success`, `fail`, 
 | `technologies` | `insights.technologies=true` |
 | `lighthouse` | `insights.lighthouse=true`, `insights.lighthouse.onlyCategories` |
 | `function` | `function=<source>`. Compress with an `lz#`, `gz#`, or `br#` prefix |
-| `search` | `pro.microlink.io` with the key, `url=https://microlink.google/<query>` (the query percent-encoded as one path segment, so `/` is `%2F` and a literal `+` is `%2B`, with spaces as `+`; then optional `/<limit>/<location>`), plus `type`, `period`, `page` inside that URL's own query. Results are in `data.results` |
+| `search` | `pro.microlink.io` with the key, `url=https://microlink.google/<query>` (the query percent-encoded as one path segment, so `/` is `%2F` and a literal `+` is `%2B`, with spaces as `+`; then optional `/<limit>/<location>`), plus `type`, `period`, `from`, `to`, `include`, `exclude` (one parameter per domain, repeated) and `page` inside that URL's own query. Results are in `data.results` |
 
 `meta=false` when the caller only wants the asset or `data` fields. A fallback list is numbered: `data.title.0.selector=h1`, `data.title.1.selector=title`. The Pro key is the `x-api-key` header.
 
@@ -622,6 +626,7 @@ npx microlink.io network https://quotes.toscrape.com/scroll --network='https://q
 npx microlink.io phones https://www.mit.edu/contact/ --country=US --country=ES
 npx microlink.io search "best coffee" --limit 10 --location es
 npx microlink.io search "the matrix" --markdown --page 2
+npx microlink.io search "web scraping" --from 2026-11-01 --to 2026-11-30 --include github.com --include dev.to
 npx microlink.io extract https://microlink.io --data '{"image":{"selector":"meta[property=og:image]","attr":"content","type":"image"}}'
 npx microlink.io function https://example.com --file ./fn.js --selector h1
 ```
