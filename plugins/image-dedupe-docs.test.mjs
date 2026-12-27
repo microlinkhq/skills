@@ -6,7 +6,7 @@ import { test } from 'node:test'
 const root = path.join(import.meta.dirname, '..')
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
 
-const DEDUPE_RULE = /dedupe"?: true|dedupe=true/
+const DEDUPE_OPTION = /\bdedupe\b/
 
 const FACTS = {
   'dedupe false also answers URL strings': /URL strings, not assets, (and so|as) does `[^`]*dedupe(: |=)false/,
@@ -21,7 +21,7 @@ const dedupeDocs = () => fs.readdirSync(root, { withFileTypes: true })
   .flatMap(entry => fs.readdirSync(path.join(root, entry.name), { recursive: true })
     .filter(file => file.endsWith('.md'))
     .map(file => path.join(entry.name, file)))
-  .filter(file => DEDUPE_RULE.test(read(file)))
+  .filter(file => DEDUPE_OPTION.test(read(file)))
 
 test('the SDK and HTTP references both document image dedupe', () => {
   const docs = dedupeDocs()
