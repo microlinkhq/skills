@@ -11,9 +11,9 @@ const TEXT_ATTR = /`enum` and `pattern`[^\n]*`(attr: 'text'|attr=text|"attr": "t
 
 const skillDocs = () => fs.readdirSync(root, { withFileTypes: true })
   .filter(entry => entry.isDirectory() && fs.existsSync(path.join(root, entry.name, 'SKILL.md')))
-  .flatMap(entry => fs.readdirSync(path.join(root, entry.name))
+  .flatMap(entry => fs.readdirSync(path.join(root, entry.name), { recursive: true })
     .filter(file => file.endsWith('.md'))
-    .map(file => `${entry.name}/${file}`))
+    .map(file => path.join(entry.name, file)))
 
 test('every doc that shows an enum rule says to read enum and pattern as text', () => {
   const docs = skillDocs().filter(file => ENUM_RULE.test(read(file)))
