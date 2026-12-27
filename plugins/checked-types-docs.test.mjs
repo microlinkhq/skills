@@ -8,7 +8,13 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8')
 
 const ENUM_RULE = /\[['"]enum['"]|type\.0=enum/
 const TEXT_ATTR = /`enum` and `pattern`[^\n]*`(attr: 'text'|attr=text|"attr": "text")`/
-const KEYLESS_SEARCH = /a search \(`EINTEGRATION`\)[^.]*`reason: "api_key_required"`|`reason: "api_key_required"`[^.]*a search \(`EINTEGRATION`\)/
+const SKIPPED_ATTRS = /attr(: '|=|": ")markdown['"]?`? and `"?attr(: '|=|": ")json['"]?`? skip the check/
+const OLD_SERVER_PATTERN = /older than `@microlink\/mcp` 3\.4\.3 refuses the list of `enum`: write it there as `\[['"]pattern['"], ['"]\^\(S\|M\)\$['"]\]`/
+const KEYLESS_SEARCH = /Without an API key, a search \(`EINTEGRATION`\) has `reason: "api_key_required"`|`reason: "api_key_required"` means [^.]*a search \(`EINTEGRATION`\) ran without a key/
+const WITHOUT_KEY = /without (a|an API) key/i
+
+const saysKeylessSearchNeedsUpgrade = text => text.split(/\.\s/).some(sentence =>
+  sentence.includes('`reason: "upgrade_required"`') && sentence.includes('`EINTEGRATION`') && WITHOUT_KEY.test(sentence))
 
 const skillDocs = () => fs.readdirSync(root, { withFileTypes: true })
   .filter(entry => entry.isDirectory() && fs.existsSync(path.join(root, entry.name, 'SKILL.md')))
@@ -16,14 +22,21 @@ const skillDocs = () => fs.readdirSync(root, { withFileTypes: true })
     .filter(file => file.endsWith('.md'))
     .map(file => path.join(entry.name, file)))
 
-test('every doc that shows an enum rule says to read enum and pattern as text', () => {
-  const docs = skillDocs().filter(file => ENUM_RULE.test(read(file)))
-  assert.notDeepEqual(docs, [])
-  assert.deepEqual(docs.filter(file => !TEXT_ATTR.test(read(file))), [])
+const enumDocs = () => skillDocs().filter(file => ENUM_RULE.test(read(file)))
+
+test('every doc that shows an enum rule says what enum and pattern check', () => {
+  assert.notDeepEqual(enumDocs(), [])
+  assert.deepEqual(enumDocs().filter(file => !TEXT_ATTR.test(read(file))), [])
+  assert.deepEqual(enumDocs().filter(file => !SKIPPED_ATTRS.test(read(file))), [])
+})
+
+test('both skills that cover the MCP tools give the pattern for servers that refuse an enum list', () => {
+  for (const file of ['microlink/SKILL.md', 'microlink-mcp/SKILL.md']) assert.match(read(file), OLD_SERVER_PATTERN, file)
 })
 
 test('every doc that explains upgrade_required says a search without a key answers api_key_required', () => {
   const docs = skillDocs().filter(file => read(file).includes('`reason: "upgrade_required"`') && read(file).includes('`EINTEGRATION`'))
   assert.notDeepEqual(docs, [])
   assert.deepEqual(docs.filter(file => !KEYLESS_SEARCH.test(read(file))), [])
+  assert.deepEqual(docs.filter(file => saysKeylessSearchNeedsUpgrade(read(file))), [])
 })
