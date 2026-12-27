@@ -357,7 +357,7 @@ const report = await microlink.lighthouse('https://example.com', {
 
 ### search(query, options)
 
-Google as structured data. Requires `apiKey`. The argument is a query, not a URL. Operators (`site:`, `filetype:`, quotes) pass through. Browser and page options do not apply. `timeout`, `headers`, `signal` and `fetch` do, on every request the call makes (`next()`, `html()`, `markdown()` included). `detach` applies too: `true` waits for the results, and `next()`, `html()` and `markdown()` run in the background as well. With `{ webhook }`, a search that is not cached resolves `undefined`, so there is no page and no `next()`: ask for another page with the `page` option. The `html` and `markdown` options request nothing for it.
+Google as structured data. Requires `apiKey`. The argument is a query, not a URL. Operators (`site:`, `filetype:`, quotes) pass through. Browser and page options do not apply. `timeout`, `headers`, `signal` and `fetch` do, on every request the call makes (`next()`, `html()`, `markdown()` included). `detach` applies too: `true` waits for the results, and `next()`, `html()` and `markdown()` run in the background as well. With `{ webhook }`, a search that is not cached resolves `undefined`, so there is no page and no `next()`: ask for another page with the `page` option. The `html` and `markdown` options request nothing for it. On a cached page, `next()`, `html()` and `markdown()` resolve `undefined` when what they ask for is not cached.
 
 ```js
 const page = await microlink.search('Lotus Elise S2')
