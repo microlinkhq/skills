@@ -27,6 +27,7 @@ const FACTS = {
   'the code limit': /4,096 characters of code over all its functions \(`EINVALQUERY` over that\)/,
   'the run limits': /500ms and all of them 2s \(less when the request is short of time\), with 64MB of memory, up to 1,000 values and 2MB of them, and results of up to 100KB of JSON and 100 nested levels each, 2MB in total/,
   'a list leaves out the failed values': /a list leaves out the values that failed/,
+  'when a catch can drop its binding': /write `catch \{` with no binding, which works only when the handler does not read the error/,
   'attr json answers null': /`"?attr(=|: '|": ")json['"]?` answers `null`/
 }
 
@@ -59,4 +60,15 @@ test('both MCP skills say a type function without a key has no reason', () => {
   for (const file of ['microlink/SKILL.md', 'microlink-mcp/SKILL.md']) {
     assert.match(read(file), /a `type` function \(`ETYPE`\) or image dedupe \(`EDEDUPE`\) sent without a key has no `reason`/, file)
   }
+})
+
+const KEYED_TYPE = /type: (?:(?:async )?\(?\w+\)? =>|\['image', \{ dedupe: true)/
+const KEYLESS_CLIENT = /\bmicrolink\.\w+\(/
+
+test('every SDK example with a type that needs a key uses the keyed client', () => {
+  const examples = [...read('microlink/SKILL.md').matchAll(/```js\n([\s\S]*?)```/g)]
+    .map(([, code]) => code)
+    .filter(code => KEYED_TYPE.test(code))
+  assert.ok(examples.length >= 2)
+  assert.deepEqual(examples.filter(code => KEYLESS_CLIENT.test(code)), [])
 })
