@@ -37,10 +37,17 @@ for (const [fact, pattern] of Object.entries(FACTS)) {
   })
 }
 
-test('every error table names the code of a type function without a key', () => {
-  for (const file of ['microlink/SKILL.md', 'microlink-api/api-reference.md']) {
-    assert.match(read(file), /^\| (`ETYPE`|ETYPE )/m, file)
-  }
+const DATA_RULE_CODES = ['ETYPE', 'EDEDUPE', 'EEVALUATE']
+
+test('the SDK error table names every data rule that needs a key', () => {
+  const row = read('microlink/SKILL.md').split('\n').find(line => line.startsWith('| `ETYPE`'))
+  assert.deepEqual(DATA_RULE_CODES.filter(code => !row?.includes(`\`${code}\``)), [])
+})
+
+test('the HTTP error table has a row for each data rule code', () => {
+  const reference = read('microlink-api/api-reference.md')
+  const codes = [...DATA_RULE_CODES, 'EINVALQUERY']
+  assert.deepEqual(codes.filter(code => !new RegExp(`^\\| ${code} +\\|`, 'm').test(reference)), [])
 })
 
 test('both MCP skills say a type function without a key has no reason', () => {
