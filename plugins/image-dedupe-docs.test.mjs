@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
+import { skillDocs } from './skill-docs.mjs'
 import { REPO_ROOT } from './sync.mjs'
 
 const read = file => fs.readFileSync(path.join(REPO_ROOT, file), 'utf8')
@@ -16,12 +17,7 @@ const FACTS = {
   'images past the limit stay': /compares 50 images at most: the rest stay/
 }
 
-const dedupeDocs = () => fs.readdirSync(REPO_ROOT, { withFileTypes: true })
-  .filter(entry => entry.isDirectory() && fs.existsSync(path.join(REPO_ROOT, entry.name, 'SKILL.md')))
-  .flatMap(entry => fs.readdirSync(path.join(REPO_ROOT, entry.name), { recursive: true })
-    .filter(file => file.endsWith('.md'))
-    .map(file => path.join(entry.name, file)))
-  .filter(file => DEDUPE_OPTION.test(read(file)))
+const dedupeDocs = () => skillDocs().filter(file => DEDUPE_OPTION.test(read(file)))
 
 test('the SDK and HTTP references both document image dedupe', () => {
   const docs = dedupeDocs()

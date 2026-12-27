@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 
+import { skillDocs } from './skill-docs.mjs'
+
 const root = path.join(import.meta.dirname, '..')
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
 
@@ -16,12 +18,6 @@ const WITHOUT_KEY = /without (a|an API) key/i
 
 const saysKeylessSearchNeedsUpgrade = text => text.split(/\.\s/).some(sentence =>
   sentence.includes('`reason: "upgrade_required"`') && sentence.includes('`EINTEGRATION`') && WITHOUT_KEY.test(sentence))
-
-const skillDocs = () => fs.readdirSync(root, { withFileTypes: true })
-  .filter(entry => entry.isDirectory() && fs.existsSync(path.join(root, entry.name, 'SKILL.md')))
-  .flatMap(entry => fs.readdirSync(path.join(root, entry.name), { recursive: true })
-    .filter(file => file.endsWith('.md'))
-    .map(file => path.join(entry.name, file)))
 
 const enumDocs = () => skillDocs().filter(file => ENUM_RULE.test(read(file)))
 

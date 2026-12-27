@@ -148,7 +148,7 @@ Each `data.<field>` key is a field on `data`. Rule properties:
 | `selector` | `querySelector`. One selector, or several via `selector.0`, `selector.1` |
 | `selectorAll` | `querySelectorAll` — result is an array. Same list form as `selector` |
 | `attr` | HTML attribute, or `html`, `outerHTML`, `text`, `markdown`, `val`. A list reads several attributes. An object nests more rules. |
-| `type` | `auto`, `string`, `number`, `boolean`, `date`, `url`, `image`, `audio`, `video`, `email`, `phone`, `price`, `enum`, `range`, `pattern`, `ip`, `lang`, `logo`, `object`, `regexp`, `author`, `description`, `publisher`, `title` |
+| `type` | `auto`, `string`, `number`, `boolean`, `date`, `url`, `image`, `audio`, `video`, `email`, `phone`, `price`, `enum`, `range`, `pattern`, `ip`, `lang`, `logo`, `object`, `regexp`, `author`, `description`, `publisher`, `title`, or your own function as text |
 | `evaluate` | JavaScript expression in the page. Sent as plain text: the API firewall blocks a catch with a binding such as `catch (err) {`, so write `catch {` with no binding, which works only when the handler does not read the error |
 
 `type=url` returns a URL string. `type=image`, `audio`, `video`, and `logo` return an asset.
@@ -163,6 +163,8 @@ Types with options go as `type.0` and `type.1`:
 | `pattern` | `type.0=pattern`, `type.1=^SKU-\d+$` (URL-encoded) | The text, when the RE2 regular expression matches |
 
 No match is `null`. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `enum` and `pattern` check what `attr` reads, HTML by default: to check the text of an element, use `attr=text`. `attr=markdown` and `attr=json` skip the check, so the value comes back as it is.
+
+`type` also takes your own function as text, such as `data.price.attr=text` with `data.price.type=value => Number(value.slice(1))` (URL-encoded). It gets what `attr` reads as a string, HTML by default, once per match with `selectorAll`, and returns the final one, or `null` to reject it. It needs an API key (`ETYPE` without one; the free one works), and it must be an arrow or a function expression, `async` or not, that uses nothing from outside. It has plain JavaScript only, with no `fetch`, `require` or `process`. A request takes 4,096 characters of code over all its functions (`EINVALQUERY` over that). At run time each value gets 500ms and all of them 2s (less when the request is short of time), with 64MB of memory, up to 1,000 values and 2MB of them, and results of up to 100KB of JSON and 100 nested levels each, 2MB in total: past a limit, the value fails. When it fails, the field is `null`, a list leaves out the values that failed, and the body says why in `warnings`, next to `data`, by query parameter. It is `EINVALQUERY` next to `evaluate`, with `attr=markdown`, on a rule with nested rules and in `page.extract` inside a function; `attr=json` answers `null`. It travels as plain text: the API firewall blocks `catch (error) {`, so write `catch {` with no binding, which works only when the handler does not read the error.
 
 ### Single value
 
