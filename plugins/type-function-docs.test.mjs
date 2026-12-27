@@ -2,16 +2,21 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
+import { skillDocs } from './skill-docs.mjs'
 import { REPO_ROOT } from './sync.mjs'
 
 const read = file => fs.readFileSync(path.join(REPO_ROOT, file), 'utf8')
 
-const DOCS = [
+const TYPE_RULE = /\[['"]enum['"]|type\.0=enum/
+
+const KNOWN_DOCS = [
   'microlink/SKILL.md',
   'microlink-api/SKILL.md',
   'microlink-api/api-reference.md',
   'microlink-mcp/SKILL.md'
 ]
+
+const typeRuleDocs = () => [...new Set([...KNOWN_DOCS, ...skillDocs().filter(file => TYPE_RULE.test(read(file)))])]
 
 const FACTS = {
   'the function gets what attr reads, HTML by default': /gets what `attr` reads as a string, HTML by default/,
@@ -33,7 +38,7 @@ const typeFunctionText = file => read(file).split('\n')
 
 for (const [fact, pattern] of Object.entries(FACTS)) {
   test(`every doc on a type function says ${fact}`, () => {
-    assert.deepEqual(DOCS.filter(file => !pattern.test(typeFunctionText(file))), [])
+    assert.deepEqual(typeRuleDocs().filter(file => !pattern.test(typeFunctionText(file))), [])
   })
 }
 
