@@ -454,10 +454,10 @@ Result: `{ isFulfilled, value, logging, profiling }`. A throw still resolves: `i
 
 | | Free API key | Paid |
 | --- | --- | --- |
-| Timeout | 15s | 60s |
+| Timeout | 10s | 30s to 90s, by plan, custom on Enterprise |
 | Memory | 64 MB | 128 MB |
 | Code size | 5120 bytes | unlimited |
-| Concurrency | 2 concurrent requests | unlimited |
+| Concurrency | 2 concurrent requests | 5 to 100, by plan, custom on Enterprise |
 | Outgoing requests | same origin only | unrestricted |
 
 Limit errors resolve with `isFulfilled: false`: `TimeoutError`, `CpuTimeError`, `MemoryError`, `CodeSizeError`, `OutgoingRequestError`. Syntax is `EINVALFUNCTION`. A runtime throw is `EINVALEVAL`. A call with no API key rejects with `EFUNCTION`.
@@ -482,7 +482,7 @@ Any URL product takes these alongside its own keys. `search` does not, except `t
 - `waitUntil` `<string | string[]>` — `'auto'` (default), `'load'`, `'domcontentloaded'`, `'networkidle0'`, `'networkidle2'`.
 - `waitForSelector` `<string>` — wait until this CSS selector exists.
 - `waitForTimeout` `<number>` — milliseconds. Prefer `waitForSelector`. The API also accepts a duration string such as `'3s'`.
-- `timeout` `<number>` — milliseconds for the whole request. Default about 30s free, 60s pro. The API also accepts `'30s'`.
+- `timeout` `<number>` — milliseconds for the whole request. Defaults to the plan maximum: 30s free, 30s to 90s paid, by plan, custom on Enterprise. A `detach` request gets 5 minutes instead. The API also accepts `'30s'`.
 - `click` `<string | string[]>` — click these selectors before the product runs.
 - `scroll` `<string>` — scroll to this selector.
 - `scripts` / `modules` / `styles` `<string | string[]>` — inject script, `<script type="module">`, or CSS. Inline source or an absolute URL.
@@ -557,9 +557,9 @@ await microlink.markdown('https://x.com/some/article', {
 ```
 
 - Free: `https://api.microlink.io` — no key, 5 requests per day
-- Pro: `https://pro.microlink.io` — set `apiKey` (or `endpoint` to override). A free development key gets 25 requests per day; paid plans start at 45,500 per month
+- Pro: `https://pro.microlink.io` — set `apiKey` (or `endpoint` to override). A free development key gets 5 requests per day; paid plans start at 2,000 per month
 
-A key sent to `api.microlink.io` returns `EPRO`. `x-pricing-plan` is `free` or `pro`. Free responses include `x-rate-limit-limit`, `x-rate-limit-remaining`, and `x-rate-limit-reset` (UTC epoch seconds). HTTP 429 is `ERATE` (quota spent) or `ECONCURRENCY` (the free endpoint and free key run 2 requests at once; wait a second and retry). Paid plans run as many parallel requests as the quota allows.
+A key sent to `api.microlink.io` returns `EPRO`. `x-pricing-plan` is `free` or `pro`. Free responses include `x-rate-limit-limit`, `x-rate-limit-remaining`, and `x-rate-limit-reset` (UTC epoch seconds). HTTP 429 is `ERATE` (quota spent) or `ECONCURRENCY` (the free endpoint and free key run 2 requests at once; wait a second and retry). Paid plans run 5 to 100 requests at once by plan (custom on Enterprise), and more than that is also `ECONCURRENCY`. A `detach` background run takes no slot.
 
 Never expose `apiKey` in client-side code. Proxy through a server (`microlinkhq/proxy` or `microlinkhq/edge-proxy`).
 
@@ -584,7 +584,7 @@ try {
 | `EAUTH` | API key is invalid |
 | `ERATE` | Quota spent. Wait for `x-rate-limit-reset` or use a key |
 | `EINVALURL` | URL must be a WHATWG URL with `http` or `https` |
-| `EBRWSRTIMEOUT` / `ETIMEOUT` | Simplify the page, or raise `timeout` (pro: up to 60s) |
+| `EBRWSRTIMEOUT` / `ETIMEOUT` | Simplify the page. `timeout` already defaults to the plan maximum, so drop a lower one, move to a bigger plan (up to 90s, custom on Enterprise), or use `detach` (5 minutes) |
 | `EPRO` | The key went to `api.microlink.io`. Send it to `pro.microlink.io` |
 | `EHEADERS` / `EPROXY` / `ETTL` / `ESTTL` / `EFILENAME` / `EINTEGRATION` | That option needs an API key (`apiKey` → `pro.microlink.io`); a free development key works |
 | `ENETWORK` | `network` needs an API key (`apiKey` → `pro.microlink.io`); a free development key works |
@@ -738,7 +738,7 @@ On the local server, make the call first: a key may be saved already, and you ca
 
 A failed login ends the session: follow its `hint` (`no_api_keys`: create a key first; `config_write_failed`: make the config path writable).
 
-On the local server, no account yet, and a call answered that it needs a key or a pro plan: offer the free development key first, from dashboard Sign up (`https://dashboard.microlink.io/signup`), then `microlink_login`. Buy a plan only when its 25 requests per day are not enough:
+On the local server, no account yet, and a call answered that it needs a key or a pro plan: offer the free development key first, from dashboard Sign up (`https://dashboard.microlink.io/signup`), then `microlink_login`. Buy a plan only when its 5 requests per day are not enough:
 
 1. `microlink_list_plans` — pick a `planId`
 2. `microlink_create_checkout_session` — `planId`; optional `label`, `idempotencyKey`. `email` is rejected.

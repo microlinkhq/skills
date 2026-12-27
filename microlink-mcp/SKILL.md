@@ -21,7 +21,7 @@ npx -y @microlink/mcp
 
 Optional global: `npm install -g @microlink/mcp` then `microlink-mcp`.
 
-The keyless endpoint gives 5 requests/day; a free development key gives 25/day. Keys come from the dashboard: `microlink_login` saves one, checkout saves a bought one. Pricing: [microlink.io/#pricing](https://microlink.io/#pricing).
+The keyless endpoint gives 5 requests/day; a free development key gives 5/day. Keys come from the dashboard: `microlink_login` saves one, checkout saves a bought one. Pricing: [microlink.io/#pricing](https://microlink.io/#pricing).
 
 ## Client Config
 

@@ -12,7 +12,7 @@ Parameter names accept `camelCase` and `snake_case`. Nested options use dots (`s
 ## Endpoints
 
 - Free: `https://api.microlink.io` — no key, 5 requests per day
-- Pro: `https://pro.microlink.io` — `x-api-key` request header. A free development key gets 25 requests per day; paid plans start at 45,500 requests per month
+- Pro: `https://pro.microlink.io` — `x-api-key` request header. A free development key gets 5 requests per day; paid plans start at 2,000 requests per month
 
 ```bash
 curl -G "https://api.microlink.io" \
@@ -278,10 +278,10 @@ Prefix the code with `lz#`, `gz#`, or `br#` when the source is compressed. Throw
 
 | | Free API key | Paid |
 | --- | --- | --- |
-| Timeout | 15s | 60s |
+| Timeout | 10s | 30s to 90s, by plan, custom on Enterprise |
 | Memory | 64 MB | 128 MB |
 | Code size | 5120 bytes | unlimited |
-| Concurrency | 2 concurrent requests | unlimited |
+| Concurrency | 2 concurrent requests | 5 to 100, by plan, custom on Enterprise |
 | Outgoing requests | same origin only | unrestricted |
 
 Resource errors: `TimeoutError`, `CpuTimeError`, `MemoryError`, `CodeSizeError`, `OutgoingRequestError`. Function errors: `EFUNCTION` (no API key), `EINVALFUNCTION` (syntax), `EINVALEVAL` (runtime).
@@ -314,7 +314,7 @@ Common codes: `EAUTH`, `ERATE`, `EINVALURL`, `EBRWSRTIMEOUT`, `EPRO`, `ETIMEOUT`
 
 ## Rate Limit
 
-Quota follows the endpoint ([rate limit](https://microlink.io/docs/api/basics/rate-limit)). Keyless is 5 requests per day. A free development key is 25 per day. Paid plans start at 45,500 per month. HTTP 429 with `ERATE` means the quota is spent: wait for the reset, or upgrade. The free endpoint and the free key also run at most 2 requests at once (per IP without a key, per key with one); above that they answer 429 with `ECONCURRENCY` even with quota left, so wait a second and retry. Paid plans run as many parallel requests as the quota allows.
+Quota follows the endpoint ([rate limit](https://microlink.io/docs/api/basics/rate-limit)). Keyless is 5 requests per day. A free development key is 5 per day. Paid plans start at 2,000 per month. HTTP 429 with `ERATE` means the quota is spent: wait for the reset, or upgrade. The free endpoint and the free key also run at most 2 requests at once (per IP without a key, per key with one); above that they answer 429 with `ECONCURRENCY` even with quota left, so wait a second and retry. Paid plans run 5 to 100 requests at once by plan (custom on Enterprise), and more than that gets the same 429 `ECONCURRENCY`. A `detach` background run takes no slot.
 
 Free responses include the current window:
 
@@ -328,7 +328,7 @@ Free responses include the current window:
 
 Start here when the free endpoint returns `ERATE` (HTTP 429) and the free key's quota is not enough. `EHEADERS`, `EPROXY`, `EPROXYNEEDED`, `ETTL`, `ESTTL`, `EFILENAME` and `EINTEGRATION` only need a key: a free development key (`https://dashboard.microlink.io/signup`) fixes them, so offer that and retry on `pro.microlink.io` before a paid plan. An `EPROXYNEEDED` that comes back with a key is not about the plan: the proxy could not get past. `EPRO` is not about the plan: the key went to `api.microlink.io`, so send it to `pro.microlink.io`. Checkout is `https://dashboard.microlink.io`. The secret is emailed. It is never in these responses. `keyId` is only a handle.
 
-1. List plans. `limit` is the monthly request quota. `price` is minor units (`3900` + `eur` is €39.00).
+1. List plans. `limit` is the monthly request quota. `price` is minor units (`1900` + `usd` is $19.00).
 
 ```bash
 curl "https://dashboard.microlink.io/api/v1/plans"
@@ -337,7 +337,7 @@ curl "https://dashboard.microlink.io/api/v1/plans"
 ```json
 {
   "plans": [
-    { "id": "kz3osw", "limit": 45500, "price": 3900, "currency": "eur" }
+    { "id": "4qhw8f", "limit": 2000, "price": 1900, "currency": "usd" }
   ]
 }
 ```
@@ -348,7 +348,7 @@ curl "https://dashboard.microlink.io/api/v1/plans"
 curl -X POST "https://dashboard.microlink.io/api/v1/checkout/sessions" \
   -H "content-type: application/json" \
   -H "idempotency-key: $IDEMPOTENCY_KEY" \
-  -d '{"email":"you@example.com","planId":"kz3osw","label":"default"}'
+  -d '{"email":"you@example.com","planId":"4qhw8f","label":"default"}'
 ```
 
 The JSON includes `checkoutUrl` and `sessionId`. An unknown `planId` is HTTP 400. An email that already has a subscription adds a key and can still return `checkoutUrl` when that extra key needs payment.
