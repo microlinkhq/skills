@@ -267,6 +267,14 @@ Five types check or parse the value, and in TypeScript they set the type of the 
 
 No match is `null`, and `selectorAll` answers a list of the matches. `enum`, `range` and `pattern` without their options are `EINVALQUERY`. `enum` and `pattern` check what `attr` reads, HTML by default: to check the text of an element, use `attr: 'text'`. `attr: 'markdown'` and `attr: 'json'` skip the check. An MCP server older than `@microlink/mcp` 3.4.3 refuses the list of `enum`: write it there as `['pattern', '^(S|M)$']`.
 
+`['image', { dedupe: true }]` drops repeated images from a list: the largest copy of each stays. It answers URL strings, not assets, and so does `['image', { dedupe: false }]`. It needs an `apiKey` (the free one works, else `EDEDUPE`), `selectorAll` without `evaluate`, and an `attr` that reads the URL, such as `src`. A rule with `selector`, `markdown`, nested rules, or inside `page.extract` is `EINVALQUERY`. A request compares 50 images at most; an image it cannot compare, such as an SVG or an animation, stays in the list.
+
+```js
+const { photos } = await microlink.extract('https://commons.wikimedia.org/wiki/File:Example.jpg', {
+  photos: { selectorAll: '#file img, .filehistory img', attr: 'src', type: ['image', { dedupe: true }] }
+})
+```
+
 A rule needs `selector`, `selectorAll`, or `evaluate`, or `attr` alone to serialize the whole page. A field that is `rule[]` uses the first rule that yields a value. `page.extract(rules)` takes this same object.
 
 ```js

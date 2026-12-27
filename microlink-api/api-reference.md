@@ -48,6 +48,8 @@ Custom data extraction using CSS selectors. Each key defines a field name, value
 
 `type=url` returns a URL string. `type=image`, `audio`, `video`, and `logo` return an asset (`url`, `type`, `size`, `size_pretty`, `width`, `height`).
 
+`type.0=image` with `type.1.dedupe=true` keeps the largest copy of each image in a list and returns URL strings, not assets. It needs an API key (`EDEDUPE`), `selectorAll` without `evaluate`, and an `attr` that reads the URL. A rule with `selector`, `markdown`, or nested rules is `EINVALQUERY`, and so is `page.extract` inside a function. A request compares 50 images at most; an image it cannot compare, such as an SVG or an animation, stays.
+
 `type=phone` returns a list of phone numbers in international format, or `null`. Numbers written without `+` need a country: `type.0=phone` with `type.1.country=US`, or up to 5 as `type.1.country.0=US`, `type.1.country.1=ES`. The first country that accepts a number wins.
 
 Types with options go as `type.0` and `type.1`:
