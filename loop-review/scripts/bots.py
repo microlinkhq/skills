@@ -9,6 +9,12 @@ before it. Each one's check run on the head
 decides, not its reviews: a bot's reply in a thread is a review on the head too,
 written without reviewing it. Any other bot that reviewed is listed as untracked.
 
+LOOP_REVIEW_ASK_BOTS names the bots that may be asked for a review, by login and
+separated by commas. Unset or empty, it is every bot in REVIEW_BOTS except the ones
+in NOT_ASKED_BY_DEFAULT (CodeRabbit). A login that is not in REVIEW_BOTS is blocked.
+A bot it leaves out is asked only while its latest verdict requests changes, which a
+ruleset can require cleared.
+
 States, one BOT line each:
 
   reviewed   its check on the head completed and reviewed the commit
@@ -25,6 +31,10 @@ States, one BOT line each:
   unavailable  it skipped or missed the head, and its latest limit notice says its
              subscription lapsed (SUBSCRIPTION_LAPSED): it reviews only what a free
              tier allows, so it is not waited for or asked; its threads still count
+  optional   it skipped or missed the head, LOOP_REVIEW_ASK_BOTS leaves it out, and
+             its latest verdict does not request changes: it is not waited for or
+             asked, not even for a check about to appear; its threads still count. An ask
+             a person posted on the head makes it asked until it is answered or expires
   untracked  a bot this script does not know: its threads are all there is
 
 After a skipped or missing bot, one of:
@@ -50,8 +60,8 @@ command that approves (CodeRabbit resolves its threads and approves):
 STATUS=reviewed (exit 0) when no known bot is running, asked, approving, skipped
 or missing, and none has an APPROVE to post.
 STATUS=pending (exit 3) otherwise. --wait polls while a bot is running, asked or approving,
-and while a bot is missing for the first MISSING_GRACE_SECONDS (a check appears
-seconds after a push), for at most that many seconds.
+and while a bot is missing (not optional) for the first MISSING_GRACE_SECONDS (a
+check appears seconds after a push), for at most that many seconds.
 STATUS=closed (exit 0) when the pull request is no longer open.
 STATUS=unsupported (exit 0) on GitLab, whose review bots post no checks.
 STATUS=blocked (exit 2) with a REASON when a command fails, or gets no answer in
@@ -75,6 +85,9 @@ REVIEW_BOTS = {
     'cursor[bot]': dict(app='cursor', check='Cursor Bugbot', reviewed_conclusions=('success', 'neutral'),
                         review_title=re.compile(r'^Bugbot Review$'), commands=('bugbot run', 'cursor review')),
 }
+NOT_ASKED_BY_DEFAULT = ('coderabbitai[bot]',)
+DEFAULT_ASK_BOTS = frozenset(REVIEW_BOTS) - frozenset(NOT_ASKED_BY_DEFAULT)
+ASK_BOTS = frozenset(login.strip() for login in os.environ.get('LOOP_REVIEW_ASK_BOTS', '').split(',') if login.strip()) or DEFAULT_ASK_BOTS
 SKIPPED_TITLE = re.compile(r'\b(rate[ -]?limit\w*|skipped|paused|cancell?ed|no changes)\b', re.IGNORECASE)
 CANCELLED_SUMMARY = re.compile(r'\bcancell?ed\b', re.IGNORECASE)
 RATE_LIMIT_REPLY = re.compile(r'rate[ -]?limit', re.IGNORECASE)
@@ -223,9 +236,14 @@ def check_state(bot, check):
     return ('reviewed' if reviewed_commit(bot, check) else 'skipped'), detail
 
 
-def approval_state(login, bot, reviews, comments, moment):
+def blocking_verdict(login, reviews):
     verdict = latest([review for review in reviews if login_of(review) == login and review.get('state') in VERDICTS], 'submitted_at')
-    if not verdict or verdict['state'] != 'CHANGES_REQUESTED':
+    return verdict if verdict and verdict['state'] == 'CHANGES_REQUESTED' else None
+
+
+def approval_state(login, bot, reviews, comments, moment):
+    verdict = blocking_verdict(login, reviews)
+    if verdict is None:
         return None
     approval = latest(requests(comments, (bot['approve'],)), 'created_at')
     if approval is None or approval['created_at'] <= (verdict.get('submitted_at') or ''):
@@ -264,6 +282,8 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, 
     answered = asked_since_check and reply is not None and answers(reply, ask)
     if asked_since_check and not answered and (moment - parse_time(ask['created_at'])).total_seconds() <= ASK_EXPIRY_SECONDS:
         return {**result, 'state': 'asked'}
+    if login not in ASK_BOTS and blocking_verdict(login, reviews) is None:
+        return {**result, 'state': 'optional'}
     if len(spent_asks(asks, replies, asks_since(checks, pushed_at))) >= MAX_ASKS_PER_HEAD:
         return result
     return {**result, 'retry': retry_seconds(reply, notices, moment), 'ask': bot['commands'][0]}
@@ -379,6 +399,12 @@ def parse_args(argv):
     raise Blocked('usage: bots.py <PR> [--wait <seconds>]')
 
 
+def require_known(logins):
+    unknown = sorted(logins - REVIEW_BOTS.keys())
+    if unknown:
+        raise Blocked(f"LOOP_REVIEW_ASK_BOTS names an unknown bot: {', '.join(unknown)} (known: {', '.join(REVIEW_BOTS)})")
+
+
 def main(argv):
     try:
         ref, wait_seconds = parse_args(argv)
@@ -390,6 +416,7 @@ def main(argv):
         if pull['state'] != 'OPEN':
             print(f"STATE={pull['state']}\nSTATUS=closed")
             return 0
+        require_known(ASK_BOTS)
         pull = {**pull, 'pushed_at': first_check_suite(pr, pull['head']) or pull['committed_at']}
         text, code = report(pull['head'], poll(pr, pull, wait_seconds))
         print(text)
