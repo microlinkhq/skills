@@ -6,7 +6,7 @@ description: >-
   the ones named). Fixes one issue per pull request, has another agent review
   each one with the loop-review skill through Orca, which squash-merges it once
   every comment is addressed. With a goal and no issues to work on, it files
-  them itself, and keeps filing until the goal's check passes. What needs a
+  them itself, and files more while the goal's check still fails, for up to three more rounds. What needs a
   person's decision is parked with a recommendation and the run moves on. Use
   when the user invokes /autonomous.
 disable-model-invocation: true
@@ -32,15 +32,15 @@ Run it from a checkout of the repository. Read what follows the command, and tak
 | Issue numbers or issue URLs, in any words around them (`/autonomous work on #231 and #232`) | those issues |
 | `issues` alone (`/autonomous issues`) | every open issue |
 | Any other words (`/autonomous make the Facebook proxy cheaper`) | that goal |
-| Nothing | the unfinished work of this chat, as a goal; with none, the goal saved in this checkout |
+| Nothing | the unfinished work of this chat, as a goal; with none, the goal or the scope saved in this checkout |
 
-With nothing after the command, no unfinished work in the chat and `run.mjs goal` printing no goal, say `Nothing to work on here. /autonomous issues works the open issues.` and stop. Never invent a goal. `--reviewer` picks the agent that reviews every pull request (`claude` by default); `orca agent installed --json` lists the ids.
+With nothing after the command, no unfinished work in the chat and `run.mjs goal` printing neither a goal nor any issue in `scope`, say `Nothing to work on here. /autonomous issues works the open issues.` and stop. Never invent a goal. `--reviewer` picks the agent that reviews every pull request (`claude` by default); `orca agent installed --json` lists the ids.
 
 `<skill-dir>` is the directory this `SKILL.md` was read from. `run.mjs` means `node <skill-dir>/scripts/run.mjs`, which prints JSON on success, and one `autonomous: <reason>` line with exit code 1 on failure. It keeps the goal, the scope, the review in progress, and how many times each pull request was reviewed, in `autonomous/state.json` under the checkout's git directory (`git rev-parse --git-path autonomous/state.json`), so none of it is lost when the conversation is compacted.
 
 ## Before the first unit
 
-1. `git status --porcelain` is empty. When the goal is this chat's unfinished work, first commit your own uncommitted changes to a branch of their own (never the default branch) and push it, with any commits you had not pushed: that branch is the first unit. Changes you did not make stop the run: say so, since every issue starts from a clean checkout.
+1. `git status --porcelain` is empty. When the goal is this chat's unfinished work, first commit your own uncommitted changes to a branch of their own (never the default branch), and move there any commits you had not pushed. Do not push yet: that branch is the first unit, and [Working from a goal](#working-from-a-goal) decides whether it may be public. Changes you did not make stop the run: say so, since every issue starts from a clean checkout.
 2. `gh auth status` or `glab auth status` passes for the forge of `origin`, and the repository takes issues (`gh issue list --limit 1` or `glab issue list` exits 0).
 3. `orca status` reports a reachable runtime, and the reviewer is in `orca agent installed --json`.
 4. The loop-review skill and the three skills it runs (code-review-and-quality, code-simplification, autopilot) are installed for the reviewer: `npx -y skills add microlinkhq/skills/loop-review`. `run.mjs review` finds loop-review under any name prefix in `~/.<reviewer>/skills`, `~/.agents/skills` or `~/.claude/skills`. Pass `--command` when it lives elsewhere.
@@ -59,14 +59,14 @@ If a check fails, stop and report which one.
 There is no queue yet. You make it from the goal, and you refill it from the gap between what is true now and what done means. Each unit is an issue, so the loop below works it like any other, and the forge remembers it across a compaction or a new session.
 
 1. Write "done when" as something you can check on the real thing, stated as the result the user wants: "Facebook requests cost fewer credits and lose no pages", not "the pull request is merged". A goal to fix something is not met by an explanation of it.
-2. `node <skill-dir>/scripts/run.mjs goal "<goal>" --done-when "<check>"`. It starts the scope empty.
+2. `node <skill-dir>/scripts/run.mjs goal "<goal>" --done-when "<check>"`. A new goal starts with an empty scope. A goal you read back with `run.mjs goal` is already set: skip items 1 to 3 and do not reword it, which would drop its units.
 3. Tell the user the goal and the done-when in two lines, and carry on without waiting.
-4. Split the goal into units that each fit one pull request or one finding. Search before filing: reuse an open issue that already covers a unit. Put them in the run with `node <skill-dir>/scripts/run.mjs scope --add <numbers>`. A branch or open pull request this chat already has is a unit too: give it an issue (reuse the one it closes), open its pull request if it has none, start the description with `Closes #<number>`, run `check-pr`, then review it (step 4).
+4. Split the goal into units that each fit one pull request or one finding. Search before filing: reuse an open issue that already covers a unit. Put them in the run with `node <skill-dir>/scripts/run.mjs scope --add <numbers>`. A branch or open pull request this chat already has is a unit too: give it an issue (reuse the one it closes), finish it on that branch with the tests step 2 asks for, push, open its pull request if it has none, start the description with `Closes #<number>`, run `check-pr`, then review it (step 4).
 5. An issue is public on a public repository. Never file or open a pull request for a unit that would expose an unfixed security problem, a customer, or anything private there: leave the change committed on a local branch, and put it first among the decisions in the final report.
 
 When `next` returns `next: null` with a `goal`, the run is not over. Check `goal.doneWhen` against the real thing. When it does not hold, file the units that close the gap, `scope --add` them in one call, and go on. It is over when the check passes, when only the user can move it, or when `scope --add` refuses because the units ran out too many times: then report what you measured. A finding that does not serve the goal is filed (step 6) and left out of the scope.
 
-When the check passes, run `node <skill-dir>/scripts/run.mjs scope --all` so the finished goal is not picked up again. Otherwise leave the goal saved: `/autonomous` in a new session reads it with `run.mjs goal`. Setting the same goal again keeps its units and allows new refills, so do that only when the user asks to go on.
+`next` shows `goal.refillsLeft`: at 0, file nothing more and report. When the check passes, run `node <skill-dir>/scripts/run.mjs goal --done`, so the finished goal is not picked up again and `next` has nothing left to hand out. Otherwise leave the goal saved: `/autonomous` in a new session reads it with `run.mjs goal`. Setting the same goal again keeps its units and allows new refills, so do that only when the user asks to go on.
 
 ## The loop
 
@@ -213,7 +213,7 @@ A message from the user during the run:
 
 - **Stop, wait, don't move:** stop at once, start nothing (no new review, agent or command that changes something), say where things stand, and end the turn. Go on only when the user says so. A reviewer already running owns its pull request and finishes on its own: say so.
 - **A question or a status request:** answer in a few lines, then carry on in the same turn.
-- **A new request:** file it as a unit, or answer it now when it takes a minute.
+- **A new request:** file it as a unit, and `scope --add` it when the run has a scope, or answer it now when it takes a minute.
 
 ## Final report
 

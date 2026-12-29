@@ -17,7 +17,7 @@ The copies under `plugins/microlink/skills/` come from the root folders. Edit th
 
 > `npx -y skills add microlinkhq/skills/autonomous`
 
-Works on its own until the job is done: a goal given in words, the unfinished work of the chat, or a repository's GitHub or GitLab issues (all of them, or the ones named). Fixes one issue per pull request, has another agent review each one with the loop-review skill through Orca, which squash-merges it once every comment is addressed. With a goal and no issues to work on, it files them itself, and keeps filing until the goal's check passes. What needs a person's decision is parked with a recommendation and the run moves on. Use when the user invokes /autonomous.
+Works on its own until the job is done: a goal given in words, the unfinished work of the chat, or a repository's GitHub or GitLab issues (all of them, or the ones named). Fixes one issue per pull request, has another agent review each one with the loop-review skill through Orca, which squash-merges it once every comment is addressed. With a goal and no issues to work on, it files them itself, and files more while the goal's check still fails, for up to three more rounds. What needs a person's decision is parked with a recommendation and the run moves on. Use when the user invokes /autonomous.
 
 Renamed from `resolve-issues`: remove the old one with `npx -y skills remove resolve-issues`. A run it left unfinished carries over.
 

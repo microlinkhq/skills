@@ -78,13 +78,14 @@ const ORCA_QUERY_TIMEOUT_MS = 10_000
 const CLOSING_LOOKUP_CONCURRENCY = 8
 const MAX_LAUNCH_FAILURES = 3
 const MAX_GOAL_REFILLS = 3
+const MOVED_STATE = '[]\n'
 const POLL_MS = Number(process.env.AUTONOMOUS_POLL_MS ?? 30_000)
 const GIT_IN_PROGRESS = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'index.lock']
 const USAGE = `usage:
   run.mjs preflight
   run.mjs next
   run.mjs scope <issue number or url>... [--add] | --all
-  run.mjs goal [<goal> --done-when <check>]
+  run.mjs goal [<goal> --done-when <check> | --done]
   run.mjs check-pr <pull request url> <issue number>
   run.mjs review <pull request url> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
   run.mjs review-upstream <pull request url> <workspace> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
@@ -195,11 +196,17 @@ const moveFile = (from, to) => {
 
 const legacyOf = (gitDir, file) => resolvePath(gitDir, LEGACY_RUN_DIR, basename(file))
 
+const wasMoved = path => readFileSync(path, 'utf8') === MOVED_STATE
+
 const adoptLegacyFile = (gitDir, file) => {
   const legacy = legacyOf(gitDir, file)
   const current = resolvePath(gitDir, file)
-  if (!existsSync(legacy)) return
-  if (!existsSync(current)) return moveFile(legacy, current)
+  if (!existsSync(legacy) || (file === STATE_FILE && wasMoved(legacy))) return
+  if (!existsSync(current)) {
+    moveFile(legacy, current)
+    if (file === STATE_FILE) writeFileSync(legacy, MOVED_STATE)
+    return
+  }
   if (file === STATE_FILE) {
     throw new Failure(`a resolve-issues run wrote ${legacy} after ${current} was made: let it finish, remove the resolve-issues skill, then keep one of the two files and delete the other`)
   }
@@ -530,7 +537,7 @@ const next = async () => {
   return {
     repo,
     next: chosen,
-    ...(state.goal && { goal: publicGoal(state.goal) }),
+    ...(state.goal && { goal: { ...publicGoal(state.goal), refillsLeft: refillsLeft(state.goal) } }),
     ...(state.scope && { scope: state.scope, notOpen }),
     ...(resumed && { resumed: true, dirty }),
     ...(setAside && { setAside }),
@@ -542,9 +549,14 @@ const next = async () => {
 
 const publicGoal = ({ text, doneWhen }) => ({ text, doneWhen })
 
-const setGoal = (words, doneWhen) => {
+const setGoal = (words, { 'done-when': doneWhen, done }) => {
   const { stateFile } = checkout()
   const state = readState(stateFile)
+  if (done) {
+    if (words.length || doneWhen !== undefined) throw new Failure('pass --done alone')
+    writeState(stateFile, { ...state, goal: null, scope: [] })
+    return { goal: null, scope: [] }
+  }
   if (!words.length && doneWhen === undefined) return { goal: state.goal && publicGoal(state.goal), scope: state.scope }
   if (words.length > 1) throw new Failure('quote the goal as one argument')
   const goal = { text: words[0]?.trim(), doneWhen: doneWhen?.trim() }
@@ -553,6 +565,8 @@ const setGoal = (words, doneWhen) => {
   writeState(stateFile, { ...state, goal, scope })
   return { goal, scope }
 }
+
+const refillsLeft = ({ refills = 0 }) => MAX_GOAL_REFILLS - refills
 
 const refill = goal => {
   if (!goal?.drained) return goal
@@ -1399,7 +1413,7 @@ const COMMANDS = {
   preflight: () => preflight(),
   next: () => next(),
   scope: (references, values) => setScope(references, values),
-  goal: (words, values) => setGoal(words, values['done-when']),
+  goal: (words, values) => setGoal(words, values),
   'check-pr': ([url, issue]) => checkPullRequest(url, issue),
   review: ([url], values) => review(url, values),
   'review-upstream': (args, values) => reviewUpstream(args, values),
@@ -1424,7 +1438,8 @@ const main = async () => {
       waiting: { type: 'boolean' },
       all: { type: 'boolean' },
       add: { type: 'boolean' },
-      'done-when': { type: 'string' }
+      'done-when': { type: 'string' },
+      done: { type: 'boolean' }
     }
   })
   const [subcommand, ...rest] = positionals
