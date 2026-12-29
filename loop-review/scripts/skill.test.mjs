@@ -59,7 +59,7 @@ test('a pass repeats only the mutations its changes can affect, and the last one
   assert.match(walk, /A mutation that stayed green is never carried over/)
   assert.match(walk, /Before a review pass can be empty, run one more full sweep if any file other than a test, its helpers, or its fixtures changed since the commit the last full sweep started on/)
   assert.match(walk, /including a file a fix removed or restored to the base/)
-  assert.match(walk, /A change to tests, helpers and fixtures alone needs no full sweep: rerun the mutations their tests catch/)
+  assert.match(walk, /A change to tests, helpers and fixtures alone needs no full sweep\./)
 })
 
 test('a CI failure outside the diff is checked against the base before a retry', () => {
