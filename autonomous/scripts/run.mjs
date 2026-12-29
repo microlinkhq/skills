@@ -56,6 +56,7 @@ import {
   styleInvocation,
   recordedIssues,
   summarizeQueue,
+  OUTAGE_GAP_SECONDS,
   UNREACHABLE_SECONDS,
   unrecordedPullRequest,
   unreviewedPullRequests
@@ -635,6 +636,8 @@ const refill = goal => {
   return { ...goal, refills, drained: false }
 }
 
+const refillOnceDone = ({ goal, running }) => (Object.keys(running).length ? goal : refill(goal))
+
 const setScope = (references, { all, add }) => {
   const { repo, stateFile } = checkout()
   if (all && (add || references.length)) throw new Failure('pass the issues to work on, or --all, not both')
@@ -648,7 +651,7 @@ const setScope = (references, { all, add }) => {
   const state = readState(stateFile)
   if (add && !state.scope) throw new Failure('there is no scope to add to: the run works on every open issue')
   const scope = add ? [...new Set([...state.scope, ...issues])] : issues
-  writeState(stateFile, { ...state, scope, goal: add ? refill(state.goal) : null })
+  writeState(stateFile, { ...state, scope, goal: add ? refillOnceDone(state) : null })
   return { scope }
 }
 
@@ -977,6 +980,7 @@ const startReview = ({ url, agent, command, retry }) => {
   if (!lost) {
     refuseRunningReview(state, key)
     refuseStoppedReview(state)
+    if (retry) throw new Failure(`${key} has no lost launch to retry: run review without --retry-launch`)
     refuseFullReviews(state)
   }
   if ((state.launchFailures ?? 0) >= MAX_LAUNCH_FAILURES) {
@@ -1203,8 +1207,11 @@ const pollReviewer = (context, review) => {
 
 const reviewStatus = (context, review) => ({ url: review.url, ...pollReviewer(context, review), terminal: readState(context.stateFile).running[review.url]?.terminal ?? null })
 
+const UNREADABLE_STATES = new Set(['unreachable', 'ambiguous'])
+
 const summarizeReviews = statuses => {
-  const final = statuses.find(status => status.final)
+  const finals = statuses.filter(status => status.final)
+  const final = finals.find(({ state }) => !UNREADABLE_STATES.has(state)) ?? finals[0]
   if (statuses.length === 1) return statuses[0]
   const reviewing = statuses.filter(status => status !== final).map(({ url }) => url)
   return final ? { ...final, reviewing } : { state: 'working', final: false, reviewing }
@@ -1221,8 +1228,10 @@ const reviewState = () => {
 }
 
 const recordFailure = (stateFile, review, error) => {
-  const failingSince = review.failingSince ?? Date.now()
-  updateRunning(stateFile, review.url, { failingSince })
+  const failedAt = Date.now()
+  const sameOutage = failedAt - (review.failedAt ?? 0) <= OUTAGE_GAP_SECONDS * 1000
+  const failingSince = (sameOutage && review.failingSince) || failedAt
+  updateRunning(stateFile, review.url, { failingSince, failedAt })
   const failingFor = (Date.now() - failingSince) / 1000
   const overCap = (Date.now() - review.startedAt) / 1000 > REVIEW_CAP_SECONDS
   return { url: review.url, state: 'unreachable', error: error.message, failingSeconds: Math.floor(failingFor), final: failingFor >= UNREACHABLE_SECONDS || overCap }
@@ -1232,7 +1241,7 @@ const pollTolerant = (context, review) => {
   const { stateFile } = context
   try {
     const status = reviewStatus(context, review)
-    if (review.failingSince) updateRunning(stateFile, review.url, { failingSince: undefined })
+    if (review.failingSince) updateRunning(stateFile, review.url, { failingSince: undefined, failedAt: undefined })
     return status
   } catch (error) {
     if (!(error instanceof Failure)) throw error

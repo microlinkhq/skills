@@ -67,14 +67,15 @@ There is no queue yet. You make it from the goal, and you refill it from the gap
 
 When `next` returns `next: null` with a `goal` and no `reviewing`, the run is not over. Check `goal.doneWhen` against the real thing. When it does not hold, file the units that close the gap, `scope --add` them in one call, and go on. It is over when the check passes, when only the user can move it, or when `scope --add` refuses because the units ran out too many times: then report what you measured. A finding that does not serve the goal is filed (step 6) and left out of the scope.
 
-`next` shows `goal.refillsLeft`: at 0, work the units left, file no more for the run, and report once `next` returns `next: null`. When the check passes, run `node <skill-dir>/scripts/run.mjs goal --done`, so the finished goal is not picked up again and `next` has nothing left to hand out. Otherwise leave the goal saved: `/autonomous` in a new session reads it with `run.mjs goal`. Setting the same goal again keeps its units and allows new refills, so do that only when the user asks to go on.
+`next` shows `goal.refillsLeft`: at 0, work the units left, file no more for the run, and report once `next` returns `next: null` without `reviewing`. When the check passes, run `node <skill-dir>/scripts/run.mjs goal --done`, so the finished goal is not picked up again and `next` has nothing left to hand out. Otherwise leave the goal saved: `/autonomous` in a new session reads it with `run.mjs goal`. Setting the same goal again keeps its units and allows new refills, so do that only when the user asks to go on.
 
 ## The loop
 
 Reviews run beside the work: up to two at once, each in its own workspace, while you fix the next issue here. Start a review, then go straight to step 1. Come back to a review when it finishes:
 
-- Before every `next`, and after each commit, run `review-wait --max-seconds 0`. It answers at once. When it says `final: true`, act on that review first (from `review-stop` in step 4): a finished pull request is worth more than a new one.
+- Before every `next`, and after each commit, run `review-wait --max-seconds 0`. It answers at once. When it says `final: true` and names a `url`, act on that review first (from `review-stop` in step 4): a finished pull request is worth more than a new one.
 - When `review` refuses because two are running, or `next` returns `next: null` with `reviewing`, there is nothing to start: run `review-wait` until one is final.
+- "Stop the run", wherever these steps say it, means start nothing new: still wait for the other review and act on it, unless Orca is what failed, then report.
 - Act on one finished review at a time: `review-stop`, the verdict, `review-done`, and only then the next one.
 - When an issue would change the same code as a pull request in review, take it as one that needs a change still in an open pull request (step 1).
 

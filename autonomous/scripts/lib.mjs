@@ -50,6 +50,7 @@ export const CI_WAIT_CAP_SECONDS = 60 * 60
 export const STUCK_STARTING_SECONDS = 3 * 60
 export const STALLED_IDLE_SECONDS = 75 * 60
 export const UNREACHABLE_SECONDS = 5 * 60
+export const OUTAGE_GAP_SECONDS = 3 * 60
 export const ADOPT_WINDOW_SECONDS = 5 * 60
 
 const repoKey = (host, path) =>
