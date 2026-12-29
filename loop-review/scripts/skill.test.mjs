@@ -45,3 +45,18 @@ test('overlap and stub checks keep both sides', () => {
   assert.match(extra, /a renamed subcommand, a per-platform path, a failure the real tool reports, a version string/)
   assert.match(extra, /against the real program or its documentation, not against the code under test/)
 })
+
+test('a pass repeats only the mutations its changes can affect, and the last one repeats all', () => {
+  const walk = between('## Sibling walk', '## Review loop')
+  assert.match(walk, /The first review pass mutates every condition: a full sweep/)
+  assert.match(walk, /A later pass mutates only the conditions that changed since the last commit they were mutated on/)
+  assert.match(walk, /Before a review pass can be empty, run one more full sweep if any source file of the diff changed since the last one/)
+  assert.match(walk, /A mutation that stayed green is never carried over/)
+})
+
+test('a CI failure outside the diff is checked against the base before a retry', () => {
+  const autopilot = between('## Autopilot', '## Merge')
+  assert.match(autopilot, /look at the base before retrying the job or debugging it/)
+  assert.match(autopilot, /git log --oneline HEAD\.\.<BASE> -- <test file> <dependency manifests>/)
+  assert.match(autopilot, /Retry the job only when it prints nothing, and once for each head/)
+})
