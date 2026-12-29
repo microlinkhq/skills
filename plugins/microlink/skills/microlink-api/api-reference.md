@@ -312,7 +312,7 @@ Free responses carry the current window:
 | --------------- | ---------------------------- | ----------------------------------------------- |
 | EAUTH           | Invalid API key              | Check `x-api-key` header                        |
 | ERATE           | Daily rate limit reached     | Wait for reset or upgrade                       |
-| EBRWSRTIMEOUT   | Browser navigation timeout   | Reduce page complexity or increase timeout      |
+| EBRWSRTIMEOUT   | Browser work did not finish  | Reduce page complexity or increase timeout      |
 | EFATAL          | Generic failure              | Contact support with request `id`               |
 | EFATALCLIENT    | Network unreachable, or the API firewall rejected the request | If the body is a Cloudflare block page (403), the firewall rejected the expression: write `catch {` with no binding in `evaluate`, a `type` function, `scripts` or `modules` when the handler does not read the error. Otherwise check connectivity to the endpoint |
 | EFORBIDDENURL   | Forbidden IP range           | Only unicast IPs allowed                        |
