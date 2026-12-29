@@ -32,9 +32,9 @@ Run it from a checkout of the repository. Read what follows the command, and tak
 | Issue numbers or issue URLs, in any words around them (`/autonomous work on #231 and #232`) | those issues |
 | `issues` alone (`/autonomous issues`) | every open issue |
 | Any other words (`/autonomous make the Facebook proxy cheaper`) | that goal |
-| Nothing | the unfinished work of this chat, as a goal; with none, the goal or the scope saved in this checkout |
+| Nothing | the unfinished work of this chat, as a goal; with none, the run saved in this checkout |
 
-With nothing after the command, no unfinished work in the chat and `run.mjs goal` printing neither a goal nor any issue in `scope`, say `Nothing to work on here. /autonomous issues works the open issues.` and stop. Never invent a goal. `--reviewer` picks the agent that reviews every pull request (`claude` by default); `orca agent installed --json` lists the ids.
+With nothing after the command, run `run.mjs goal` first. It prints the run saved in this checkout: a `goal`, the issues in `scope`, or `unfinished: true` for a run over every open issue that has not ended. When the chat's unfinished work is that saved run, continue it as saved: setting its goal again in other words drops its units. With no unfinished work in the chat and no saved run, say `Nothing to work on here. /autonomous issues works the open issues.` and stop. Never invent a goal. `--reviewer` picks the agent that reviews every pull request (`claude` by default); `orca agent installed --json` lists the ids.
 
 `<skill-dir>` is the directory this `SKILL.md` was read from. `run.mjs` means `node <skill-dir>/scripts/run.mjs`, which prints JSON on success, and one `autonomous: <reason>` line with exit code 1 on failure. It keeps the goal, the scope, the review in progress, and how many times each pull request was reviewed, in `autonomous/state.json` under the checkout's git directory (`git rev-parse --git-path autonomous/state.json`), so none of it is lost when the conversation is compacted.
 
@@ -51,7 +51,7 @@ With nothing after the command, no unfinished work in the chat and `run.mjs goal
    - **Named issues:** `node <skill-dir>/scripts/run.mjs scope 231 232`. It refuses a reference that is not an issue of this repository: fix the list, or ask nothing and drop that reference, saying so in the final report.
    - **Every open issue:** `node <skill-dir>/scripts/run.mjs scope --all`, so a scope or goal left by an earlier run does not narrow this one.
    - **A goal:** follow [Working from a goal](#working-from-a-goal).
-   - **A saved goal or scope:** it is already set.
+   - **A saved run:** it is already set.
 
 If a check fails, stop and report which one.
 

@@ -1786,6 +1786,27 @@ test('closing a goal that was never set leaves the scope alone', t => {
   assert.deepEqual(state().scope, [2])
 })
 
+test('a drained goal that gets work back without filing it spends no refill', t => {
+  const { run, setState, state } = setup(t)
+  setState({ scope: [2], goal: { text: 'g', doneWhen: 'd', drained: true } })
+  assert.equal(run(['next'], GITLAB_NEXT).json.next.number, 2)
+  assert.equal(run(['scope', '--add', '1'], GITLAB_NEXT).status, 0)
+  assert.equal(state().goal.refills, undefined)
+})
+
+test('reading the goal says when a run over every open issue has not ended', t => {
+  const { run, setState } = setup(t)
+  const read = () => run(['goal'], GITLAB_NEXT).json
+  for (const record of [{ current: { issue: 2 } }, { review: { url: MR } }, { stopped: { url: MR } }]) {
+    setState({ scope: null, ...record })
+    assert.deepEqual(read(), { goal: null, scope: null, unfinished: true }, Object.keys(record)[0])
+    setState({ scope: [2], ...record })
+    assert.deepEqual(read(), { goal: null, scope: [2] }, Object.keys(record)[0])
+  }
+  setState({ scope: null })
+  assert.deepEqual(read(), { goal: null, scope: null })
+})
+
 test('an empty new folder does not hide the old state', t => {
   const { tree, run } = setup(t)
   mkdirSync(join(tree, '.git', 'resolve-issues'))

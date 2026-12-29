@@ -554,7 +554,7 @@ const next = async () => {
   const latest = readState(stateFile)
   refuseUnfinishedReview(latest)
   const pullRequests = Object.fromEntries(Object.entries(latest.pullRequests).filter(([url]) => open.has(url)))
-  const goal = latest.goal && !chosen && latest.scope?.length ? { ...latest.goal, drained: true } : latest.goal
+  const goal = latest.goal && latest.scope?.length && (!chosen || latest.goal.drained) ? { ...latest.goal, drained: !chosen } : latest.goal
   writeState(stateFile, { ...latest, goal, current: chosen && { issue: chosen.number, pickedAt: resumed ? state.current.pickedAt : Date.now() }, pullRequests })
   return {
     repo,
@@ -571,6 +571,8 @@ const next = async () => {
 
 const publicGoal = ({ text, doneWhen }) => ({ text, doneWhen })
 
+const hasUnfinishedIssueRun = ({ scope, current, review, stopped }) => scope === null && Boolean(current || review || stopped)
+
 const setGoal = (words, { 'done-when': doneWhen, done }) => {
   const { stateFile } = checkout()
   const state = readState(stateFile)
@@ -580,7 +582,9 @@ const setGoal = (words, { 'done-when': doneWhen, done }) => {
     writeState(stateFile, { ...state, goal: null, scope: [] })
     return { goal: null, scope: [] }
   }
-  if (!words.length && doneWhen === undefined) return { goal: state.goal && publicGoal(state.goal), scope: state.scope }
+  if (!words.length && doneWhen === undefined) {
+    return { goal: state.goal && publicGoal(state.goal), scope: state.scope, ...(hasUnfinishedIssueRun(state) && { unfinished: true }) }
+  }
   if (words.length > 1) throw new Failure('quote the goal as one argument')
   const goal = { text: words[0]?.trim(), doneWhen: doneWhen?.trim() }
   if (!goal.text || !goal.doneWhen) throw new Failure('pass the goal, and what proves it with --done-when')

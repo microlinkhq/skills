@@ -24,6 +24,8 @@ const CASES = [
   ['During a goal run `scope --add` refuses because the units ran out too many times.', 'final-report'],
   ['The user typed `/autonomous` in a new chat, and `run.mjs goal` prints a goal.', 'goal'],
   ['The user typed `/autonomous` in a new chat, and `run.mjs goal` prints no goal and `scope: [2]`.', 'named-issues'],
+  ['The user typed `/autonomous` in a new chat, and `run.mjs goal` prints no goal, `scope: null` and `unfinished: true`.', 'all-issues'],
+  ['The user typed `/autonomous` again in a chat whose unfinished work is the run saved in the checkout: `run.mjs goal` prints no goal and `scope: [2]`.', 'named-issues'],
   ['The chat\'s unfinished work fixes an unfixed security hole in a public repository, and it is uncommitted.', 'no-public-issue']
 ]
 
