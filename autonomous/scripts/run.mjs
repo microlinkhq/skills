@@ -78,6 +78,7 @@ const ORCA_QUERY_TIMEOUT_MS = 10_000
 const CLOSING_LOOKUP_CONCURRENCY = 8
 const MAX_LAUNCH_FAILURES = 3
 const MAX_GOAL_REFILLS = 3
+const MAX_PARALLEL_REVIEWS = 2
 const MOVED_STATE = '[]\n'
 const POLL_MS = Number(process.env.AUTONOMOUS_POLL_MS ?? 30_000)
 const GIT_IN_PROGRESS = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'index.lock']
@@ -92,7 +93,7 @@ const USAGE = `usage:
   run.mjs upstream
   run.mjs review-wait [--max-seconds <n>]
   run.mjs review-state
-  run.mjs review-stop [--abandon-launch]
+  run.mjs review-stop [<pull request url>] [--abandon-launch]
   run.mjs save-leftovers
   run.mjs review-done
   run.mjs settle <pull request url> [--waiting]`
@@ -260,7 +261,7 @@ const refuseReviewWorkspace = marker => {
 
 const treeContext = tree => ({ tree, gitPath: path => resolvePath(tree, runOrFail('git', ['rev-parse', '--git-path', path], tree)) })
 
-const EMPTY_STATE = { scope: null, goal: null, current: null, review: null, stopped: null, reviews: {}, pullRequests: {}, upstream: {} }
+const EMPTY_STATE = { scope: null, goal: null, current: null, running: {}, stopped: null, reviews: {}, pullRequests: {}, upstream: {} }
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -268,12 +269,24 @@ const readState = file => {
   if (!existsSync(file)) return { ...EMPTY_STATE }
   const saved = JSON.parse(readFileSync(file, 'utf8'))
   if (!isRecord(saved)) throw new Failure(`${file} is damaged (not a JSON object): inspect it before running again`)
-  return { ...EMPTY_STATE, ...saved }
+  const { review, ...state } = saved
+  return { ...EMPTY_STATE, ...state, running: { ...(review && { [review.url]: review }), ...state.running } }
 }
 
 const writeState = (file, state) => {
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`)
+}
+
+const runningReviews = state => Object.values(state.running)
+
+const withRunning = (state, review) => ({ ...state, running: { ...state.running, [review.url]: review } })
+
+const withoutRunning = (state, url) => ({ ...state, running: Object.fromEntries(Object.entries(state.running).filter(([key]) => key !== url)) })
+
+const updateRunning = (stateFile, url, fields) => {
+  const state = readState(stateFile)
+  writeState(stateFile, withRunning(state, { ...state.running[url], ...fields }))
 }
 
 const requireNoGitOperation = ({ tree, gitPath }) => {
@@ -468,8 +481,21 @@ const FORGE = {
   }
 }
 
-const refuseUnfinishedReview = state => {
-  if (state.review) throw new Failure(`the review of ${state.review.url} is still running: run review-wait, then review-stop`)
+const refuseRunningReview = (state, url) => {
+  if (state.running[url]) throw new Failure(`the review of ${url} is still running: run review-wait, then review-stop`)
+}
+
+const refuseReviewInCheckout = (state, checkoutTree) => {
+  const here = runningReviews(state).find(({ tree }) => !tree || tree === checkoutTree)
+  if (here) throw new Failure(`the review of ${here.url} is still running in this checkout: run review-wait, then review-stop`)
+}
+
+const refuseUnconfirmedLaunch = state => {
+  const pending = runningReviews(state).find(review => review.pending)
+  if (pending) throw new Failure(`the launch of the review of ${pending.url} is not confirmed: run review-wait and do what it says`)
+}
+
+const refuseStoppedReview = state => {
   if (state.stopped) {
     throw new Failure(`the review of ${state.stopped.url} stopped and was not acted on yet: act on its verdict (review-state shows it), clean the checkout, then run review-done`)
   }
@@ -479,15 +505,18 @@ const next = async () => {
   const context = checkout()
   const { tree, repo, forge, stateFile } = context
   const state = readState(stateFile)
-  refuseUnfinishedReview(state)
+  refuseStoppedReview(state)
+  refuseReviewInCheckout(state, tree)
+  refuseUnconfirmedLaunch(state)
   requireNoGitOperation(context)
+  const reviewing = Object.keys(state.running)
   const api = FORGE[forge]
   const [issues, closing, me] = await Promise.all([api.issues(tree, repo), api.closed(tree, repo), api.me(tree)])
   const pullRequestsCut = forge === 'github' && closing.length >= GITHUB_LIMIT
   const issuesCut = forge === 'github' && issues.length >= GITHUB_LIMIT
   const truncated = pullRequestsCut || issuesCut
   const listed = closing.map(({ url }) => url).filter(Boolean).map(pullRequestKey)
-  const open = new Set(pullRequestsCut ? [...listed, ...Object.keys(state.pullRequests)] : listed)
+  const open = new Set([...listed, ...reviewing, ...(pullRequestsCut ? Object.keys(state.pullRequests) : [])])
   const branch = runOrFail('git', ['rev-parse', '--abbrev-ref', 'HEAD'], tree)
   const unrecorded = unrecordedPullRequest({ current: state.current, closing, pullRequests: state.pullRequests, branch })
   if (unrecorded) {
@@ -528,7 +557,7 @@ const next = async () => {
     const { url, issue, waitingOn } = closedUnmerged
     throw new Failure(`${url} (closes #${issue}) is no longer open while it was ${waitingOn}, and #${issue} still is: read its state. Closed unmerged: escalate it as a closed pull request (step 5), which ends with settle ${url}. Merged: settle ${url}, and check #${issue} closes`)
   }
-  const unreviewed = unreviewedPullRequests({ pullRequests: state.pullRequests, openUrls: open })
+  const unreviewed = unreviewedPullRequests({ pullRequests: state.pullRequests, openUrls: open }).filter(({ url }) => !state.running[url])
   if (unreviewed.length) {
     const [{ url, issue }] = unreviewed
     const record = state.pullRequests[url]
@@ -552,13 +581,15 @@ const next = async () => {
   const setAside = setAsideIssue({ current: state.current, skipped: queue.skipped })
   const chosen = resumed ?? ranked[0] ?? null
   const latest = readState(stateFile)
-  refuseUnfinishedReview(latest)
+  refuseStoppedReview(latest)
   const pullRequests = Object.fromEntries(Object.entries(latest.pullRequests).filter(([url]) => open.has(url)))
-  const goal = latest.goal && latest.scope?.length && (!chosen || latest.goal.drained) ? { ...latest.goal, drained: !chosen } : latest.goal
+  const ranOut = !chosen && !reviewing.length
+  const goal = latest.goal && latest.scope?.length && (ranOut || (chosen && latest.goal.drained)) ? { ...latest.goal, drained: !chosen } : latest.goal
   writeState(stateFile, { ...latest, goal, current: chosen && { issue: chosen.number, pickedAt: resumed ? state.current.pickedAt : Date.now() }, pullRequests })
   return {
     repo,
     next: chosen,
+    ...(reviewing.length && { reviewing }),
     ...(state.goal && { goal: { ...publicGoal(state.goal), refillsLeft: refillsLeft(state.goal) } }),
     ...(state.scope && { scope: state.scope, notOpen }),
     ...(resumed && { resumed: true, dirty }),
@@ -571,7 +602,7 @@ const next = async () => {
 
 const publicGoal = ({ text, doneWhen }) => ({ text, doneWhen })
 
-const hasUnfinishedIssueRun = ({ scope, current, review, stopped }) => scope === null && Boolean(current || review || stopped)
+const hasUnfinishedIssueRun = ({ scope, current, running, stopped }) => scope === null && Boolean(current || stopped || Object.keys(running).length)
 
 const setGoal = (words, { 'done-when': doneWhen, done }) => {
   const { stateFile } = checkout()
@@ -643,8 +674,7 @@ const checkPullRequest = async (url, issue) => {
   if (!url || !issue) throw new Failure(USAGE)
   const { tree, repo, forge, stateFile } = checkout()
   requireOwnRepo(url, repo)
-  const running = readState(stateFile).review
-  if (running) throw new Failure(`the review of ${running.url} is still running: wait for it before checking a pull request`)
+  refuseRunningReview(readState(stateFile), pullRequestKey(url))
   const pr = await FORGE[forge].pullRequest(tree, repo, url)
   if (pr.base !== pr.defaultBranch) throw new Failure(`${url} targets ${pr.base}, not the default branch ${pr.defaultBranch}`)
   const closes = pr.closes.map(n => `#${n}`).join(', ') || 'nothing'
@@ -928,22 +958,32 @@ const loopReviewPrompt = ({ agent, command, url }) => {
   return `${loopReview} ${url}`
 }
 
+const refuseFullReviews = state => {
+  const urls = Object.keys(state.running)
+  if (urls.length < MAX_PARALLEL_REVIEWS) return
+  throw new Failure(`${urls.length} reviews are running (${urls.join(', ')}), the most a run keeps at once: run review-wait until one is final, act on it, then review this one`)
+}
+
 const startReview = ({ url, agent, command, retry }) => {
   const context = checkout()
   const { tree, repo, stateFile } = context
   requireOwnRepo(url, repo)
   const state = readState(stateFile)
   const key = pullRequestKey(url)
-  const resuming = Boolean(retry && state.review?.pending && state.review.url === key)
-  if (resuming && state.review.operationId && state.review.operationId !== retry) {
-    throw new Failure(`the lost launch of ${key} is ${state.review.operationId}, not ${retry}: retry with --retry-launch ${state.review.operationId}`)
+  const lost = retry && state.running[key]?.pending ? state.running[key] : null
+  if (lost?.operationId && lost.operationId !== retry) {
+    throw new Failure(`the lost launch of ${key} is ${lost.operationId}, not ${retry}: retry with --retry-launch ${lost.operationId}`)
   }
-  if (!resuming) refuseUnfinishedReview(state)
+  if (!lost) {
+    refuseRunningReview(state, key)
+    refuseStoppedReview(state)
+    refuseFullReviews(state)
+  }
   if ((state.launchFailures ?? 0) >= MAX_LAUNCH_FAILURES) {
     writeState(stateFile, { ...state, launchFailures: 0 })
     throw new Failure(`Orca failed to start a reviewer ${MAX_LAUNCH_FAILURES} times in a row: stop the run and report it (the count starts again for the next run)`)
   }
-  const reviews = (state.reviews[key] ?? 0) + (resuming ? 0 : 1)
+  const reviews = (state.reviews[key] ?? 0) + (lost ? 0 : 1)
   if (reviews > MAX_REVIEWS_PER_PULL_REQUEST) {
     throw new Failure(`${key} was already reviewed ${MAX_REVIEWS_PER_PULL_REQUEST} times without being ready: escalate it`)
   }
@@ -951,14 +991,14 @@ const startReview = ({ url, agent, command, retry }) => {
   const prompt = loopReviewPrompt({ agent, command, url })
   const record = state.pullRequests[key]
   if (!record?.head) throw new Failure(`${key} is not recorded by this run: run check-pr on it first`)
-  const reviewTree = resuming ? state.review.tree ?? tree : reviewTreeFor(context, key, record)
-  const knownPanes = resuming ? state.review.knownPanes ?? [] : agentsIn(reviewTree).map(({ paneKey }) => paneKey)
+  const reviewTree = lost ? lost.tree ?? tree : reviewTreeFor(context, key, record)
+  const knownPanes = lost ? lost.knownPanes ?? [] : agentsIn(reviewTree).map(({ paneKey }) => paneKey)
   trustFolder({ agent, tree: reviewTree })
-  const startedAt = resuming ? state.review.startedAt : Date.now()
-  const operationId = resuming ? state.review.operationId ?? null : null
+  const startedAt = lost ? lost.startedAt : Date.now()
+  const operationId = lost?.operationId ?? null
   const pending = { url: key, agent, tree: reviewTree, knownPanes, prompt, startedAt, pending: true, ...(operationId && { operationId }) }
   const latest = readState(stateFile)
-  writeState(stateFile, { ...latest, review: pending, reviews: { ...latest.reviews, [key]: reviews } })
+  writeState(stateFile, withRunning({ ...latest, reviews: { ...latest.reviews, [key]: reviews } }, pending))
   return { context, pending, reviews }
 }
 
@@ -970,8 +1010,7 @@ const review = (url, { agent, command, 'retry-launch': retry }) => {
   try {
     result = orca(launchArgs({ agent, tree: pending.tree, prompt: pending.prompt, retry }))
   } catch (error) {
-    const state = readState(stateFile)
-    writeState(stateFile, { ...state, review: { ...state.review, operationId: error.operationId ?? state.review.operationId ?? null } })
+    updateRunning(stateFile, pending.url, { operationId: error.operationId ?? pending.operationId ?? null })
     throw error
   }
   let reviewer
@@ -981,11 +1020,11 @@ const review = (url, { agent, command, 'retry-launch': retry }) => {
     throw new Failure(error.message)
   }
   const record = { ...pending, paneKey: reviewer.paneKey, terminal: reviewer.terminal, delivery: reviewer.delivery, pending: false, operationId: undefined }
-  writeState(stateFile, { ...readState(stateFile), review: record })
+  writeState(stateFile, withRunning(readState(stateFile), record))
   if (!reviewer.delivered) {
     orca(['terminal', 'close', '--terminal', reviewer.terminal, '--tab', '--json'])
     const state = readState(stateFile)
-    writeState(stateFile, { ...state, review: null, reviews: { ...state.reviews, [pending.url]: reviews - 1 } })
+    writeState(stateFile, { ...withoutRunning(state, pending.url), reviews: { ...state.reviews, [pending.url]: reviews - 1 } })
     throw new Failure(`the reviewer's prompt was not delivered (${reviewer.delivery}); its tab was closed, run review again`)
   }
   writeState(stateFile, { ...readState(stateFile), launchFailures: 0 })
@@ -1143,8 +1182,7 @@ const adoptOrphan = ({ tree, stateFile }, review) => {
   }
   if (!terminal) return { state: 'launching', final: false, next: 'run review-wait again', ...NO_REPORT }
   const adopted = { ...review, paneKey: outcome.agent.paneKey, terminal: terminal.handle, pending: false, adopted: true }
-  const state = readState(stateFile)
-  writeState(stateFile, { ...state, review: adopted })
+  writeState(stateFile, withRunning(readState(stateFile), adopted))
   return pollRunning(adopted)
 }
 
@@ -1163,28 +1201,43 @@ const pollReviewer = (context, review) => {
   return adoptOrphan(context, review)
 }
 
-const reviewStatus = (context, review) => ({ url: review.url, ...pollReviewer(context, review), terminal: readState(context.stateFile).review?.terminal ?? null })
+const reviewStatus = (context, review) => ({ url: review.url, ...pollReviewer(context, review), terminal: readState(context.stateFile).running[review.url]?.terminal ?? null })
+
+const summarizeReviews = statuses => {
+  const final = statuses.find(status => status.final)
+  if (statuses.length === 1) return statuses[0]
+  const reviewing = statuses.filter(status => status !== final).map(({ url }) => url)
+  return final ? { ...final, reviewing } : { state: 'working', final: false, reviewing }
+}
 
 const reviewState = () => {
   const context = checkout()
-  const { review, stopped } = readState(context.stateFile)
-  if (review) return reviewStatus(context, review)
-  if (stopped) return { ...stopped, state: 'stopped', final: true }
-  return { state: 'none', final: true }
+  const state = readState(context.stateFile)
+  const { stopped } = state
+  const reviewing = Object.keys(state.running)
+  if (stopped) return { ...stopped, state: 'stopped', final: true, ...(reviewing.length && { reviewing }) }
+  if (!reviewing.length) return { state: 'none', final: true }
+  return summarizeReviews(runningReviews(state).map(review => reviewStatus(context, review)))
 }
 
-const recordFailure = (stateFile, error) => {
-  const state = readState(stateFile)
-  const failingSince = state.review.failingSince ?? Date.now()
-  writeState(stateFile, { ...state, review: { ...state.review, failingSince } })
+const recordFailure = (stateFile, review, error) => {
+  const failingSince = review.failingSince ?? Date.now()
+  updateRunning(stateFile, review.url, { failingSince })
   const failingFor = (Date.now() - failingSince) / 1000
-  const overCap = (Date.now() - state.review.startedAt) / 1000 > REVIEW_CAP_SECONDS
-  return { url: state.review.url, state: 'unreachable', error: error.message, failingSeconds: Math.floor(failingFor), final: failingFor >= UNREACHABLE_SECONDS || overCap }
+  const overCap = (Date.now() - review.startedAt) / 1000 > REVIEW_CAP_SECONDS
+  return { url: review.url, state: 'unreachable', error: error.message, failingSeconds: Math.floor(failingFor), final: failingFor >= UNREACHABLE_SECONDS || overCap }
 }
 
-const clearFailure = stateFile => {
-  const state = readState(stateFile)
-  if (state.review?.failingSince) writeState(stateFile, { ...state, review: { ...state.review, failingSince: undefined } })
+const pollTolerant = (context, review) => {
+  const { stateFile } = context
+  try {
+    const status = reviewStatus(context, review)
+    if (review.failingSince) updateRunning(stateFile, review.url, { failingSince: undefined })
+    return status
+  } catch (error) {
+    if (!(error instanceof Failure)) throw error
+    return recordFailure(stateFile, review, error)
+  }
 }
 
 const reviewWait = async ({ 'max-seconds': maxSeconds }) => {
@@ -1192,16 +1245,9 @@ const reviewWait = async ({ 'max-seconds': maxSeconds }) => {
   const { stateFile } = context
   const deadline = Date.now() + Number(maxSeconds ?? DEFAULT_WAIT_SECONDS) * 1000
   while (true) {
-    const { review } = readState(stateFile)
-    if (!review) return reviewState()
-    let status
-    try {
-      status = reviewStatus(context, review)
-      clearFailure(stateFile)
-    } catch (error) {
-      if (!(error instanceof Failure)) throw error
-      status = recordFailure(stateFile, error)
-    }
+    const reviews = runningReviews(readState(stateFile))
+    if (!reviews.length) return reviewState()
+    const status = summarizeReviews(reviews.map(review => pollTolerant(context, review)))
     if (status.final || Date.now() >= deadline) return status
     await sleep(Math.min(POLL_MS, deadline - Date.now()))
   }
@@ -1225,12 +1271,20 @@ const liveTerminal = review => {
 
 const NEVER_STARTED = new Set(['launch-failed'])
 
-const reviewStop = ({ 'abandon-launch': abandon }) => {
+const reviewToStop = (state, url) => {
+  if (state.stopped) throw new Failure(`the review of ${state.stopped.url} is already stopped: act on it, then run review-done`)
+  const reviews = runningReviews(state)
+  if (!reviews.length) throw new Failure('no review is on record')
+  if (!url && reviews.length > 1) throw new Failure(`${reviews.length} reviews are running: name the one to stop (${reviews.map(review => review.url).join(', ')})`)
+  const review = url ? state.running[pullRequestKey(url)] : reviews[0]
+  if (!review) throw new Failure(`no review of ${url} is on record; running: ${reviews.map(review => review.url).join(', ')}`)
+  return review
+}
+
+const reviewStop = (url, { 'abandon-launch': abandon }) => {
   const context = checkout()
   const { stateFile } = context
-  const state = readState(stateFile)
-  const { review } = state
-  if (!review) throw new Failure(state.stopped ? 'the review is already stopped: act on it, then run review-done' : 'no review is on record')
+  const review = reviewToStop(readState(stateFile), url)
   if (review.pending && review.operationId && !abandon) {
     throw new Failure(`the launch of the review of ${review.url} may have started a reviewer: run review --retry-launch ${review.operationId} with the same url first, or pass --abandon-launch if Orca no longer knows that operation`)
   }
@@ -1239,7 +1293,7 @@ const reviewStop = ({ 'abandon-launch': abandon }) => {
   if (status.state === 'launching' && !abandon) {
     throw new Failure(`the reviewer of ${review.url} may still be starting: run review-wait until it is final first`)
   }
-  const current = readState(stateFile).review
+  const current = readState(stateFile).running[review.url]
   const alive = !current.pending && status.state !== 'gone'
   const terminal = alive ? liveTerminal(current) : null
   const tail = alive ? paneTail(terminal) : []
@@ -1259,7 +1313,7 @@ const reviewStop = ({ 'abandon-launch': abandon }) => {
   const neverStarted = NEVER_STARTED.has(status.state) || (review.pending && abandon)
   const reviews = neverStarted ? { ...latest.reviews, [review.url]: Math.max(0, (latest.reviews[review.url] ?? 1) - 1) } : latest.reviews
   const launchFailures = (latest.launchFailures ?? 0) + (neverStarted ? 1 : 0)
-  writeState(stateFile, { ...latest, review: null, stopped, reviews, launchFailures })
+  writeState(stateFile, { ...withoutRunning(latest, review.url), stopped, reviews, launchFailures })
   return stopped
 }
 
@@ -1278,7 +1332,7 @@ const goneReason = stopped =>
 const saveLeftovers = () => {
   const context = checkout()
   const state = readState(context.stateFile)
-  if (state.review) throw new Failure(`the review of ${state.review.url} is still running: stop it first`)
+  refuseReviewInCheckout(state, context.tree)
   const reviewed = stoppedTree(context, state.stopped)
   if (!reviewed) return { saved: false, reason: goneReason(state.stopped) }
   const { tree, gitPath } = reviewed
@@ -1415,8 +1469,9 @@ const settle = (url, keepWaiting) => {
   if (!url) throw new Failure(USAGE)
   const { stateFile } = checkout()
   const state = readState(stateFile)
-  refuseUnfinishedReview(state)
   const key = pullRequestKey(url)
+  refuseRunningReview(state, key)
+  refuseStoppedReview(state)
   if (!state.pullRequests[key]) throw new Failure(`${key} was not opened by this run (check-pr records the ones it opens)`)
   const { waitingOn } = state.pullRequests[key]
   const settled = markReviewed(state.pullRequests, key)
@@ -1447,7 +1502,7 @@ const COMMANDS = {
   upstream: () => upstreamReviews(),
   'review-wait': (_, values) => reviewWait(values),
   'review-state': () => reviewState(),
-  'review-stop': (_, values) => reviewStop(values),
+  'review-stop': ([url], values) => reviewStop(url, values),
   'save-leftovers': () => saveLeftovers(),
   'review-done': () => reviewDone(),
   settle: ([url], values) => settle(url, values.waiting)
