@@ -13,7 +13,7 @@ LOOP_REVIEW_ASK_BOTS names the bots that may be asked for a review, by login and
 separated by commas. Unset or empty, it is every bot in REVIEW_BOTS except the ones
 in NOT_ASKED_BY_DEFAULT (CodeRabbit). A login that is not in REVIEW_BOTS is blocked.
 A bot it leaves out is asked only while its latest verdict requests changes, which a
-ruleset can require cleared.
+ruleset can require cleared, and never waited for while it is rate limited.
 
 States, one BOT line each:
 
@@ -42,6 +42,9 @@ After a skipped or missing bot, one of:
   ASK=<login> <command>       post the command as a comment of its own, then run again
                               (none after MAX_ASKS_PER_HEAD asks this head spent: the
                               bot keeps skipping it, so it is waiting on a person)
+  DISMISS=<login> <id>...     it is rate limited, LOOP_REVIEW_ASK_BOTS leaves it out, and only
+                              its earlier CHANGES_REQUESTED reviews hold the merge: dismiss
+                              each one, in this order, once everything else is clear
   RETRY=<login> <seconds>     it is rate limited: wait that long, then run again. The
                               wait is the longest still running of its answer to an ask
                               and its own limit notices (limit_notice), posted unasked
@@ -60,7 +63,7 @@ command that approves (CodeRabbit resolves its threads and approves):
 STATUS=reviewed (exit 0) when no known bot is running, asked, approving, skipped
 or missing, and none has an APPROVE to post.
 STATUS=pending (exit 3) otherwise. --wait polls while a bot is running, asked or approving,
-and while a bot is missing (not optional) for the first MISSING_GRACE_SECONDS (a
+and while a bot is missing (not optional, and with no DISMISS) for the first MISSING_GRACE_SECONDS (a
 check appears seconds after a push), for at most that many seconds.
 STATUS=closed (exit 0) when the pull request is no longer open.
 STATUS=unsupported (exit 0) on GitLab, whose review bots post no checks.
@@ -236,9 +239,19 @@ def check_state(bot, check):
     return ('reviewed' if reviewed_commit(bot, check) else 'skipped'), detail
 
 
+def verdicts_of(login, reviews):
+    return [review for review in reviews if login_of(review) == login and review.get('state') in VERDICTS]
+
+
 def blocking_verdict(login, reviews):
-    verdict = latest([review for review in reviews if login_of(review) == login and review.get('state') in VERDICTS], 'submitted_at')
+    verdict = latest(verdicts_of(login, reviews), 'submitted_at')
     return verdict if verdict and verdict['state'] == 'CHANGES_REQUESTED' else None
+
+
+def standing_change_requests(login, reviews):
+    verdicts = sorted(verdicts_of(login, reviews), key=lambda review: review.get('submitted_at') or '')
+    approved = max((index for index, review in enumerate(verdicts) if review['state'] == 'APPROVED'), default=-1)
+    return [review['id'] for review in verdicts[approved + 1:] if review['state'] == 'CHANGES_REQUESTED']
 
 
 def approval_state(login, bot, reviews, comments, moment):
@@ -284,9 +297,12 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, 
         return {**result, 'state': 'asked'}
     if login not in ASK_BOTS and blocking_verdict(login, reviews) is None:
         return {**result, 'state': 'optional'}
+    retry = retry_seconds(reply, notices, moment)
+    if retry and login not in ASK_BOTS:
+        return {**result, 'dismiss': standing_change_requests(login, reviews)}
     if len(spent_asks(asks, replies, asks_since(checks, pushed_at))) >= MAX_ASKS_PER_HEAD:
         return result
-    return {**result, 'retry': retry_seconds(reply, notices, moment), 'ask': bot['commands'][0]}
+    return {**result, 'retry': retry, 'ask': bot['commands'][0]}
 
 
 def asks_since(head_checks, pushed_at):
@@ -355,7 +371,8 @@ def read_states(pr, pull):
 
 
 def worth_waiting(states, waited):
-    return any(bot['state'] in WAITING_STATES or (bot['state'] == 'missing' and waited < MISSING_GRACE_SECONDS)
+    return any(bot['state'] in WAITING_STATES
+               or (bot['state'] == 'missing' and not bot.get('dismiss') and waited < MISSING_GRACE_SECONDS)
                for bot in states)
 
 
@@ -376,7 +393,9 @@ def poll(pr, pull, wait_seconds):
 
 def bot_lines(bot):
     yield f"BOT={bot['login']} STATE={bot['state']}" + (f" CHECK={bot['detail']}" if bot['detail'] else '')
-    if bot.get('retry'):
+    if bot.get('dismiss'):
+        yield f"DISMISS={bot['login']} {' '.join(map(str, bot['dismiss']))}"
+    elif bot.get('retry'):
         yield f"RETRY={bot['login']} {bot['retry']}"
     elif bot.get('ask'):
         yield f"ASK={bot['login']} {bot['ask']}"
