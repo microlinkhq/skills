@@ -354,14 +354,14 @@ if (list.errors.length > 0) console.warn('Pages can be missing', list.errors)
 
 - `pages` are `{ url, lastmod }`, sorted by URL. `lastmod` is `null` when the sitemap has none.
 - `total` counts every page that matches, also the ones `limit` leaves out.
-- `errors` say what could not be read, as `{ url, message }`: a sitemap, or a count of the ones left out, since a request reads at most 500. When it is not empty, say that pages can be missing. After a `for await` loop, read `list.errors` and `list.total` once.
+- `errors` say what could not be read, as `{ url, code, message }`: a sitemap, or a count of the ones left out, since a request reads at most 500. When it is not empty, say that pages can be missing. After a `for await` loop, read `list.errors` and `list.total` once.
 - `include` / `exclude` `<string | string[]>`: paths that start with `/`, where `*` matches anything. `exclude` wins.
 - `subdomains` `<boolean>`: also the pages of the subdomains. Default `false`.
 - `limit` `<number>`: the most pages in total. Default: all of them. Each request answers up to 50,000, so 120,000 pages cost 3 requests.
 
 The paging is automatic and there is no cursor. Nothing is requested until you `await` or loop. `for await` sends the next request when the current pages run out, and leaving the loop stops it. With `detach: { webhook }`, use `await`: a loop over a queued call throws `EDETACHED`.
 
-A very large site can take 90 seconds per request. When a request of a longer list runs out of time, or its `total` is under half of the highest one so far because the site blocked or failed it, the method repeats it before going on, up to 3 times per list, and each repeat is one more request. If that does not help, `errors` says so with what failed, with an entry such as `The sitemap was not read in time`, a count that ends in `or more`, or 100 entries, the most a request lists: pages are missing. `total` can change between calls. If a list without `limit` ends with fewer pages than `total`, the site stopped answering part way, even when `errors` is empty: run it again later.
+A very large site can take 90 seconds per request. When a request of a longer list runs out of time, or its `total` is under half of the highest one so far because the site blocked or failed it, the method repeats it before going on, up to 3 times per list, and each repeat is one more request. If that does not help, `errors` says so with what failed, with an entry whose `code` ends in `TIMEOUT`, such as `ETIMEOUT`: pages are missing. `total` can change between calls. If a list without `limit` ends with fewer pages than `total`, the site stopped answering part way, even when `errors` is empty: run it again later.
 
 ### technologies(url, options)
 
@@ -552,7 +552,7 @@ The body is JSend. Read the product from `data`. `status` is `success`, `fail`, 
 | `links` / `images` / `videos` / `audios` / `emails` / `phones` | the default `data` rule for that method. `country`: `data.phones.type.0=phone`, `data.phones.type.1.country=US` |
 | `extract` | `data.<field>.selector`, `.attr`, `.type`, `.selectorAll`, `.evaluate` |
 | `network` | `network=<pattern>`, repeated once per pattern, never joined with commas. Read `data.network` |
-| `sitemap` | `sitemap=true`, or `sitemap.include`, `.exclude`, `.subdomains`, `.limit` (10,000 by default, 50,000 at most) and `.cursor`. Read `data.sitemap`, and send its `cursor` back with the same filters until it is `null`. When an entry of `errors` says `not read in time` or `not all counted in time`, or ends in `or more`, or there are 100 entries, the `cursor` can skip pages: repeat the call with `force=true` first, and keep the new answer, unless its `total` is under half of the other one (the site blocked it) or it is partial too with a lower `total`. When the `total` of a next answer is under half of the highest one so far, the site blocked or failed that call: repeat it once with `force=true`, and keep the answer with the higher `total`. |
+| `sitemap` | `sitemap=true`, or `sitemap.include`, `.exclude`, `.subdomains`, `.limit` (10,000 by default, 50,000 at most) and `.cursor`. Read `data.sitemap`, and send its `cursor` back with the same filters until it is `null`. When an entry of `errors` has a `code` that ends in `TIMEOUT`, the `cursor` can skip pages: repeat the call with `force=true` first, and keep the new answer, unless its `total` is under half of the other one (the site blocked it) or it is partial too with a lower `total`. When the `total` of a next answer is under half of the highest one so far, the site blocked or failed that call: repeat it once with `force=true`, and keep the answer with the higher `total`. |
 | `technologies` | `insights.technologies=true` |
 | `lighthouse` | `insights.lighthouse=true`, `insights.lighthouse.onlyCategories` |
 | `function` | `function=<source>`. Compress with an `lz#`, `gz#`, or `br#` prefix |
