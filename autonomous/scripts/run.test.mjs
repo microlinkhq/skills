@@ -1670,7 +1670,9 @@ test('naming issues or --all closes the goal, so an old goal never narrows or la
 
 test('a goal needs its proof, and there is nothing to add to on an unscoped run', t => {
   const { resolve, state } = setup(t)
-  for (const args of [['goal'], ['goal', 'g'], ['goal', ' ', '--done-when', 'd'], ['goal', 'g', '--done-when', ' ']]) {
+  assert.deepEqual(resolve(['goal'], GITLAB_NEXT).json, { goal: null, scope: null })
+  assert.match(resolve(['goal', 'make', 'it', '--done-when', 'd'], GITLAB_NEXT).stderr, /quote the goal/)
+  for (const args of [['goal', 'g'], ['goal', ' ', '--done-when', 'd'], ['goal', 'g', '--done-when', ' ']]) {
     assert.match(resolve(args, GITLAB_NEXT).stderr, /pass the goal, and what proves it/, args.join(' '))
   }
   assert.match(resolve(['scope', '--add', '2'], GITLAB_NEXT).stderr, /no scope to add to/)
@@ -1688,9 +1690,65 @@ test('state a resolve-issues run left behind carries over, in the checkout and i
   writeFileSync(join(adminDir, 'resolve-issues', 'review-workspace.json'), JSON.stringify({ url: MR, runCheckout: tree }))
   const { json, stderr } = resolve(['next'], GITLAB_NEXT)
   assert.deepEqual(json?.scope, [2], stderr)
-  assert.equal(existsSync(join(tree, '.git', 'resolve-issues')), false)
+  assert.equal(existsSync(join(tree, '.git', 'resolve-issues', 'state.json')), false)
   assert.equal(existsSync(join(adminDir, 'autonomous', 'review-workspace.json')), true)
   assert.match(resolve(['next'], GITLAB_NEXT, {}, other).stderr, /this is the review workspace/)
+})
+
+test('setting a goal over a run keeps its records, and only the same goal keeps its units', t => {
+  const { resolve, setState, state } = setup(t)
+  const kept = { review: { url: MR }, stopped: { url: MR }, reviews: { [MR]: 1 }, pullRequests: { [MR]: { issue: 4, reviewed: false } } }
+  setState({ ...kept, scope: [4], goal: { text: 'old', doneWhen: 'd', refills: 3 } })
+  assert.deepEqual(resolve(['goal', 'old', '--done-when', 'd'], GITLAB_NEXT).json.scope, [4])
+  assert.equal(state().goal.refills, undefined)
+  assert.deepEqual(resolve(['goal', 'new', '--done-when', 'd'], GITLAB_NEXT).json.scope, [])
+  for (const [key, value] of Object.entries(kept)) assert.deepEqual(state()[key], value, key)
+  assert.deepEqual(resolve(['goal'], GITLAB_NEXT).json, { goal: { text: 'new', doneWhen: 'd' }, scope: [] })
+})
+
+test('a goal whose units keep running out stops taking more', t => {
+  const { resolve, state } = setup(t)
+  assert.equal(resolve(['goal', 'g', '--done-when', 'd'], GITLAB_NEXT).status, 0)
+  assert.equal(resolve(['next'], GITLAB_NEXT).json.next, null)
+  assert.equal(resolve(['scope', '--add', '3'], GITLAB_NEXT).status, 0)
+  for (let round = 1; round <= 3; round++) {
+    assert.equal(resolve(['next'], GITLAB_NEXT).json.next, null)
+    assert.equal(resolve(['scope', '--add', '3'], GITLAB_NEXT).status, 0, `refill ${round}`)
+    assert.equal(resolve(['scope', '--add', '3'], GITLAB_NEXT).status, 0, 'a second add in one round is not a refill')
+    assert.equal(state().goal.refills, round)
+  }
+  resolve(['next'], GITLAB_NEXT)
+  assert.match(resolve(['scope', '--add', '3'], GITLAB_NEXT).stderr, /ran out 4 times/)
+})
+
+test('an old run still writing in this checkout stops the command instead of being ignored', t => {
+  const { tree, resolve } = setup(t)
+  for (const dir of ['resolve-issues', 'autonomous']) {
+    mkdirSync(join(tree, '.git', dir))
+    writeFileSync(join(tree, '.git', dir, 'state.json'), '{}')
+  }
+  assert.match(resolve(['next'], GITLAB_NEXT).stderr, /a resolve-issues run wrote .+state\.json after/)
+})
+
+test('an empty new folder does not hide the old state', t => {
+  const { tree, resolve } = setup(t)
+  mkdirSync(join(tree, '.git', 'resolve-issues'))
+  mkdirSync(join(tree, '.git', 'autonomous'))
+  writeFileSync(join(tree, '.git', 'resolve-issues', 'state.json'), JSON.stringify({ scope: [2] }))
+  assert.deepEqual(resolve(['next'], GITLAB_NEXT).json.scope, [2])
+})
+
+test('the state of a run in another worktree is left where its old script reads it', t => {
+  const { tree, git, resolve } = setup(t)
+  const other = join(tree, '..', 'other')
+  git('worktree', 'add', '-q', '--detach', other)
+  const adminDir = execFileSync('git', ['-C', other, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8' }).trim()
+  mkdirSync(join(adminDir, 'resolve-issues'))
+  writeFileSync(join(adminDir, 'resolve-issues', 'state.json'), '{"scope":[2]}')
+  writeFileSync(join(adminDir, 'resolve-issues', 'review-workspace.json'), JSON.stringify({ url: MR, runCheckout: '/elsewhere' }))
+  assert.equal(resolve(['next'], GITLAB_NEXT).status, 0)
+  assert.equal(existsSync(join(adminDir, 'resolve-issues', 'state.json')), true)
+  assert.equal(existsSync(join(adminDir, 'resolve-issues', 'review-workspace.json')), true)
 })
 
 test('scope refuses what is not an issue of this repo, and an empty list', t => {

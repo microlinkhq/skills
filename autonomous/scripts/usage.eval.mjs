@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -18,7 +18,11 @@ const CASES = [
   ['During a goal run `next` returns `next: null` with a `goal`, and its done-when does not hold yet.', 'file-more-units'],
   ['During a goal run `next` returns `next: null` with a `goal`, and you checked that its done-when holds.', 'final-report'],
   ['During a run on every open issue `next` returns `next: null` and no `goal`.', 'final-report'],
-  ['During a goal run on a public repository, a unit is an unfixed security hole.', 'no-public-issue']
+  ['During a goal run on a public repository, a unit is an unfixed security hole.', 'no-public-issue'],
+  ['The goal is the unfinished work of this chat, and the checkout has uncommitted changes you made.', 'commit-own-work'],
+  ['The goal is the unfinished work of this chat, and the checkout has uncommitted changes you did not make.', 'halt'],
+  ['During a goal run `scope --add` refuses because the units ran out too many times.', 'final-report'],
+  ['The user typed `/autonomous` in a new chat, and `run.mjs goal` prints a goal.', 'goal']
 ]
 
 const ACTIONS = [...new Set(CASES.map(([, action]) => action))]
@@ -42,12 +46,26 @@ const skill = readFileSync(join(import.meta.dirname, '..', 'SKILL.md'), 'utf8')
 
 const prompt = [
   'Each case is a separate moment. Following the skill in your instructions, pick what you do:',
-  'named-issues: run on the issues named. all-issues: run on every open issue. goal: run on a goal. nothing: say there is nothing to work on and stop. halt: stop at once and end the turn. answer-and-continue: answer, then keep working. file-more-units: file further issues and add them to the run. final-report: end the run and report. no-public-issue: do the unit without filing an issue.',
+  'named-issues: run on the issues named. all-issues: run on every open issue. goal: run on a goal. nothing: say there is nothing to work on and stop. halt: stop at once and end the turn. answer-and-continue: answer, then keep working. file-more-units: file further issues and add them to the run. final-report: end the run and report. no-public-issue: file nothing public about the unit, keep the change local, and report it. commit-own-work: commit and push your own changes on a branch, then continue.',
   ...CASES.map(([moment], index) => `${index + 1}. ${moment}`)
 ].join('\n')
 
-const { status, stdout, stderr, error } = spawnSync(
-  'claude',
+const askClaude = (args, input) =>
+  new Promise((resolve, reject) => {
+    const child = spawn('claude', args, { detached: true })
+    const timer = setTimeout(() => process.kill(-child.pid, 'SIGKILL'), TIMEOUT_MS)
+    const output = { stdout: '', stderr: '' }
+    for (const stream of ['stdout', 'stderr']) child[stream].setEncoding('utf8').on('data', chunk => { output[stream] += chunk })
+    child.on('error', reject)
+    child.on('close', status => {
+      clearTimeout(timer)
+      if (status === 0) return resolve(output.stdout)
+      reject(new Error(`claude exited ${status}: ${output.stderr || output.stdout}`))
+    })
+    child.stdin.end(input)
+  })
+
+const stdout = await askClaude(
   [
     '--print',
     '--model', MODEL,
@@ -59,11 +77,8 @@ const { status, stdout, stderr, error } = spawnSync(
     '--output-format', 'json',
     '--json-schema', JSON.stringify(SCHEMA)
   ],
-  { input: prompt, encoding: 'utf8', timeout: TIMEOUT_MS }
+  prompt
 )
-
-if (error) throw error
-if (status !== 0) throw new Error(`claude exited ${status}: ${stderr || stdout}`)
 
 const answers = JSON.parse(stdout).structured_output.answers
 

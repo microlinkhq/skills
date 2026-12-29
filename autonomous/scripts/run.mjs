@@ -2,7 +2,7 @@
 import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, resolve as resolvePath } from 'node:path'
+import { basename, dirname, resolve as resolvePath } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs, promisify } from 'node:util'
 
@@ -77,13 +77,14 @@ const DEFAULT_WAIT_SECONDS = 60
 const ORCA_QUERY_TIMEOUT_MS = 10_000
 const CLOSING_LOOKUP_CONCURRENCY = 8
 const MAX_LAUNCH_FAILURES = 3
+const MAX_GOAL_REFILLS = 3
 const POLL_MS = Number(process.env.AUTONOMOUS_POLL_MS ?? 30_000)
 const GIT_IN_PROGRESS = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'index.lock']
 const USAGE = `usage:
   run.mjs preflight
   run.mjs next
   run.mjs scope <issue number or url>... [--add] | --all
-  run.mjs goal <goal> --done-when <check>
+  run.mjs goal [<goal> --done-when <check>]
   run.mjs check-pr <pull request url> <issue number>
   run.mjs review <pull request url> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
   run.mjs review-upstream <pull request url> <workspace> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
@@ -178,18 +179,38 @@ const checkout = () => {
   return { tree, repo, forge, gitPath, stateFile: gitPath(STATE_FILE) }
 }
 
-const gitDirsOf = tree => {
-  const common = gitDirOf(tree, '--git-common-dir')
-  const admin = resolvePath(common, 'worktrees')
-  const linked = existsSync(admin) ? readdirSync(admin).map(id => resolvePath(admin, id)) : []
-  return [common, ...linked]
+const linkedGitDirs = tree => {
+  const admin = resolvePath(gitDirOf(tree, '--git-common-dir'), 'worktrees')
+  return existsSync(admin) ? readdirSync(admin).map(id => resolvePath(admin, id)) : []
+}
+
+const moveFile = (from, to) => {
+  mkdirSync(dirname(to), { recursive: true })
+  try {
+    renameSync(from, to)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
+}
+
+const legacyOf = (gitDir, file) => resolvePath(gitDir, LEGACY_RUN_DIR, basename(file))
+
+const adoptLegacyFile = (gitDir, file) => {
+  const legacy = legacyOf(gitDir, file)
+  const current = resolvePath(gitDir, file)
+  if (!existsSync(legacy)) return
+  if (!existsSync(current)) return moveFile(legacy, current)
+  if (file === STATE_FILE) {
+    throw new Failure(`a resolve-issues run wrote ${legacy} after ${current} was made: let it finish, remove the resolve-issues skill, then keep one of the two files and delete the other`)
+  }
 }
 
 const adoptLegacyState = tree => {
-  for (const gitDir of gitDirsOf(tree)) {
-    const legacy = resolvePath(gitDir, LEGACY_RUN_DIR)
-    const current = resolvePath(gitDir, RUN_DIR)
-    if (existsSync(legacy) && !existsSync(current)) renameSync(legacy, current)
+  const own = gitDirOf(tree, '--git-dir')
+  adoptLegacyFile(own, STATE_FILE)
+  adoptLegacyFile(own, REVIEW_WORKSPACE_FILE)
+  for (const gitDir of linkedGitDirs(tree)) {
+    if (readMarker(legacyOf(gitDir, REVIEW_WORKSPACE_FILE)).runCheckout === tree) adoptLegacyFile(gitDir, REVIEW_WORKSPACE_FILE)
   }
 }
 
@@ -504,11 +525,12 @@ const next = async () => {
   const latest = readState(stateFile)
   refuseUnfinishedReview(latest)
   const pullRequests = Object.fromEntries(Object.entries(latest.pullRequests).filter(([url]) => open.has(url)))
-  writeState(stateFile, { ...latest, current: chosen && { issue: chosen.number, pickedAt: resumed ? state.current.pickedAt : Date.now() }, pullRequests })
+  const goal = latest.goal && !chosen && latest.scope?.length ? { ...latest.goal, drained: true } : latest.goal
+  writeState(stateFile, { ...latest, goal, current: chosen && { issue: chosen.number, pickedAt: resumed ? state.current.pickedAt : Date.now() }, pullRequests })
   return {
     repo,
     next: chosen,
-    ...(state.goal && { goal: state.goal }),
+    ...(state.goal && { goal: publicGoal(state.goal) }),
     ...(state.scope && { scope: state.scope, notOpen }),
     ...(resumed && { resumed: true, dirty }),
     ...(setAside && { setAside }),
@@ -518,12 +540,27 @@ const next = async () => {
   }
 }
 
-const setGoal = (text, doneWhen) => {
-  const goal = { text: text?.trim(), doneWhen: doneWhen?.trim() }
-  if (!goal.text || !goal.doneWhen) throw new Failure('pass the goal, and what proves it with --done-when')
+const publicGoal = ({ text, doneWhen }) => ({ text, doneWhen })
+
+const setGoal = (words, doneWhen) => {
   const { stateFile } = checkout()
-  writeState(stateFile, { ...readState(stateFile), goal, scope: [] })
-  return { goal, scope: [] }
+  const state = readState(stateFile)
+  if (!words.length && doneWhen === undefined) return { goal: state.goal && publicGoal(state.goal), scope: state.scope }
+  if (words.length > 1) throw new Failure('quote the goal as one argument')
+  const goal = { text: words[0]?.trim(), doneWhen: doneWhen?.trim() }
+  if (!goal.text || !goal.doneWhen) throw new Failure('pass the goal, and what proves it with --done-when')
+  const scope = state.goal?.text === goal.text ? state.scope : []
+  writeState(stateFile, { ...state, goal, scope })
+  return { goal, scope }
+}
+
+const refill = goal => {
+  if (!goal?.drained) return goal
+  const refills = (goal.refills ?? 0) + 1
+  if (refills > MAX_GOAL_REFILLS) {
+    throw new Failure(`the units of this goal ran out ${refills} times and its done-when still fails: stop filing, report what you measured and what you would try next, and let the user decide`)
+  }
+  return { ...goal, refills, drained: false }
 }
 
 const setScope = (references, { all, add }) => {
@@ -539,7 +576,7 @@ const setScope = (references, { all, add }) => {
   const state = readState(stateFile)
   if (add && !state.scope) throw new Failure('there is no scope to add to: the run works on every open issue')
   const scope = add ? [...new Set([...state.scope, ...issues])] : issues
-  writeState(stateFile, { ...state, scope, goal: add ? state.goal : null })
+  writeState(stateFile, { ...state, scope, goal: add ? refill(state.goal) : null })
   return { scope }
 }
 
@@ -1362,7 +1399,7 @@ const COMMANDS = {
   preflight: () => preflight(),
   next: () => next(),
   scope: (references, values) => setScope(references, values),
-  goal: ([text], values) => setGoal(text, values['done-when']),
+  goal: (words, values) => setGoal(words, values['done-when']),
   'check-pr': ([url, issue]) => checkPullRequest(url, issue),
   review: ([url], values) => review(url, values),
   'review-upstream': (args, values) => reviewUpstream(args, values),
