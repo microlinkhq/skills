@@ -354,7 +354,7 @@ if (list.errors.length > 0) console.warn('Pages can be missing', list.errors)
 
 - `pages` are `{ url, lastmod }`, sorted by URL. `lastmod` is `null` when the sitemap has none.
 - `total` counts every page that matches, also the ones `limit` leaves out.
-- `errors` say what could not be read, as `{ url, message }`: a sitemap, or a count of the ones left out, since a request reads at most 500. When it is not empty, say that pages can be missing. After a `for await` loop, read `list.errors` once.
+- `errors` say what could not be read, as `{ url, message }`: a sitemap, or a count of the ones left out, since a request reads at most 500. When it is not empty, say that pages can be missing. After a `for await` loop, read `list.errors` and `list.total` once.
 - `include` / `exclude` `<string | string[]>`: paths that start with `/`, where `*` matches anything. `exclude` wins.
 - `subdomains` `<boolean>`: also the pages of the subdomains. Default `false`.
 - `limit` `<number>`: the most pages in total. Default: all of them. Each request answers up to 50,000, so 120,000 pages cost 3 requests.
