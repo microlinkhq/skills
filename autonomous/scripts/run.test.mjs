@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve as resolvePath } from 'node:path'
 import { test } from 'node:test'
 
-const RESOLVE = join(import.meta.dirname, 'resolve.mjs')
+const RESOLVE = join(import.meta.dirname, 'run.mjs')
 
 const FAKE_BIN = `#!/usr/bin/env node
 const { appendFileSync, readFileSync } = require('node:fs')
@@ -130,7 +130,7 @@ const setup = (t, { remote = 'git@gitlab.com:acme/api.git' } = {}) => {
   git('push', '-q', '-u', 'origin', 'main')
   const log = join(root, 'calls.log')
   writeFileSync(log, '')
-  const stateFile = join(tree, '.git', 'resolve-issues', 'state.json')
+  const stateFile = join(tree, '.git', 'autonomous', 'state.json')
   const repliesFile = join(root, 'replies.json')
   const resolve = (args, replies, env = {}, cwd = tree) => {
     writeFileSync(repliesFile, JSON.stringify(replies))
@@ -145,7 +145,7 @@ const setup = (t, { remote = 'git@gitlab.com:acme/api.git' } = {}) => {
         PATH: `${bin}:${process.env.PATH}`,
         FAKE_LOG: log,
         FAKE_REPLIES: repliesFile,
-        RESOLVE_ISSUES_POLL_MS: '1',
+        AUTONOMOUS_POLL_MS: '1',
         ...env
       }
     })
@@ -743,12 +743,12 @@ test('a pull request workspace deleted by hand is never confused with the run ch
   assert.ok(existsSync(reviewTree), 'a pruned workspace is made again')
 })
 
-test('resolve.mjs refuses to run from a pull request workspace, which keeps no run state', t => {
+test('run.mjs refuses to run from a pull request workspace, which keeps no run state', t => {
   const { resolve, tree, reviewTree } = reviewedPullRequest(t)
   for (const command of ['review-state', 'next', 'review']) {
     const result = resolve([command, MR], READY_TO_LAUNCH, {}, reviewTree)
     assert.equal(result.status, 1, command)
-    assert.match(result.stderr, new RegExp(`this is the review workspace of ${literal(MR)}: fix, commit and push here, but run resolve.mjs from the run's checkout, ${literal(tree)}`), command)
+    assert.match(result.stderr, new RegExp(`this is the review workspace of ${literal(MR)}: fix, commit and push here, but run run.mjs from the run's checkout, ${literal(tree)}`), command)
   }
 })
 
@@ -784,7 +784,7 @@ test('a branch checked out in a worktree this run did not make is never reviewed
   const result = resolve(['review', MR], READY_TO_LAUNCH)
   assert.match(result.stderr, new RegExp(`feature is checked out in ${literal(own)}, which is not this pull request's review workspace`))
   assert.ok(!calls().some(call => call[2] === 'create' || call[2] === 'launch'))
-  assert.equal(existsSync(join(git('rev-parse', '--git-common-dir'), 'worktrees', 'person', 'resolve-issues')), false, 'no marker is left in a checkout the run does not own')
+  assert.equal(existsSync(join(git('rev-parse', '--git-common-dir'), 'worktrees', 'person', 'autonomous')), false, 'no marker is left in a checkout the run does not own')
   assert.equal(resolve(['review-state'], {}, {}, own).status, 0)
   assert.equal(state().review, null)
 })
@@ -828,10 +828,10 @@ test('save-leftovers waits while someone works in the pull request workspace', t
 
 test('a damaged workspace marker still refuses, in one line', t => {
   const { resolve, reviewTree } = reviewedPullRequest(t)
-  const marker = execFileSync('git', ['-C', reviewTree, 'rev-parse', '--git-path', 'resolve-issues/review-workspace.json'], { encoding: 'utf8' }).trim()
+  const marker = execFileSync('git', ['-C', reviewTree, 'rev-parse', '--git-path', 'autonomous/review-workspace.json'], { encoding: 'utf8' }).trim()
   writeFileSync(resolvePath(reviewTree, marker), '{not json')
   const result = resolve(['review-state'], {}, {}, reviewTree)
-  assert.equal(result.stderr, "resolve-issues: this is the review workspace of a pull request: fix, commit and push here, but run resolve.mjs from the run's checkout, the checkout the run started in\n")
+  assert.equal(result.stderr, "autonomous: this is the review workspace of a pull request: fix, commit and push here, but run run.mjs from the run's checkout, the checkout the run started in\n")
 })
 
 test('a review workspace tracks the pull request branch on the forge, so pull and push work there', t => {
@@ -1108,7 +1108,7 @@ test('review-done names an ignored file inside a folder that holds nothing else'
 test('review-done keeps a workspace that stopped being the review workspace during the lookup', t => {
   const { done, inTree, reviewTree } = stoppedReview(t)
   const listed = inTree('rev-parse', '--path-format=absolute', '--git-dir')
-  const marker = execFileSync('find', [listed, '-name', '*.json', '-path', '*resolve-issues*'], { encoding: 'utf8' }).trim()
+  const marker = execFileSync('find', [listed, '-name', '*.json', '-path', '*autonomous*'], { encoding: 'utf8' }).trim()
   const { json } = done({}, { 'orca agent list': { orca: 'unmark' } }, { MARKER: marker })
   assert.equal(json.workspace, `kept ${reviewTree}: it is no longer the review workspace of ${MR}`)
   assert.equal(existsSync(reviewTree), true)
@@ -1361,7 +1361,7 @@ test('a run in a linked worktree recovers a lost create by asking Orca about its
   sub('switch', '-q', '-c', 'feature')
   sub('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'fix')
   sub('push', '-q', '-u', 'origin', 'feature')
-  const stateFile = resolvePath(runCheckout, sub('rev-parse', '--git-path', 'resolve-issues/state.json'))
+  const stateFile = resolvePath(runCheckout, sub('rev-parse', '--git-path', 'autonomous/state.json'))
   mkdirSync(dirname(stateFile), { recursive: true })
   writeFileSync(stateFile, JSON.stringify({ review: null, stopped: null, reviews: {}, pullRequests: { [MR]: { issue: 3, head: 'feature', reviewed: false } } }))
   assert.match(resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca worktree create': { orca: 'lost' } }, {}, runCheckout).stderr, /reply lost/)
@@ -1399,7 +1399,7 @@ test('a create reply without the new workspace is reported in one line', t => {
   const { resolve, onPullRequest } = setup(t)
   onPullRequest()
   const result = resolve(['review', MR], { ...READY_TO_LAUNCH, 'orca worktree create': ok({}) })
-  assert.equal(result.stderr, 'resolve-issues: orca did not return the new workspace\n')
+  assert.equal(result.stderr, 'autonomous: orca did not return the new workspace\n')
 })
 
 test('a retried launch goes to the pull request workspace on record', t => {
@@ -1448,7 +1448,7 @@ test('a run in a linked worktree asks Orca for its main checkout, the only path 
   sub('switch', '-q', '-c', 'feature')
   sub('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'fix')
   sub('push', '-q', '-u', 'origin', 'feature')
-  const stateFile = resolvePath(runCheckout, sub('rev-parse', '--git-path', 'resolve-issues/state.json'))
+  const stateFile = resolvePath(runCheckout, sub('rev-parse', '--git-path', 'autonomous/state.json'))
   mkdirSync(dirname(stateFile), { recursive: true })
   writeFileSync(stateFile, JSON.stringify({ review: null, stopped: null, reviews: {}, pullRequests: { [MR]: { issue: 3, head: 'feature', reviewed: false } } }))
   const result = resolve(['review', MR], READY_TO_LAUNCH, {}, runCheckout)
@@ -1462,7 +1462,7 @@ test('a reply that is not JSON is reported in one short line, without a stack tr
   const { resolve } = setup(t)
   const { status, stderr } = resolve(['review', MR], { 'orca agent installed': { stdout: 'Orca is not running\n' } })
   assert.equal(status, 1)
-  assert.equal(stderr.trim(), 'resolve-issues: orca agent installed did not reply with JSON: Orca is not running')
+  assert.equal(stderr.trim(), 'autonomous: orca agent installed did not reply with JSON: Orca is not running')
   const long = resolve(['review', MR], { 'orca agent installed': { stdout: `<html>${'x'.repeat(5000)}` } })
   assert.ok(long.stderr.length < 300, long.stderr.length)
 })
@@ -1472,7 +1472,7 @@ test('usage errors and unknown flags print one line, without a stack trace', t =
   for (const args of [[], ['check-pr', MR], ['review-done'], ['next', '--bogus']]) {
     const { status, stderr } = resolve(args, {})
     assert.equal(status, 1, args.join(' '))
-    assert.match(stderr, /^resolve-issues: /)
+    assert.match(stderr, /^autonomous: /)
     assert.doesNotMatch(stderr, /\n\s+at /)
   }
 })
@@ -1487,7 +1487,7 @@ test('save-leftovers keeps the reviewer\'s changes on a private ref and leaves t
   writeFileSync(join(tree, 'untracked.js'), 'new\n')
   const { json, stderr } = resolve(['save-leftovers'], {})
   assert.equal(json?.saved, true, stderr)
-  assert.match(json.ref, /^refs\/resolve-issues\/leftovers\/gitlab.com-acme-api-merge_requests-5-\d+$/)
+  assert.match(json.ref, /^refs\/autonomous\/leftovers\/gitlab.com-acme-api-merge_requests-5-\d+$/)
   assert.equal(git('status', '--porcelain'), '')
   assert.equal(readFileSync(join(tree, 'tracked.js'), 'utf8'), 'original\n')
   assert.equal(git('stash', 'list'), '')
@@ -1640,6 +1640,57 @@ test('scope replaces the list it stored and keeps the rest of the run', t => {
   assert.deepEqual(resolve(['scope', '--all'], GITLAB_NEXT).json, { scope: null })
   assert.equal(state().scope, null)
   for (const [key, value] of Object.entries(kept)) assert.deepEqual(state()[key], value, key)
+})
+
+test('a goal starts with an empty scope, grows by scope --add, and next repeats it until the goal is closed', t => {
+  const { resolve, state } = setup(t)
+  const goal = { text: 'cheaper proxies', doneWhen: 'fewer credits, no lost pages' }
+  assert.deepEqual(resolve(['goal', goal.text, '--done-when', goal.doneWhen], GITLAB_NEXT).json, { goal, scope: [] })
+  const empty = resolve(['next'], GITLAB_NEXT).json
+  assert.equal(empty.next, null)
+  assert.equal(empty.candidates, 0)
+  assert.deepEqual(empty.goal, goal)
+  assert.deepEqual(resolve(['scope', '--add', '1'], GITLAB_NEXT).json, { scope: [1] })
+  assert.deepEqual(resolve(['scope', '--add', '2', '1'], GITLAB_NEXT).json, { scope: [1, 2] })
+  const working = resolve(['next'], GITLAB_NEXT).json
+  assert.equal(working.next.number, 2)
+  assert.deepEqual(working.goal, goal)
+  assert.deepEqual(state().goal, goal)
+})
+
+test('naming issues or --all closes the goal, so an old goal never narrows or labels a later run', t => {
+  const { resolve, state } = setup(t)
+  for (const replacement of [['scope', '2'], ['scope', '--all']]) {
+    assert.equal(resolve(['goal', 'g', '--done-when', 'd'], GITLAB_NEXT).status, 0)
+    assert.equal(resolve(replacement, GITLAB_NEXT).status, 0)
+    assert.equal(state().goal, null, replacement.join(' '))
+    assert.equal(resolve(['next'], GITLAB_NEXT).json.goal, undefined)
+  }
+})
+
+test('a goal needs its proof, and there is nothing to add to on an unscoped run', t => {
+  const { resolve, state } = setup(t)
+  for (const args of [['goal'], ['goal', 'g'], ['goal', ' ', '--done-when', 'd'], ['goal', 'g', '--done-when', ' ']]) {
+    assert.match(resolve(args, GITLAB_NEXT).stderr, /pass the goal, and what proves it/, args.join(' '))
+  }
+  assert.match(resolve(['scope', '--add', '2'], GITLAB_NEXT).stderr, /no scope to add to/)
+  assert.match(resolve(['scope', '--add', '--all'], GITLAB_NEXT).stderr, /not both/)
+  assert.equal(state(), null)
+})
+
+test('state a resolve-issues run left behind carries over, in the checkout and in its review workspaces', t => {
+  const { tree, git, resolve } = setup(t)
+  const other = join(tree, '..', 'other')
+  git('worktree', 'add', '-q', '--detach', other)
+  const adminDir = execFileSync('git', ['-C', other, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8' }).trim()
+  for (const gitDir of [join(tree, '.git'), adminDir]) mkdirSync(join(gitDir, 'resolve-issues'))
+  writeFileSync(join(tree, '.git', 'resolve-issues', 'state.json'), JSON.stringify({ scope: [2] }))
+  writeFileSync(join(adminDir, 'resolve-issues', 'review-workspace.json'), JSON.stringify({ url: MR, runCheckout: tree }))
+  const { json, stderr } = resolve(['next'], GITLAB_NEXT)
+  assert.deepEqual(json?.scope, [2], stderr)
+  assert.equal(existsSync(join(tree, '.git', 'resolve-issues')), false)
+  assert.equal(existsSync(join(adminDir, 'autonomous', 'review-workspace.json')), true)
+  assert.match(resolve(['next'], GITLAB_NEXT, {}, other).stderr, /this is the review workspace/)
 })
 
 test('scope refuses what is not an issue of this repo, and an empty list', t => {
@@ -1876,7 +1927,7 @@ test('review-stop records a reviewer stopped at the time limit as timedOut', t =
 
 test('a damaged state file stops every command instead of reading as idle', t => {
   const { resolve, tree } = setup(t)
-  const file = execFileSync('git', ['rev-parse', '--git-path', 'resolve-issues/state.json'], { cwd: tree, encoding: 'utf8' }).trim()
+  const file = execFileSync('git', ['rev-parse', '--git-path', 'autonomous/state.json'], { cwd: tree, encoding: 'utf8' }).trim()
   mkdirSync(join(tree, dirname(file)), { recursive: true })
   for (const damaged of ['null', '[]', '7']) {
     writeFileSync(join(tree, file), damaged)
@@ -2281,12 +2332,12 @@ test('a later review clears an old CI wait, so a BLOCKED review is never treated
   assert.match(resolve(['next'], GITLAB_WITH_OPEN([5], { 5: [2] })).stderr, /is not reviewed yet: run review on it/)
 })
 
-const markerIn = tree => resolvePath(tree, execFileSync('git', ['-C', tree, 'rev-parse', '--git-path', 'resolve-issues/review-workspace.json'], { encoding: 'utf8' }).trim())
+const markerIn = tree => resolvePath(tree, execFileSync('git', ['-C', tree, 'rev-parse', '--git-path', 'autonomous/review-workspace.json'], { encoding: 'utf8' }).trim())
 
 test('a review workspace whose marker holds JSON null still refuses to run the script, and says so plainly', t => {
   const { resolve, reviewTree } = reviewedPullRequest(t)
   writeFileSync(markerIn(reviewTree), 'null')
-  assert.match(resolve(['review-state'], {}, {}, reviewTree).stderr, /this is the review workspace of a pull request: fix, commit and push here, but run resolve.mjs from the run's checkout, the checkout the run started in/)
+  assert.match(resolve(['review-state'], {}, {}, reviewTree).stderr, /this is the review workspace of a pull request: fix, commit and push here, but run run.mjs from the run's checkout, the checkout the run started in/)
 })
 
 test('a recorded workspace that lost its marker is never reviewed in: it may be a checkout someone made at the same path', t => {
@@ -2391,10 +2442,10 @@ test('a linked worktree of a repository whose git directory lives apart is told 
   git('init', '-q', '--separate-git-dir', join(dirname(tree), 'elsewhere.git'))
   const linked = join(dirname(tree), 'run')
   git('worktree', 'add', '-q', '--detach', linked, 'main')
-  const stateFile = resolvePath(linked, execFileSync('git', ['-C', linked, 'rev-parse', '--git-path', 'resolve-issues/state.json'], { encoding: 'utf8' }).trim())
+  const stateFile = resolvePath(linked, execFileSync('git', ['-C', linked, 'rev-parse', '--git-path', 'autonomous/state.json'], { encoding: 'utf8' }).trim())
   mkdirSync(dirname(stateFile), { recursive: true })
   writeFileSync(stateFile, JSON.stringify({ review: null, stopped: null, reviews: {}, pullRequests: { [MR]: { issue: 3, head: 'feature', reviewed: false } } }))
-  assert.match(resolve(['review', MR], READY_TO_LAUNCH, {}, linked).stderr, /git does not know where the main checkout of .+run is \(its git directory lives apart from it\).+run resolve.mjs from the main checkout/)
+  assert.match(resolve(['review', MR], READY_TO_LAUNCH, {}, linked).stderr, /git does not know where the main checkout of .+run is \(its git directory lives apart from it\).+run run.mjs from the main checkout/)
   assert.ok(!calls().some(call => call[2] === 'create' || call[2] === 'launch'))
 })
 
@@ -2477,7 +2528,7 @@ test('a run in a linked worktree nests the review workspace under that worktree,
   git('switch', '-q', '--detach')
   const linked = join(dirname(tree), 'run')
   git('worktree', 'add', '-q', '--detach', linked, 'main')
-  const stateFile = resolvePath(linked, execFileSync('git', ['-C', linked, 'rev-parse', '--git-path', 'resolve-issues/state.json'], { encoding: 'utf8' }).trim())
+  const stateFile = resolvePath(linked, execFileSync('git', ['-C', linked, 'rev-parse', '--git-path', 'autonomous/state.json'], { encoding: 'utf8' }).trim())
   mkdirSync(dirname(stateFile), { recursive: true })
   writeFileSync(stateFile, JSON.stringify({ review: null, stopped: null, reviews: {}, pullRequests: { [MR]: { issue: 3, head: 'feature', reviewed: false } } }))
   const result = resolve(['review', MR], READY_TO_LAUNCH, {}, linked)

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFile, execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, resolve as resolvePath } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -67,30 +67,33 @@ const PAGE_SIZE = 100
 const GITHUB_LIMIT = 1000
 const DEFAULT_REVIEWER = 'claude'
 const STALE_TERMINAL = 'terminal_handle_stale'
-const STATE_FILE = 'resolve-issues/state.json'
-const REVIEW_WORKSPACE_FILE = 'resolve-issues/review-workspace.json'
+const RUN_DIR = 'autonomous'
+const LEGACY_RUN_DIR = 'resolve-issues'
+const STATE_FILE = `${RUN_DIR}/state.json`
+const REVIEW_WORKSPACE_FILE = `${RUN_DIR}/review-workspace.json`
 const MAX_ERROR_LINE = 200
 const PANE_TAIL_LINES = '80'
 const DEFAULT_WAIT_SECONDS = 60
 const ORCA_QUERY_TIMEOUT_MS = 10_000
 const CLOSING_LOOKUP_CONCURRENCY = 8
 const MAX_LAUNCH_FAILURES = 3
-const POLL_MS = Number(process.env.RESOLVE_ISSUES_POLL_MS ?? 30_000)
+const POLL_MS = Number(process.env.AUTONOMOUS_POLL_MS ?? 30_000)
 const GIT_IN_PROGRESS = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'index.lock']
 const USAGE = `usage:
-  resolve.mjs preflight
-  resolve.mjs next
-  resolve.mjs scope <issue number or url>... | --all
-  resolve.mjs check-pr <pull request url> <issue number>
-  resolve.mjs review <pull request url> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
-  resolve.mjs review-upstream <pull request url> <workspace> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
-  resolve.mjs upstream
-  resolve.mjs review-wait [--max-seconds <n>]
-  resolve.mjs review-state
-  resolve.mjs review-stop [--abandon-launch]
-  resolve.mjs save-leftovers
-  resolve.mjs review-done
-  resolve.mjs settle <pull request url> [--waiting]`
+  run.mjs preflight
+  run.mjs next
+  run.mjs scope <issue number or url>... [--add] | --all
+  run.mjs goal <goal> --done-when <check>
+  run.mjs check-pr <pull request url> <issue number>
+  run.mjs review <pull request url> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
+  run.mjs review-upstream <pull request url> <workspace> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
+  run.mjs upstream
+  run.mjs review-wait [--max-seconds <n>]
+  run.mjs review-state
+  run.mjs review-stop [--abandon-launch]
+  run.mjs save-leftovers
+  run.mjs review-done
+  run.mjs settle <pull request url> [--waiting]`
 
 class Failure extends Error {}
 
@@ -169,9 +172,25 @@ const checkout = () => {
   const forge = forgeOf(repo)
   if (!forge) throw new Failure(`${repo ?? 'origin'} is neither GitHub nor GitLab`)
   process.chdir(tree)
+  adoptLegacyState(tree)
   const { gitPath } = treeContext(tree)
   refuseReviewWorkspace(gitPath(REVIEW_WORKSPACE_FILE))
   return { tree, repo, forge, gitPath, stateFile: gitPath(STATE_FILE) }
+}
+
+const gitDirsOf = tree => {
+  const common = gitDirOf(tree, '--git-common-dir')
+  const admin = resolvePath(common, 'worktrees')
+  const linked = existsSync(admin) ? readdirSync(admin).map(id => resolvePath(admin, id)) : []
+  return [common, ...linked]
+}
+
+const adoptLegacyState = tree => {
+  for (const gitDir of gitDirsOf(tree)) {
+    const legacy = resolvePath(gitDir, LEGACY_RUN_DIR)
+    const current = resolvePath(gitDir, RUN_DIR)
+    if (existsSync(legacy) && !existsSync(current)) renameSync(legacy, current)
+  }
 }
 
 const readMarker = marker => {
@@ -186,12 +205,12 @@ const readMarker = marker => {
 const refuseReviewWorkspace = marker => {
   if (!existsSync(marker)) return
   const { url = 'a pull request', runCheckout = 'the checkout the run started in' } = readMarker(marker)
-  throw new Failure(`this is the review workspace of ${url}: fix, commit and push here, but run resolve.mjs from the run's checkout, ${runCheckout}`)
+  throw new Failure(`this is the review workspace of ${url}: fix, commit and push here, but run run.mjs from the run's checkout, ${runCheckout}`)
 }
 
 const treeContext = tree => ({ tree, gitPath: path => resolvePath(tree, runOrFail('git', ['rev-parse', '--git-path', path], tree)) })
 
-const EMPTY_STATE = { scope: null, current: null, review: null, stopped: null, reviews: {}, pullRequests: {}, upstream: {} }
+const EMPTY_STATE = { scope: null, goal: null, current: null, review: null, stopped: null, reviews: {}, pullRequests: {}, upstream: {} }
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -489,6 +508,7 @@ const next = async () => {
   return {
     repo,
     next: chosen,
+    ...(state.goal && { goal: state.goal }),
     ...(state.scope && { scope: state.scope, notOpen }),
     ...(resumed && { resumed: true, dirty }),
     ...(setAside && { setAside }),
@@ -498,18 +518,29 @@ const next = async () => {
   }
 }
 
-const setScope = (references, all) => {
+const setGoal = (text, doneWhen) => {
+  const goal = { text: text?.trim(), doneWhen: doneWhen?.trim() }
+  if (!goal.text || !goal.doneWhen) throw new Failure('pass the goal, and what proves it with --done-when')
+  const { stateFile } = checkout()
+  writeState(stateFile, { ...readState(stateFile), goal, scope: [] })
+  return { goal, scope: [] }
+}
+
+const setScope = (references, { all, add }) => {
   const { repo, stateFile } = checkout()
-  if (all && references.length) throw new Failure('pass the issues to work on, or --all, not both')
+  if (all && (add || references.length)) throw new Failure('pass the issues to work on, or --all, not both')
   if (all) {
-    writeState(stateFile, { ...readState(stateFile), scope: null })
+    writeState(stateFile, { ...readState(stateFile), scope: null, goal: null })
     return { scope: null }
   }
   const { issues, invalid } = parseIssueScope(references, repo)
   if (invalid.length) throw new Failure(`not an issue of ${repo}: ${invalid.join(', ')}`)
   if (!issues.length) throw new Failure('name the issues to work on (numbers or issue URLs), or pass --all to work on every open issue')
-  writeState(stateFile, { ...readState(stateFile), scope: issues })
-  return { scope: issues }
+  const state = readState(stateFile)
+  if (add && !state.scope) throw new Failure('there is no scope to add to: the run works on every open issue')
+  const scope = add ? [...new Set([...state.scope, ...issues])] : issues
+  writeState(stateFile, { ...state, scope, goal: add ? state.goal : null })
+  return { scope }
 }
 
 const commitsOnlyIn = (tree, range) => Number(runOrFail('git', ['rev-list', '--count', ...range], tree))
@@ -595,7 +626,7 @@ const mainCheckout = tree => {
   if (isMainCheckout(tree)) return tree
   const main = mainWorktree(listWorktrees(tree))
   if (!main || !existsSync(resolvePath(main, '.git'))) {
-    throw new Failure(`git does not know where the main checkout of ${tree} is (its git directory lives apart from it), so Orca cannot be told which repository it is: run resolve.mjs from the main checkout`)
+    throw new Failure(`git does not know where the main checkout of ${tree} is (its git directory lives apart from it), so Orca cannot be told which repository it is: run run.mjs from the main checkout`)
   }
   return main
 }
@@ -1154,7 +1185,7 @@ const reviewStop = ({ 'abandon-launch': abandon }) => {
   return stopped
 }
 
-const LEFTOVERS_REF = 'refs/resolve-issues/leftovers'
+const LEFTOVERS_REF = 'refs/autonomous/leftovers'
 
 const refName = url => url.replace(/^https?:\/\//, '').replace(/[^\w.]+/g, '-')
 
@@ -1175,11 +1206,11 @@ const saveLeftovers = () => {
   const { tree, gitPath } = reviewed
   if (tree !== context.tree) refuseBusyTree(tree, ': it may be a person working on this pull request, so wait for it before saving leftovers')
   if (!runOrFail('git', ['status', '--porcelain'], tree)) return { saved: false, reason: 'nothing to save' }
-  const index = gitPath('resolve-issues/leftovers.index')
+  const index = gitPath(`${RUN_DIR}/leftovers.index`)
   mkdirSync(dirname(index), { recursive: true })
   const withIndex = { ...process.env, GIT_INDEX_FILE: index }
   const git = args => execFileSync('git', args, { ...COMMAND_OPTIONS, cwd: tree, env: withIndex, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-  const message = `resolve-issues: reviewer leftovers ${state.stopped?.url ?? ''}`.trim()
+  const message = `autonomous: reviewer leftovers ${state.stopped?.url ?? ''}`.trim()
   const staged = runOrFail('git', ['commit-tree', runOrFail('git', ['write-tree'], tree), '-p', 'HEAD', '-m', `${message} (staged)`], tree)
   git(['read-tree', staged])
   git(['add', '--all'])
@@ -1330,7 +1361,8 @@ const preflight = () => {
 const COMMANDS = {
   preflight: () => preflight(),
   next: () => next(),
-  scope: (references, values) => setScope(references, values.all),
+  scope: (references, values) => setScope(references, values),
+  goal: ([text], values) => setGoal(text, values['done-when']),
   'check-pr': ([url, issue]) => checkPullRequest(url, issue),
   review: ([url], values) => review(url, values),
   'review-upstream': (args, values) => reviewUpstream(args, values),
@@ -1353,7 +1385,9 @@ const main = async () => {
       'max-seconds': { type: 'string' },
       'abandon-launch': { type: 'boolean' },
       waiting: { type: 'boolean' },
-      all: { type: 'boolean' }
+      all: { type: 'boolean' },
+      add: { type: 'boolean' },
+      'done-when': { type: 'string' }
     }
   })
   const [subcommand, ...rest] = positionals
@@ -1364,6 +1398,6 @@ const main = async () => {
 
 main().catch(error => {
   const expected = error instanceof Failure || error.code?.startsWith('ERR_PARSE_ARGS')
-  console.error(`resolve-issues: ${expected ? error.message : error.stack}`)
+  console.error(`autonomous: ${expected ? error.message : error.stack}`)
   process.exit(1)
 })

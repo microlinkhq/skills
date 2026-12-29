@@ -13,6 +13,14 @@ The copies under `plugins/microlink/skills/` come from the root folders. Edit th
 
 ## Skills
 
+### autonomous
+
+> `npx -y skills add microlinkhq/skills/autonomous`
+
+Works on its own until the job is done: a goal given in words, the unfinished work of the chat, or a repository's GitHub or GitLab issues (all of them, or the ones named). Fixes one issue per pull request, has another agent review each one with the loop-review skill through Orca, which squash-merges it once every comment is addressed. With a goal and no issues to work on, it files them itself, and keeps filing until the goal's check passes. What needs a person's decision is parked with a recommendation and the run moves on. Use when the user invokes /autonomous.
+
+Renamed from `resolve-issues`: remove the old one with `npx -y skills remove resolve-issues`. A run it left unfinished carries over.
+
 ### use-pnpm
 
 > `npx -y skills add microlinkhq/skills/use-pnpm`
@@ -96,12 +104,6 @@ Visual regression diffs between two URLs or two images with microlink difftool, 
 > `npx -y skills add microlinkhq/skills/loop-review`
 
 Drives each pull request it is given to an empty code review and an empty simplification: loops the code-review-and-quality skill, testing every sibling of every condition the diff adds. The sibling list is the names that statement contains, including a name it leaves allowed, plus every member of a set the statement must cover (programs a gate checks, files an image copies). It is not every type or spelling that could be written in its place. Mutate each condition, then the code-simplification skill, and push every fix to the pull request branch. Then runs the autopilot skill on it: review comments, conflicts and CI, until no bot review is pending and every comment is addressed, squash-merges it and tries to delete its branch. Reviews in the tree the feature was written in when it is clean, and keeps one tree per pull request between runs. Use when the user invokes /loop-review with one or more GitHub pull request or GitLab merge request URLs, owner/repo#number or group/project!number references.
-
-### resolve-issues
-
-> `npx -y skills add microlinkhq/skills/resolve-issues`
-
-Works through a repository's open GitHub or GitLab issues on its own, most urgent first, or only the issues named after the command: fixes one issue per pull request, has another agent review each pull request with the loop-review skill through Orca, which squash-merges each one once every comment is addressed. An issue that needs a person's decision becomes a draft pull request, or a labeled issue comment when there is no code yet, saying what is done, what remains and what to decide, and the run moves on. Bugs found on the way become new issues, not extra changes. Use when the user invokes /resolve-issues.
 
 ### seo-link-building
 
