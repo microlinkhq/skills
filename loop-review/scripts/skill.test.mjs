@@ -79,6 +79,8 @@ test('a rate limited bot is dismissed only when everything else is clear, and ne
   assert.match(autopilot, /security, privacy, auth, billing, data, migration or concurrency was dismissed rather than fixed, a person decides/)
   assert.match(autopilot, /Never dismiss a review this line does not name, and never a person's/)
   assert.match(autopilot, /A dismissal GitHub refuses is waiting: paste it/)
+  assert.match(autopilot, /never for an `optional` bot or one with a `DISMISS` line/)
+  assert.match(between('## Objective', '## Extra checks'), /and gives no `DISMISS` line, to review the last commit/)
   assert.match(autopilot, /A `skipped` bot with no `ASK`, `RETRY` or `DISMISS` line/)
   assert.match(autopilot, /`DISMISS` is not a wait, so a spent cap does not stop it/)
   assert.match(autopilot, /A bot `bots\.py` prints `DISMISS` for is not waiting either/)

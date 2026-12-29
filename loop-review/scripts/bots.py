@@ -239,14 +239,17 @@ def check_state(bot, check):
     return ('reviewed' if reviewed_commit(bot, check) else 'skipped'), detail
 
 
+def verdicts_of(login, reviews):
+    return [review for review in reviews if login_of(review) == login and review.get('state') in VERDICTS]
+
+
 def blocking_verdict(login, reviews):
-    verdict = latest([review for review in reviews if login_of(review) == login and review.get('state') in VERDICTS], 'submitted_at')
+    verdict = latest(verdicts_of(login, reviews), 'submitted_at')
     return verdict if verdict and verdict['state'] == 'CHANGES_REQUESTED' else None
 
 
 def standing_change_requests(login, reviews):
-    verdicts = sorted((review for review in reviews if login_of(review) == login and review.get('state') in VERDICTS),
-                      key=lambda review: review.get('submitted_at') or '')
+    verdicts = sorted(verdicts_of(login, reviews), key=lambda review: review.get('submitted_at') or '')
     approved = max((index for index, review in enumerate(verdicts) if review['state'] == 'APPROVED'), default=-1)
     return [review['id'] for review in verdicts[approved + 1:] if review['state'] == 'CHANGES_REQUESTED']
 
