@@ -143,7 +143,12 @@ The pages of a site, returned as `data.sitemap`. It reads `robots.txt` and the s
 }
 ```
 
-`total` counts every page that matches, not only the ones in this answer. `cursor` is `null` on the last answer; an answer can stop below `limit` at about 8 MB. `errors` lists the sitemaps that could not be read: the request still succeeds, and pages can be missing. A `limit` out of range, a `cursor` of another site or an unknown option is `EINVALQUERY`.
+`total` counts every page that matches, not only the ones in this answer. `cursor` is `null` on the last answer; an answer can stop below `limit` at about 8 MB. `errors` lists what could not be read, up to 100 entries: the request still succeeds, and pages can be missing. A `limit` out of range, a `cursor` of another site or an unknown option is `EINVALQUERY`.
+
+- A request reads at most 500 sitemaps. The entry `Only 500 sitemaps are read per request. Not read: N` counts the others, and no call reaches them
+- An entry that says `not read in time` or `not all counted in time`, or a list of 100 entries, means that the answer is partial and its `cursor` can skip pages. Repeat the call with `force=true` before you follow the `cursor`, since the partial answer is cached. With `detach`, which refuses `force`, change `sitemap.limit` a little instead. Some very large sites are always partial, so stop after a few tries
+- `total` can change between calls, because the site can answer each one differently
+- A very large site can take 90 seconds per request
 
 ## network
 

@@ -119,7 +119,9 @@ From 3.0.0, `microlink_extract` replaces 12 tools that returned one field each. 
 - The answer is `{ total, hint?, cursor, errors, pages }`, and a page is `{ url, lastmod }`. `total` counts every page that matches.
 - While `cursor` is not `null` there are more pages. Pass it back, with the same `url` and filters, only when the task needs them.
 - `pagesTruncated: true` means that the pages did not fit, about 1,000 do. There is no `cursor` then: repeat the call with the `limit` that `hint` gives.
-- `errors` are the sitemaps that could not be read. When it is not empty, say that pages can be missing.
+- `errors` say what could not be read, up to 100 entries. When it is not empty, say that pages can be missing.
+- An entry of `errors` that says `not read in time` or `not all counted in time`, or a list of 100 entries, means that the `cursor` can skip pages. Repeat the call once with `force: true` before using it, as `hint` says. If it is partial again, go on without `force` and say that pages are missing.
+- A very large site can take 90 seconds per call. `total` can change between calls.
 - To check the pages, use `microlink_seo`.
 
 ### Site tools
