@@ -45,3 +45,28 @@ test('overlap and stub checks keep both sides', () => {
   assert.match(extra, /a renamed subcommand, a per-platform path, a failure the real tool reports, a version string/)
   assert.match(extra, /against the real program or its documentation, not against the code under test/)
 })
+
+test('a pass repeats only the mutations its changes can affect, and the last one repeats all', () => {
+  assert.match(between('## Terms', '## Progress'), /Mutation results are the one thing a later pass carries over/)
+  const walk = between('## Sibling walk', '## Review loop')
+  assert.match(walk, /Then mutate the conditions the next paragraph selects/)
+  assert.match(walk, /The first review pass mutates every condition: a full sweep/)
+  assert.match(walk, /Record the commit each full sweep started on/)
+  assert.match(walk, /for each mutation the commit it last ran on, its result and the test that caught it/)
+  assert.match(walk, /A later pass runs the mutations not run yet and those whose condition or catching test changed since their commit/)
+  assert.match(walk, /the condition's own lines, the function around them, or the test \(its file, or a helper or fixture that file loads\)/)
+  assert.match(walk, /A red result for any other mutation carries over and counts as run in this pass/)
+  assert.match(walk, /A mutation that stayed green is never carried over/)
+  assert.match(walk, /Before a review pass can be empty, run one more full sweep if any commit since the one the last full sweep started on touched a file other than a test, its helpers, or its fixtures/)
+  assert.match(walk, /even when a later commit undid it/)
+  assert.match(walk, /A change to tests, helpers and fixtures alone needs no full sweep\./)
+})
+
+test('a CI failure outside the diff is checked against the base before a retry', () => {
+  const autopilot = between('## Autopilot', '## Merge')
+  assert.match(autopilot, /When CI fails in a test the diff does not touch, look at the base before retrying the job or debugging it/)
+  assert.match(autopilot, /git fetch <remote> \+refs\/heads\/<branch>:refs\/remotes\/<remote>\/<branch>`, where `<remote>\/<branch>` is `<BASE>`/)
+  assert.match(autopilot, /git log --oneline HEAD\.\.<BASE> -- <test file> <its helpers and fixtures> <code it tests> <dependency manifests and lockfiles> <CI config>/)
+  assert.match(autopilot, /run `git merge --no-edit <BASE>`, push, and let CI run on the pushed head/)
+  assert.match(autopilot, /Retry the job only when it prints nothing, and once for each head/)
+})
