@@ -3046,9 +3046,9 @@ test('review-wait returns the review that finished, whichever it is, and names t
   setState({ running: twoRunning() })
   const wait = states => run(['review-wait', '--max-seconds', '0'], { 'orca agent list': agentsIn(states), 'orca terminal show': ALIVE }).json
   assert.deepEqual(wait({ a: 'working', b: 'working' }), { state: 'working', final: false, reviewing: [MR, OTHER_MR] })
-  for (const [states, url, left] of [[{ a: 'done', b: 'working' }, MR, OTHER_MR], [{ a: 'working', b: 'done' }, OTHER_MR, MR]]) {
+  for (const [states, url, left] of [[{ a: 'waiting', b: 'working' }, MR, OTHER_MR], [{ a: 'working', b: 'waiting' }, OTHER_MR, MR]]) {
     const finished = wait(states)
-    assert.deepEqual([finished.url, finished.state, finished.final, finished.reviewing], [url, 'done', true, [left]])
+    assert.deepEqual([finished.url, finished.state, finished.final, finished.reviewing], [url, 'waiting', true, [left]])
   }
 })
 
