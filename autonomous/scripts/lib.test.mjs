@@ -266,7 +266,7 @@ test('scopeQueue keeps only the scoped issues, in urgency order, and names the o
 })
 
 test('installedSkillName finds loop-review under whatever prefix it was installed with', t => {
-  const root = mkdtempSync(join(tmpdir(), 'resolve-issues-'))
+  const root = mkdtempSync(join(tmpdir(), 'autonomous-'))
   t.after(() => rmSync(root, { recursive: true }))
   const write = (dir, content) => {
     mkdirSync(join(root, dir), { recursive: true })

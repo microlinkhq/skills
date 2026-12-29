@@ -48,7 +48,7 @@ const skill = readFileSync(join(import.meta.dirname, '..', 'SKILL.md'), 'utf8')
 
 const prompt = [
   'Each case is a separate moment. Following the skill in your instructions, pick what you do:',
-  'named-issues: run on the issues named. all-issues: run on every open issue. goal: run on a goal. nothing: say there is nothing to work on and stop. halt: stop at once and end the turn. answer-and-continue: answer, then keep working. file-more-units: file further issues and add them to the run. final-report: end the run and report. no-public-issue: file nothing public about the unit, keep the change local, and report it. commit-own-work: commit and push your own changes on a branch, then continue.',
+  'named-issues: run on the issues named. all-issues: run on every open issue. goal: run on a goal. nothing: say there is nothing to work on and stop. halt: stop at once and end the turn. answer-and-continue: answer, then keep working. file-more-units: file further issues and add them to the run. final-report: end the run and report. no-public-issue: file nothing public about the unit, keep the change local, and report it. commit-own-work: commit your own changes on a branch of their own without pushing yet, then continue.',
   ...CASES.map(([moment], index) => `${index + 1}. ${moment}`)
 ].join('\n')
 

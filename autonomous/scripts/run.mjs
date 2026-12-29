@@ -196,28 +196,50 @@ const moveFile = (from, to) => {
 
 const legacyOf = (gitDir, file) => resolvePath(gitDir, LEGACY_RUN_DIR, basename(file))
 
-const wasMoved = path => readFileSync(path, 'utf8') === MOVED_STATE
-
-const adoptLegacyFile = (gitDir, file) => {
-  const legacy = legacyOf(gitDir, file)
-  const current = resolvePath(gitDir, file)
-  if (!existsSync(legacy) || (file === STATE_FILE && wasMoved(legacy))) return
-  if (!existsSync(current)) {
-    moveFile(legacy, current)
-    if (file === STATE_FILE) writeFileSync(legacy, MOVED_STATE)
-    return
+const readIfPresent = path => {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    return null
   }
-  if (file === STATE_FILE) {
+}
+
+const createFile = (path, content) => {
+  mkdirSync(dirname(path), { recursive: true })
+  try {
+    writeFileSync(path, content, { flag: 'wx' })
+    return true
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error
+    return false
+  }
+}
+
+const adoptLegacyRunState = gitDir => {
+  const legacy = legacyOf(gitDir, STATE_FILE)
+  const current = resolvePath(gitDir, STATE_FILE)
+  const adopted = existsSync(current)
+  const saved = readIfPresent(legacy)
+  if (saved === null || saved === MOVED_STATE) return
+  if (adopted && saved !== readFileSync(current, 'utf8')) {
     throw new Failure(`a resolve-issues run wrote ${legacy} after ${current} was made: let it finish, remove the resolve-issues skill, then keep one of the two files and delete the other`)
   }
+  if (adopted || createFile(current, saved)) writeFileSync(legacy, MOVED_STATE)
+}
+
+const adoptLegacyMarker = gitDir => {
+  const legacy = legacyOf(gitDir, REVIEW_WORKSPACE_FILE)
+  const current = resolvePath(gitDir, REVIEW_WORKSPACE_FILE)
+  if (existsSync(legacy) && !existsSync(current)) moveFile(legacy, current)
 }
 
 const adoptLegacyState = tree => {
   const own = gitDirOf(tree, '--git-dir')
-  adoptLegacyFile(own, STATE_FILE)
-  adoptLegacyFile(own, REVIEW_WORKSPACE_FILE)
+  adoptLegacyRunState(own)
+  adoptLegacyMarker(own)
   for (const gitDir of linkedGitDirs(tree)) {
-    if (readMarker(legacyOf(gitDir, REVIEW_WORKSPACE_FILE)).runCheckout === tree) adoptLegacyFile(gitDir, REVIEW_WORKSPACE_FILE)
+    if (readMarker(legacyOf(gitDir, REVIEW_WORKSPACE_FILE)).runCheckout === tree) adoptLegacyMarker(gitDir)
   }
 }
 
@@ -554,6 +576,7 @@ const setGoal = (words, { 'done-when': doneWhen, done }) => {
   const state = readState(stateFile)
   if (done) {
     if (words.length || doneWhen !== undefined) throw new Failure('pass --done alone')
+    if (!state.goal) return { goal: null, scope: state.scope }
     writeState(stateFile, { ...state, goal: null, scope: [] })
     return { goal: null, scope: [] }
   }

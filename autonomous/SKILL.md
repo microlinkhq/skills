@@ -51,6 +51,7 @@ With nothing after the command, no unfinished work in the chat and `run.mjs goal
    - **Named issues:** `node <skill-dir>/scripts/run.mjs scope 231 232`. It refuses a reference that is not an issue of this repository: fix the list, or ask nothing and drop that reference, saying so in the final report.
    - **Every open issue:** `node <skill-dir>/scripts/run.mjs scope --all`, so a scope or goal left by an earlier run does not narrow this one.
    - **A goal:** follow [Working from a goal](#working-from-a-goal).
+   - **A saved goal or scope:** it is already set.
 
 If a check fails, stop and report which one.
 
@@ -66,7 +67,7 @@ There is no queue yet. You make it from the goal, and you refill it from the gap
 
 When `next` returns `next: null` with a `goal`, the run is not over. Check `goal.doneWhen` against the real thing. When it does not hold, file the units that close the gap, `scope --add` them in one call, and go on. It is over when the check passes, when only the user can move it, or when `scope --add` refuses because the units ran out too many times: then report what you measured. A finding that does not serve the goal is filed (step 6) and left out of the scope.
 
-`next` shows `goal.refillsLeft`: at 0, file nothing more and report. When the check passes, run `node <skill-dir>/scripts/run.mjs goal --done`, so the finished goal is not picked up again and `next` has nothing left to hand out. Otherwise leave the goal saved: `/autonomous` in a new session reads it with `run.mjs goal`. Setting the same goal again keeps its units and allows new refills, so do that only when the user asks to go on.
+`next` shows `goal.refillsLeft`: at 0, work the units left, file no more for the run, and report once `next` returns `next: null`. When the check passes, run `node <skill-dir>/scripts/run.mjs goal --done`, so the finished goal is not picked up again and `next` has nothing left to hand out. Otherwise leave the goal saved: `/autonomous` in a new session reads it with `run.mjs goal`. Setting the same goal again keeps its units and allows new refills, so do that only when the user asks to go on.
 
 ## The loop
 
