@@ -63,7 +63,7 @@ command that approves (CodeRabbit resolves its threads and approves):
 STATUS=reviewed (exit 0) when no known bot is running, asked, approving, skipped
 or missing, and none has an APPROVE to post.
 STATUS=pending (exit 3) otherwise. --wait polls while a bot is running, asked or approving,
-and while a bot is missing (not optional) for the first MISSING_GRACE_SECONDS (a
+and while a bot is missing (not optional, and with no DISMISS) for the first MISSING_GRACE_SECONDS (a
 check appears seconds after a push), for at most that many seconds.
 STATUS=closed (exit 0) when the pull request is no longer open.
 STATUS=unsupported (exit 0) on GitLab, whose review bots post no checks.
@@ -368,7 +368,8 @@ def read_states(pr, pull):
 
 
 def worth_waiting(states, waited):
-    return any(bot['state'] in WAITING_STATES or (bot['state'] == 'missing' and waited < MISSING_GRACE_SECONDS)
+    return any(bot['state'] in WAITING_STATES
+               or (bot['state'] == 'missing' and not bot.get('dismiss') and waited < MISSING_GRACE_SECONDS)
                for bot in states)
 
 
