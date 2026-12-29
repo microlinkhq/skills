@@ -361,7 +361,7 @@ if (list.errors.length > 0) console.warn('Pages can be missing', list.errors)
 
 The paging is automatic and there is no cursor. Nothing is requested until you `await` or loop. `for await` sends the next request when the current pages run out, and leaving the loop stops it. With `detach: { webhook }`, use `await`: a loop over a queued call throws `EDETACHED`.
 
-A very large site can take 90 seconds per request. When a request of a longer list runs out of time, or its `total` is under half of the highest one so far because the site blocked or failed it, the method repeats it before going on, up to 3 times per list, and each repeat is one more request. If that does not help, `errors` says so with what failed, with an entry such as `The sitemap was not read in time`, a count that ends in `or more`, or 100 entries, the most a request lists: pages are missing. `total` can change between calls.
+A very large site can take 90 seconds per request. When a request of a longer list runs out of time, or its `total` is under half of the highest one so far because the site blocked or failed it, the method repeats it before going on, up to 3 times per list, and each repeat is one more request. If that does not help, `errors` says so with what failed, with an entry such as `The sitemap was not read in time`, a count that ends in `or more`, or 100 entries, the most a request lists: pages are missing. `total` can change between calls. If a list without `limit` ends with fewer pages than `total`, the site stopped answering part way, even when `errors` is empty: run it again later.
 
 ### technologies(url, options)
 
