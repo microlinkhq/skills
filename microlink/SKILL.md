@@ -345,14 +345,16 @@ Every page of a site, from its sitemaps, or from the links of the page when it h
 const { pages, total, errors } = await microlink.sitemap('https://shop.com')
 const shoes = await microlink.sitemap('https://shop.com', { include: '/shoes/*', limit: 100 })
 
-for await (const page of microlink.sitemap('https://shop.com')) {
+const list = microlink.sitemap('https://shop.com')
+for await (const page of list) {
   console.log(page.url, page.lastmod)
 }
+if (list.errors.length > 0) console.warn('Pages can be missing', list.errors)
 ```
 
 - `pages` are `{ url, lastmod }`, sorted by URL. `lastmod` is `null` when the sitemap has none.
 - `total` counts every page that matches, also the ones `limit` leaves out.
-- `errors` say what could not be read, as `{ url, message }`: a sitemap, or a count of the ones left out, since a request reads at most 500. When it is not empty, say that pages can be missing. A `for await` loop does not see them.
+- `errors` say what could not be read, as `{ url, message }`: a sitemap, or a count of the ones left out, since a request reads at most 500. When it is not empty, say that pages can be missing. After a `for await` loop, read `list.errors` once.
 - `include` / `exclude` `<string | string[]>`: paths that start with `/`, where `*` matches anything. `exclude` wins.
 - `subdomains` `<boolean>`: also the pages of the subdomains. Default `false`.
 - `limit` `<number>`: the most pages in total. Default: all of them. Each request answers up to 50,000, so 120,000 pages cost 3 requests.
