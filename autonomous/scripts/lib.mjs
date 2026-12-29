@@ -507,3 +507,15 @@ export const unreviewedPullRequests = ({ pullRequests, openUrls }) =>
   Object.entries(pullRequests)
     .filter(([url, record]) => !record.reviewed && openUrls.has(url))
     .map(([url, record]) => ({ url, issue: record.issue }))
+
+export const workLeft = ({ running, stopped, current, goal, pullRequests }) => {
+  const reviewing = Object.keys(running ?? {})
+  const waiting = Object.entries(pullRequests ?? {}).filter(([url, record]) => !record.reviewed && !reviewing.includes(url)).map(([url]) => url)
+  return [
+    stopped && `the verdict on ${stopped.url} is not acted on (review-state shows it, review-done closes it)`,
+    reviewing.length && `in review: ${reviewing.join(', ')} (review-wait)`,
+    waiting.length && `not reviewed or settled: ${waiting.join(', ')}`,
+    current && `issue #${current.issue} is in hand (next says when nothing is left)`,
+    goal && `the goal "${goal.text}" is not closed (check that ${goal.doneWhen}, then goal --done)`
+  ].filter(Boolean)
+}

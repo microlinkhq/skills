@@ -59,7 +59,8 @@ import {
   OUTAGE_GAP_SECONDS,
   UNREACHABLE_SECONDS,
   unrecordedPullRequest,
-  unreviewedPullRequests
+  unreviewedPullRequests,
+  workLeft
 } from './lib.mjs'
 
 const COMMAND_TIMEOUT_MS = 120_000
@@ -97,7 +98,8 @@ const USAGE = `usage:
   run.mjs review-stop [<pull request url>] [--abandon-launch]
   run.mjs save-leftovers
   run.mjs review-done
-  run.mjs settle <pull request url> [--waiting]`
+  run.mjs settle <pull request url> [--waiting]
+  run.mjs pause`
 
 class Failure extends Error {}
 
@@ -274,10 +276,12 @@ const readState = file => {
   return { ...EMPTY_STATE, ...state, running: { ...(review && { [review.url]: review }), ...state.running } }
 }
 
-const writeState = (file, state) => {
+const saveState = (file, state) => {
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`)
 }
+
+const writeState = (file, state) => saveState(file, { ...state, session: process.env.CLAUDE_CODE_SESSION_ID ?? null })
 
 const runningReviews = state => Object.values(state.running)
 
@@ -1492,6 +1496,13 @@ const settle = (url, keepWaiting) => {
   return { url: key, settled: true, ...(stillWaitingOn && { stillWaitingOn }) }
 }
 
+const pause = () => {
+  const { stateFile } = checkout()
+  const state = readState(stateFile)
+  saveState(stateFile, { ...state, session: null })
+  return { paused: true, left: workLeft(state) }
+}
+
 const PSTACK_INSTALL = '/plugin marketplace add michael-denyer/pstack-claude, then /plugin install pstack@pstack-claude'
 
 const preflight = () => {
@@ -1516,7 +1527,8 @@ const COMMANDS = {
   'review-stop': ([url], values) => reviewStop(url, values),
   'save-leftovers': () => saveLeftovers(),
   'review-done': () => reviewDone(),
-  settle: ([url], values) => settle(url, values.waiting)
+  settle: ([url], values) => settle(url, values.waiting),
+  pause: () => pause()
 }
 
 const main = async () => {

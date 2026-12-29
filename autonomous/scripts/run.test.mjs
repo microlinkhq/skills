@@ -120,6 +120,7 @@ const setup = (t, { remote = 'git@gitlab.com:acme/api.git' } = {}) => {
   }
   const gitEnv = { ...process.env, ...GIT_ENV }
   delete gitEnv.ORCA_PANE_KEY
+  delete gitEnv.CLAUDE_CODE_SESSION_ID
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin], { env: gitEnv })
   mkdirSync(tree)
   const git = (...args) => execFileSync('git', args, { cwd: tree, env: gitEnv, encoding: 'utf8' }).trim()
@@ -3222,4 +3223,61 @@ test('review-state reports the healthy review while Orca cannot read the other',
   const shown = run(['review-state'], replies)
   assert.equal(shown.status, 0, shown.stderr)
   assert.deepEqual([shown.json.url, shown.json.state, shown.json.reviewing], [OTHER_MR, 'waiting', [MR]])
+})
+
+const STOP_HOOK = join(import.meta.dirname, 'stop-hook.mjs')
+const stopHook = ({ session = 'chat-1', cwd, project, input }) => {
+  const { stdout, status } = spawnSync(process.execPath, [STOP_HOOK], { encoding: 'utf8', input: input ?? JSON.stringify({ session_id: session, cwd }), env: { ...process.env, CLAUDE_PROJECT_DIR: project ?? '' } })
+  assert.equal(status, 0)
+  return stdout ? JSON.parse(stdout) : null
+}
+
+test('the chat that works a run cannot end its turn while the run has work left', t => {
+  const { tree, run, setState } = setup(t)
+  const held = [
+    [{ current: { issue: 7 } }, /issue #7 is in hand/],
+    [{ running: { [MR]: reviewOf(MR, 'a') } }, /in review: .+merge_requests\/5/],
+    [{ stopped: { url: MR } }, /verdict on .+5 is not acted on/],
+    [{ goal: { text: 'cheaper', doneWhen: 'it costs less' } }, /the goal "cheaper" is not closed \(check that it costs less/],
+    [{ pullRequests: { [MR]: recorded(2) } }, /not reviewed or settled: .+5/]
+  ]
+  for (const [state, why] of held) {
+    setState({ ...state, session: 'chat-1' })
+    const { decision, reason } = stopHook({ cwd: tree })
+    assert.equal(decision, 'block')
+    assert.match(reason, why)
+    assert.equal(stopHook({ cwd: tree, session: 'chat-2' }), null, 'another chat in this checkout is free')
+    assert.equal(stopHook({ cwd: tmpdir(), project: tree }).decision, 'block', 'a chat that moved to another folder is still held')
+    assert.equal(run(['pause'], {}).json.left.length, 1)
+    assert.equal(stopHook({ cwd: tree }), null)
+  }
+  setState({ session: 'chat-1', pullRequests: { [MR]: recorded(2, { reviewed: true }) } })
+  assert.equal(stopHook({ cwd: tree }), null)
+})
+
+test('the stop hook never holds a chat it cannot read a run for', t => {
+  const { tree } = setup(t)
+  assert.equal(stopHook({ cwd: tree }), null)
+  assert.equal(stopHook({ cwd: tmpdir() }), null)
+  assert.equal(stopHook({ input: 'not json' }), null)
+  mkdirSync(join(tree, '.git', 'autonomous'))
+  writeFileSync(join(tree, '.git', 'autonomous', 'state.json'), '{ damaged')
+  assert.equal(stopHook({ cwd: tree }), null)
+})
+
+test('a run belongs to the chat that last changed it, until it is paused or over', t => {
+  const { tree, run, state } = setup(t)
+  const as = session => ({ CLAUDE_CODE_SESSION_ID: session })
+  assert.equal(run(['scope', '2'], GITLAB_NEXT, as('chat-1')).status, 0)
+  assert.equal(run(['next'], GITLAB_NEXT, as('chat-1')).json.next.number, 2)
+  assert.equal(stopHook({ cwd: tree }).decision, 'block')
+  run(['next'], GITLAB_NEXT, as('chat-2'))
+  assert.equal(stopHook({ cwd: tree }), null)
+  assert.equal(stopHook({ cwd: tree, session: 'chat-2' }).decision, 'block')
+  run(['pause'], {}, as('chat-2'))
+  assert.equal(state().session, null)
+  assert.equal(state().current.issue, 2, 'a paused run keeps its place')
+  run(['scope', '3'], GITLAB_NEXT, as('chat-2'))
+  assert.equal(run(['next'], GITLAB_NEXT, as('chat-2')).json.next, null)
+  assert.equal(stopHook({ cwd: tree, session: 'chat-2' }), null)
 })
