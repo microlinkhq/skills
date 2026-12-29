@@ -48,7 +48,7 @@ const coderabbit = options => check('coderabbitai', 'CodeRabbit', options)
 const bugbot = options => check('cursor', 'Cursor Bugbot', { title: 'Bugbot Review', ...options })
 const person = (body, created) => ({ user: { login: 'Kikobeats', type: 'User' }, created_at: created, body })
 const botComment = (login, body, created) => ({ user: { login, type: 'Bot' }, created_at: created, body })
-const botReview = (login, state, submitted) => ({ user: { login, type: 'Bot' }, state, commit_id: 'b46d471', submitted_at: submitted })
+const botReview = (login, state, submitted, id = 1) => ({ id, user: { login, type: 'Bot' }, state, commit_id: 'b46d471', submitted_at: submitted })
 const EVERY_BOT = 'coderabbitai[bot],cursor[bot]'
 const DEFAULT_ASK_BOTS = { LOOP_REVIEW_ASK_BOTS: undefined }
 const checkPages = checks => (checks.pages ?? [checks]).map(runs => ({ check_runs: runs }))
@@ -807,7 +807,7 @@ test('by default a CodeRabbit whose last verdict requests changes is still asked
   const asked = [person('@coderabbitai review', '2026-12-06T15:35:00Z')]
   assert.equal(stateOf(run({ comments: asked }).out, 'coderabbitai[bot]'), 'asked')
   const limited = run({ comments: [...asked, botComment('coderabbitai[bot]', 'Review rate limited. Try again in 20 minutes.', '2026-12-06T15:35:06Z')] })
-  assert.match(limited.out, /^RETRY=coderabbitai\[bot\] 1140$/m)
+  assert.match(limited.out, /^DISMISS=coderabbitai\[bot\] 1$/m)
   const reviewed = run({ checks: [[coderabbit(), bugbot()]] })
   assert.equal(reviewed.code, 3)
   assert.match(reviewed.out, /^APPROVE=coderabbitai\[bot\] @coderabbitai approve$/m)
@@ -847,4 +847,43 @@ test('by default Bugbot is asked and waited for as before', () => {
   const missing = bots({ reviews: [], comments: [], checks: [[]], previous: [bugbot()], env: DEFAULT_ASK_BOTS })
   assert.equal(missing.code, 3)
   assert.match(missing.out, /^BOT=cursor\[bot\] STATE=missing\nASK=cursor\[bot\] bugbot run$/m)
+})
+
+test('by default a rate limited CodeRabbit that still requests changes is dismissed, not waited for', () => {
+  const [asked, refused] = [person('@coderabbitai review', '2026-12-06T15:35:00Z'), botComment('coderabbitai[bot]', 'Review rate limited. Try again in 20 minutes.', '2026-12-06T15:35:06Z')]
+  const requested = (id, submitted) => botReview('coderabbitai[bot]', 'CHANGES_REQUESTED', submitted, id)
+  const run = options => bots({ reviews: [requested(7, '2026-12-06T15:20:16Z')], comments: [asked, refused], checks: [[limitedCodeRabbit, bugbot()]], env: DEFAULT_ASK_BOTS, ...options })
+  const limited = run()
+  assert.equal(limited.code, 3, limited.out)
+  assert.match(limited.out, /^DISMISS=coderabbitai\[bot\] 7$/m)
+  assert.doesNotMatch(limited.out, /^(ASK|RETRY)=/m)
+  const missing = run({ checks: [[bugbot()]] })
+  assert.match(missing.out, /^DISMISS=coderabbitai\[bot\] 7$/m)
+  const limitOver = run({ now: '2026-12-06T15:55:30Z' })
+  assert.match(limitOver.out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+  assert.doesNotMatch(limitOver.out, /^DISMISS=/m)
+  const running = run({ checks: [[coderabbit({ status: 'in_progress', conclusion: null }), bugbot()]] })
+  assert.equal(stateOf(running.out, 'coderabbitai[bot]'), 'running')
+  assert.doesNotMatch(running.out, /^DISMISS=/m)
+  const askedFor = run({ env: { LOOP_REVIEW_ASK_BOTS: EVERY_BOT } })
+  assert.match(askedFor.out, /^RETRY=coderabbitai\[bot\] 1140$/m)
+  assert.doesNotMatch(askedFor.out, /^DISMISS=/m)
+  const dismissed = run({ reviews: [botReview('coderabbitai[bot]', 'DISMISSED', '2026-12-06T15:20:16Z', 7)] })
+  assert.equal(dismissed.code, 0, dismissed.out)
+  assert.equal(stateOf(dismissed.out, 'coderabbitai[bot]'), 'optional')
+})
+
+test('every standing change request of the bot is dismissed, oldest first, and no other review', () => {
+  const comments = [person('@coderabbitai review', '2026-12-06T15:35:00Z'), botComment('coderabbitai[bot]', 'Review rate limited. Try again in 20 minutes.', '2026-12-06T15:35:06Z')]
+  const human = { ...botReview('Kikobeats', 'CHANGES_REQUESTED', '2026-12-06T15:21:00Z', 5), user: { login: 'Kikobeats', type: 'User' } }
+  const reviews = [
+    botReview('coderabbitai[bot]', 'CHANGES_REQUESTED', '2026-12-06T15:22:00Z', 4),
+    botReview('coderabbitai[bot]', 'CHANGES_REQUESTED', '2026-12-06T15:10:00Z', 1),
+    botReview('coderabbitai[bot]', 'APPROVED', '2026-12-06T15:15:00Z', 2),
+    botReview('coderabbitai[bot]', 'DISMISSED', '2026-12-06T15:18:00Z', 6),
+    botReview('coderabbitai[bot]', 'CHANGES_REQUESTED', '2026-12-06T15:20:00Z', 3),
+    human
+  ]
+  const { out } = bots({ reviews, comments, checks: [[limitedCodeRabbit, bugbot()]], env: DEFAULT_ASK_BOTS })
+  assert.match(out, /^DISMISS=coderabbitai\[bot\] 3 4$/m)
 })
