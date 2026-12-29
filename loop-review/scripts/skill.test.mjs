@@ -49,7 +49,7 @@ test('overlap and stub checks keep both sides', () => {
 test('a pass repeats only the mutations its changes can affect, and the last one repeats all', () => {
   assert.match(between('## Terms', '## Progress'), /Mutation results are the one thing a later pass carries over/)
   const walk = between('## Sibling walk', '## Review loop')
-  assert.match(walk, /every one in the first pass, and in a later pass the ones the next paragraph selects/)
+  assert.match(walk, /Then mutate the conditions the next paragraph selects/)
   assert.match(walk, /The first review pass mutates every condition: a full sweep/)
   assert.match(walk, /Record the commit of each full sweep, and for each condition the commit it was last mutated on and the result/)
   assert.match(walk, /A later pass mutates the conditions not mutated yet and those that changed since their commit/)
