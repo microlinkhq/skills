@@ -63,7 +63,7 @@ test('a pass repeats only the mutations its changes can affect, and the last one
 test('a CI failure outside the diff is checked against the base before a retry', () => {
   const autopilot = between('## Autopilot', '## Merge')
   assert.match(autopilot, /When CI fails in a test the diff does not touch, look at the base before retrying the job or debugging it: fetch/)
-  assert.match(autopilot, /git log --oneline HEAD\.\.<BASE> -- <test file> <code it tests> <dependency manifests and lockfiles> <CI config>/)
+  assert.match(autopilot, /git log --oneline HEAD\.\.<BASE> -- <test file> <its helpers and fixtures> <code it tests> <dependency manifests and lockfiles> <CI config>/)
   assert.match(autopilot, /merge the base branch and let CI run on that head/)
   assert.match(autopilot, /Retry the job only when it prints nothing, and once for each head/)
 })
