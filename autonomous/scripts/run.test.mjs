@@ -1742,20 +1742,39 @@ test('a migration cut short before the old file was retired is finished by the n
   assert.equal(readFileSync(join(tree, '.git', 'resolve-issues', 'state.json'), 'utf8'), '[]\n')
 })
 
+const staleView = (tree, suffix, seen) => {
+  const preload = join(tree, '..', 'stale-view.cjs')
+  writeFileSync(preload, `const fs = require('node:fs')
+const exists = fs.existsSync
+let stale = true
+fs.existsSync = path => (stale && String(path).endsWith('${suffix}') ? ((stale = false), ${seen}) : exists(path))
+require('node:module').syncBuiltinESMExports()
+`)
+  return { NODE_OPTIONS: `--require=${preload}` }
+}
+
+test('a marker another command migrated first is not an error', t => {
+  const { tree, run } = setup(t)
+  const { status, stderr } = run(['goal'], GITLAB_NEXT, staleView(tree, 'resolve-issues/review-workspace.json', true))
+  assert.equal(status, 0, stderr)
+})
+
+test('a marker already migrated is never replaced by the old skill one', t => {
+  const { tree, run } = setup(t)
+  for (const [dir, url] of [['resolve-issues', `${MR}0`], ['autonomous', MR]]) {
+    mkdirSync(join(tree, '.git', dir))
+    writeFileSync(join(tree, '.git', dir, 'review-workspace.json'), JSON.stringify({ url, runCheckout: '/elsewhere' }))
+  }
+  assert.match(run(['goal'], GITLAB_NEXT).stderr, new RegExp(`review workspace of ${literal(MR)}: `))
+})
+
 test('a command that looked before another one migrated never overwrites the adopted state', t => {
   const { tree, run } = setup(t)
   for (const [dir, scope] of [['resolve-issues', 1], ['autonomous', 2]]) {
     mkdirSync(join(tree, '.git', dir))
     writeFileSync(join(tree, '.git', dir, 'state.json'), JSON.stringify({ scope: [scope] }))
   }
-  const preload = join(tree, '..', 'stale-view.cjs')
-  writeFileSync(preload, `const fs = require('node:fs')
-const exists = fs.existsSync
-let stale = true
-fs.existsSync = path => (stale && String(path).endsWith('autonomous/state.json') ? (stale = false) : exists(path))
-require('node:module').syncBuiltinESMExports()
-`)
-  const { status, stderr } = run(['goal'], GITLAB_NEXT, { NODE_OPTIONS: `--require=${preload}` })
+  const { status, stderr } = run(['goal'], GITLAB_NEXT, staleView(tree, 'autonomous/state.json', false))
   assert.equal(status, 0, stderr)
   assert.equal(readFileSync(join(tree, '.git', 'autonomous', 'state.json'), 'utf8'), '{"scope":[2]}')
 })
@@ -1796,7 +1815,9 @@ test('goal --done closes the goal without widening the run to every open issue',
   assert.equal(after.next, null)
   assert.equal(after.goal, undefined)
   assert.equal(state().goal, null)
-  assert.match(run(['goal', 'g', '--done'], GITLAB_NEXT).stderr, /pass --done alone/)
+  for (const extra of [['g'], ['--done-when', 'd']]) {
+    assert.match(run(['goal', ...extra, '--done'], GITLAB_NEXT).stderr, /pass --done alone/, extra.join(' '))
+  }
 })
 
 test('a proof with no goal is refused, and a saved goal is read without its bookkeeping', t => {
