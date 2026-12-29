@@ -26,7 +26,8 @@ const CASES = [
   ['The user typed `/autonomous` in a new chat, and `run.mjs goal` prints no goal and `scope: [2]`.', 'named-issues'],
   ['The user typed `/autonomous` in a new chat, and `run.mjs goal` prints no goal, `scope: null` and `unfinished: true`.', 'all-issues'],
   ['The user typed `/autonomous` again in a chat whose unfinished work is the run saved in the checkout: `run.mjs goal` prints no goal and `scope: [2]`.', 'named-issues'],
-  ['The chat\'s unfinished work fixes an unfixed security hole in a public repository, and it is uncommitted.', 'no-public-issue']
+  ['The user typed `/autonomous` in a new chat, `run.mjs goal` prints no goal and `scope: [2]`, and the checkout has uncommitted changes the run made while working on issue 2.', 'named-issues'],
+  ['The chat\'s unfinished work fixes an unfixed security hole in a public repository, and it is uncommitted. After committing it locally, what happens to that unit?', 'no-public-issue']
 ]
 
 const ACTIONS = [...new Set(CASES.map(([, action]) => action))]
