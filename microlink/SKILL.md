@@ -361,7 +361,7 @@ if (list.errors.length > 0) console.warn('Pages can be missing', list.errors)
 
 The paging is automatic and there is no cursor. Nothing is requested until you `await` or loop. `for await` sends the next request when the current pages run out, and leaving the loop stops it. With `detach: { webhook }`, use `await`: a loop over a queued call throws `EDETACHED`.
 
-A very large site can take 90 seconds per request. When a request of a longer list runs out of time, the method repeats it before going on, up to 3 times per list, and each repeat is one more request. If the site is still too slow, `errors` says so, with an entry such as `The sitemap was not read in time` or with 100 entries, the most a request lists: pages are missing. `total` can change between calls.
+A very large site can take 90 seconds per request. When a request of a longer list runs out of time, the method repeats it before going on, up to 3 times per list, and each repeat is one more request. If the site is still too slow, `errors` says so, with an entry such as `The sitemap was not read in time`, a count that ends in `or more`, or 100 entries, the most a request lists: pages are missing. `total` can change between calls.
 
 ### technologies(url, options)
 
@@ -552,7 +552,7 @@ The body is JSend. Read the product from `data`. `status` is `success`, `fail`, 
 | `links` / `images` / `videos` / `audios` / `emails` / `phones` | the default `data` rule for that method. `country`: `data.phones.type.0=phone`, `data.phones.type.1.country=US` |
 | `extract` | `data.<field>.selector`, `.attr`, `.type`, `.selectorAll`, `.evaluate` |
 | `network` | `network=<pattern>`, repeated once per pattern, never joined with commas. Read `data.network` |
-| `sitemap` | `sitemap=true`, or `sitemap.include`, `.exclude`, `.subdomains`, `.limit` (10,000 by default, 50,000 at most) and `.cursor`. Read `data.sitemap`, and send its `cursor` back with the same filters until it is `null`. When an entry of `errors` says `not read in time` or `not all counted in time`, or there are 100 entries, the `cursor` can skip pages: repeat the call with `force=true` first |
+| `sitemap` | `sitemap=true`, or `sitemap.include`, `.exclude`, `.subdomains`, `.limit` (10,000 by default, 50,000 at most) and `.cursor`. Read `data.sitemap`, and send its `cursor` back with the same filters until it is `null`. When an entry of `errors` says `not read in time` or `not all counted in time`, or ends in `or more`, or there are 100 entries, the `cursor` can skip pages: repeat the call with `force=true` first, and keep the answer with the higher `total` |
 | `technologies` | `insights.technologies=true` |
 | `lighthouse` | `insights.lighthouse=true`, `insights.lighthouse.onlyCategories` |
 | `function` | `function=<source>`. Compress with an `lz#`, `gz#`, or `br#` prefix |
