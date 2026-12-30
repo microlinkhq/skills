@@ -10,7 +10,7 @@ const ROOT = join(import.meta.dirname, '..')
 const SOURCE = join(import.meta.dirname, 'temp-dir.cjs')
 const HELPER = pathToFileURL(SOURCE).href
 const GUARD = 'plugins/temp-dir.test.mjs'
-const IS_TEST = /['"]node:(?:test|assert)\b/
+const IS_TEST = /['"]node:assert\b/
 const HELPER_PATH = /['"]([^'"]*\/temp-dir[^'"]*)['"]/g
 const TESTS_ROOT = `skills-tests-${process.getuid?.() ?? 'user'}`
 
@@ -59,7 +59,7 @@ test('the folders of a killed process are removed by the next one', () => {
 
 test('the folders of running processes and entries no process made are kept', () => {
   const tmp = tempDir('temp-dir-')
-  const kept = [`${process.pid}-a`, '1-a', '0-a', 'notes', '999999999'].map(name => join(tmp, TESTS_ROOT, name))
+  const kept = [`${process.pid}-a`, '1-a', '0-a', 'notes', '999999999', 'notes-999999999-a'].map(name => join(tmp, TESTS_ROOT, name))
   for (const dir of kept) mkdirSync(dir, { recursive: true })
   assert.equal(runScript(tmp).status, 0)
   assert.deepEqual(kept.filter(existsSync), kept)
