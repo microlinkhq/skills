@@ -573,12 +573,15 @@ test('a linked node_modules is not reused while a pinned node other than PATH\'s
 })
 
 const PIPELINE = join(SCRIPTS, 'gitlab_pipeline.py')
+const HUNG_AFTER_MS = 120000
+const STILL_POLLING = { stopAtRead: 5 }
 const FAKE_GLAB_API = `#!/usr/bin/env bash
 [ "$1" = api ] || exit 64
 [ "$3" = --method ] && echo "$4 $2" >> "$FAKE_API/writes"
 f="$FAKE_API/$(printf %s "$2" | tr / _)"
 n=$(( $(cat "$f.count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$f.count"
+[ "$n" = "\${FAKE_STOP_AT_READ:-}" ] && kill -TERM "$PPID"
 if [ -f "$f.$n" ]; then cat "$f.$n"; elif [ -f "$f" ]; then cat "$f"; else echo "404 $2" >&2; exit 1; fi
 `
 
@@ -588,11 +591,11 @@ const gitlabApi = responses => {
   writeFileSync(join(root, 'bin', 'glab'), FAKE_GLAB_API)
   chmodSync(join(root, 'bin', 'glab'), 0o755)
   for (const [path, body] of Object.entries(responses)) writeFileSync(join(root, path.replaceAll('/', '_')), JSON.stringify(body))
-  return (timeout = 5000, ...mode) => {
-    const result = spawnSync('python3', [PIPELINE, 'group/sub/app', '7', ...mode], {
-      env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, FAKE_API: root, LOOP_REVIEW_POLL_SECONDS: '0.05' },
+  return (mode, { stopAtRead = '' } = {}) => {
+    const result = spawnSync('python3', [PIPELINE, 'group/sub/app', '7', ...(mode ? [mode] : [])], {
+      env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, FAKE_API: root, FAKE_STOP_AT_READ: String(stopAtRead), LOOP_REVIEW_POLL_SECONDS: '0.05' },
       encoding: 'utf8',
-      timeout
+      timeout: HUNG_AFTER_MS
     })
     const writes = join(root, 'writes')
     return { ...result, writes: existsSync(writes) ? readFileSync(writes, 'utf8').trim().split('\n') : [] }
@@ -643,7 +646,7 @@ test('gitlab_pipeline.py keeps waiting on a pipeline of a commit whose only pare
   const result = gitlabApi({
     [MR]: { sha: 'head', head_pipeline: pipeline('child', 'success') },
     'projects/1/repository/commits/child': { parent_ids: ['head'] }
-  })(1000)
+  })(undefined, STILL_POLLING)
   assert.equal(result.signal, 'SIGTERM', 'a commit the head was rewound from is not a merged results commit')
   assert.equal(result.stdout, '')
 })
@@ -652,7 +655,7 @@ test('gitlab_pipeline.py keeps waiting on a merged results pipeline of an older 
   const result = gitlabApi({
     [MR]: { sha: 'head', head_pipeline: pipeline('merge', 'success') },
     'projects/1/repository/commits/merge': { parent_ids: ['head', 'older'] }
-  })(1000)
+  })(undefined, STILL_POLLING)
   assert.equal(result.signal, 'SIGTERM', 'a merge commit whose last parent is not the head is not this head\'s pipeline')
   assert.equal(result.stdout, '')
 })
@@ -680,7 +683,7 @@ const withStatuses = (beforeRetry, afterRetry = ['running']) => gitlabApi({
 
 test('gitlab_pipeline.py --hold cancels a pipeline none of whose jobs ended, in the project that runs it', () => {
   for (const status of ['created', 'waiting_for_resource', 'preparing', 'pending', 'running']) {
-    const result = withJobs(status, 'running', 'pending', 'created', 'manual')(5000, '--hold')
+    const result = withJobs(status, 'running', 'pending', 'created', 'manual')('--hold')
     assert.equal(result.status, 0, result.stderr)
     assert.equal(result.stdout, 'pipeline 42 held\n')
     assert.deepEqual(result.writes, [`POST ${PIPELINE_42}/cancel`])
@@ -689,11 +692,11 @@ test('gitlab_pipeline.py --hold cancels a pipeline none of whose jobs ended, in 
 
 test('gitlab_pipeline.py --hold cancels once, and ends only when GitLab reports the pipeline stopped', () => {
   for (const stopped of ['canceling', 'canceled', 'success', 'failed', 'skipped', 'manual']) {
-    const lagging = withJobsAndBridges('running', [], [], ['running', 'running', stopped])(5000, '--hold')
+    const lagging = withJobsAndBridges('running', [], [], ['running', 'running', stopped])('--hold')
     assert.equal(lagging.stdout, 'pipeline 42 held\n', lagging.stderr)
     assert.deepEqual(lagging.writes, [`POST ${PIPELINE_42}/cancel`])
   }
-  const stuck = withJobsAndBridges('running', [], [], ['running'])(1000, '--hold')
+  const stuck = withJobsAndBridges('running', [], [], ['running'])('--hold', STILL_POLLING)
   assert.equal(stuck.signal, 'SIGTERM', 'a release right after would read the old status and start nothing')
   assert.equal(stuck.stdout, '')
   assert.deepEqual(stuck.writes, [`POST ${PIPELINE_42}/cancel`])
@@ -705,7 +708,7 @@ test('gitlab_pipeline.py --hold leaves a pipeline alone once one of its jobs end
     withJobsAndBridges('running', ['running'], [status])
   ])
   for (const run of cases) {
-    const result = run(5000, '--hold')
+    const result = run('--hold')
     assert.equal(result.status, 0, result.stderr)
     assert.equal(result.stdout, 'pipeline 42 left running: some of its jobs ended\n')
     assert.deepEqual(result.writes, [])
@@ -720,52 +723,52 @@ test('gitlab_pipeline.py --hold leaves a finished pipeline, a missing one and on
     gitlabApi({ [MR]: older, 'projects/1/repository/commits/old': { parent_ids: ['base'] } })
   ]
   for (const run of cases) {
-    const result = run(5000, '--hold')
+    const result = run('--hold')
     assert.equal(result.stdout, 'nothing to hold\n', result.stderr)
     assert.deepEqual(result.writes, [])
   }
 })
 
 test('gitlab_pipeline.py --release starts only a cancelled pipeline of the head again', () => {
-  const released = withStatuses(['canceled'])(5000, '--release')
+  const released = withStatuses(['canceled'])('--release')
   assert.equal(released.status, 0, released.stderr)
   assert.equal(released.stdout, 'pipeline 42 released\n')
   assert.deepEqual(released.writes, [`POST ${PIPELINE_42}/retry`])
   for (const status of ['created', 'running', 'success', 'failed', 'skipped', 'manual']) {
-    const result = withJobs(status)(5000, '--release')
+    const result = withJobs(status)('--release')
     assert.equal(result.stdout, 'nothing to release\n', status)
     assert.deepEqual(result.writes, [])
   }
 })
 
 test('gitlab_pipeline.py --release waits for a cancel in progress, then reads what the head has', () => {
-  const canceled = withStatuses(['canceling', 'canceling', 'canceled'])(5000, '--release')
+  const canceled = withStatuses(['canceling', 'canceling', 'canceled'])('--release')
   assert.equal(canceled.stdout, 'pipeline 42 released\n', canceled.stderr)
   assert.deepEqual(canceled.writes, [`POST ${PIPELINE_42}/retry`])
-  const replaced = withStatuses(['canceling', 'canceling', 'running'])(5000, '--release')
+  const replaced = withStatuses(['canceling', 'canceling', 'running'])('--release')
   assert.equal(replaced.stdout, 'nothing to release\n', replaced.stderr)
   assert.deepEqual(replaced.writes, [])
 })
 
 test('gitlab_pipeline.py --release retries once, and ends only when the pipeline is no longer cancelled', () => {
-  const lagging = withStatuses(['canceled'], ['canceled', 'canceled', 'pending'])(5000, '--release')
+  const lagging = withStatuses(['canceled'], ['canceled', 'canceled', 'pending'])('--release')
   assert.equal(lagging.stdout, 'pipeline 42 released\n', lagging.stderr)
   assert.deepEqual(lagging.writes, [`POST ${PIPELINE_42}/retry`])
-  const stuck = withStatuses(['canceled'], ['canceled'])(1000, '--release')
+  const stuck = withStatuses(['canceled'], ['canceled'])('--release', STILL_POLLING)
   assert.equal(stuck.signal, 'SIGTERM', 'the CI wait would read the old status as a failure')
   assert.equal(stuck.stdout, '')
   assert.deepEqual(stuck.writes, [`POST ${PIPELINE_42}/retry`])
 })
 
 test('gitlab_pipeline.py --release leaves a head with no pipeline alone', () => {
-  const result = gitlabApi({ [MR]: { sha: 'head', head_pipeline: null } })(5000, '--release')
+  const result = gitlabApi({ [MR]: { sha: 'head', head_pipeline: null } })('--release')
   assert.equal(result.status, 0, result.stderr)
   assert.equal(result.stdout, 'nothing to release\n')
   assert.deepEqual(result.writes, [])
 })
 
 test('gitlab_pipeline.py refuses a mode it does not know', () => {
-  const result = withJobs('running')(5000, '--cancel')
+  const result = withJobs('running')('--cancel')
   assert.equal(result.status, 1)
   assert.match(result.stderr, /^usage: /)
   assert.deepEqual(result.writes, [])
