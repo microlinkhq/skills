@@ -132,7 +132,7 @@ A `url` with a path lists only that page and the ones under it: `https://shop.co
 
 ### Many pages of a site
 
-`microlink_crawl` reads the metadata, the Markdown (`markdown: true`) or your own fields (`data`) of up to 10,000 pages, in the background. New in 4.1.0. Call it once instead of one call per page. Each page is one request, and so is each call of the tool.
+`microlink_crawl` reads the metadata, the Markdown (`markdown: true`) or your own fields (`data`) of up to 10,000 pages, in the background. New in 4.2.0. Call it once instead of one call per page. Each page is one request, and so is each call of the tool.
 
 `microlink_crawl` extras: `limit` (required: no more than the task needs), `include` / `exclude` (as in `microlink_sitemap`), `markdown`, `data`, `meta`, `start`, `pageSize` (10 by default), `cursor`.
 
