@@ -591,9 +591,9 @@ const gitlabApi = responses => {
   writeFileSync(join(root, 'bin', 'glab'), FAKE_GLAB_API)
   chmodSync(join(root, 'bin', 'glab'), 0o755)
   for (const [path, body] of Object.entries(responses)) writeFileSync(join(root, path.replaceAll('/', '_')), JSON.stringify(body))
-  return (mode, { stopAtRead = '' } = {}) => {
+  return (mode, { stopAtRead } = {}) => {
     const result = spawnSync('python3', [PIPELINE, 'group/sub/app', '7', ...(mode ? [mode] : [])], {
-      env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, FAKE_API: root, FAKE_STOP_AT_READ: String(stopAtRead), LOOP_REVIEW_POLL_SECONDS: '0.05' },
+      env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, FAKE_API: root, FAKE_STOP_AT_READ: stopAtRead, LOOP_REVIEW_POLL_SECONDS: '0.05' },
       encoding: 'utf8',
       timeout: HUNG_AFTER_MS,
       killSignal: 'SIGKILL'
