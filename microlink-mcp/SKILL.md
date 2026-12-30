@@ -132,7 +132,7 @@ A `url` with a path lists only that page and the ones under it: `https://shop.co
 
 ### Many pages of a site
 
-`microlink_crawl` reads the metadata, the Markdown (`markdown: true`) or your own fields (`data`) of up to 10,000 pages, in the background. New in 4.2.0. Call it once instead of one call per page. Each page is one request, and so is each call of the tool.
+`microlink_crawl` reads the metadata, the Markdown (`markdown: true`) or your own fields (`data`) of up to 10,000 pages, in the background. New in 4.2.0. Call it once instead of one call per page. Each call of the tool is one request, and so is each page, except pages served from the edge cache.
 
 `microlink_crawl` extras: `limit` (required: no more than the task needs), `include` / `exclude` (as in `microlink_sitemap`), `markdown`, `data`, `meta`, `start`, `pageSize` (10 by default), `cursor`.
 
@@ -144,7 +144,7 @@ A `url` with a path lists only that page and the ones under it: `https://shop.co
 - `pagesTruncated: true` without a `cursor` means that some pages did not fit: repeat the call with the `pageSize` that `hint` gives. With a `cursor`, one page was too long, so it is cut or has no `data`: `hint` names it. Read it on its own, and go on with the `cursor`.
 - `stopped` (`quota`, `time` or `error`) and `truncated` mean that pages are missing or can be: say so.
 - `ECRAWLNOTFOUND`: there is no crawl with those arguments, and nothing was paid. Compare them with the first call. Ask the user before you start one that already ran.
-- `ERATE` on a check: the quota ran out, but the crawl is kept. Do not start it again: read it with `start: false` and the same key when there is quota. Without a key the daily quota is too small for most crawls, and a key added later cannot read the crawl, so set the key before the first call.
+- `ERATE` on a check: the quota ran out, but the crawl is kept for a time. Do not start it again: read it with `start: false` and the same key when there is quota. It can expire before the quota resets: `ECRAWLNOTFOUND` then, and a new crawl pays for every page, so ask the user first. Without a key the daily quota is too small for most crawls, and a key added later cannot read the crawl, so set the key before the first call.
 
 ### Site tools
 

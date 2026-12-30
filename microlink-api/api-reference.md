@@ -157,7 +157,7 @@ A `url` with a path lists only that page and the ones under it: `https://shop.co
 
 ## crawl
 
-The same request on every page of a site, returned as `data.crawl`. It runs in the background, for up to 24 hours. Each page is one request, and so is each call that checks or reads it.
+The same request on every page of a site, returned as `data.crawl`. It runs in the background, for up to 24 hours. The call that starts a crawl is 1 request, each call that checks it or reads its pages is 1 request, and each page is 1 request, except pages served from the edge cache.
 
 - `crawl.limit` (number, required, 1 to `10000`): the most pages to request
 - `crawl.include` / `crawl.exclude` (string/string[]): paths, as in `sitemap`
@@ -195,7 +195,8 @@ Every other parameter runs on each page, such as `data.markdown.attr=markdown`. 
 - `stopped`: `null`, `quota` (the pages after that are not in `pages`), `time` (24 hours) or `error` (with these two, the pages without a result are in `pages` with `ECRAWLFAILED`)
 - `truncated`: the site has, or may have, pages that are not in the crawl. `errors`: what could not be listed. With `EROBOTS`, the robots.txt of that host failed, so none of its pages is read. `disallowed`: pages that robots.txt refuses, not in `total`
 - When no sitemap could be read, only the pages that `url` links to are read, and `truncated` is `true`: the site may have more pages
-- The pages can be read until `expiresAt`: 24 hours after the first read, or up to 32 days after the end if nobody reads them. A crawl where no page worked is kept 24 hours after its end. There is no fresh run while one is kept
+- The pages can be read until `expiresAt`: 24 hours after the first read, or up to 28 days after the end if nobody reads them. A crawl where no page worked is kept 24 hours after its end. There is no fresh run while one is kept
+- When the quota runs out, read the crawl with `crawl.start=false` once there is quota again. It can expire before the quota resets: then the same call without `crawl.start=false` starts it again and pays for every page. `detach.webhook` avoids that for the pages that fit in its post
 - `detach.webhook` gets one post when it ends, with a `cursor` when the pages do not fit. It needs a key. A running crawl keeps the webhook it started with: another one is `EINVALQUERY`
 - `ECRAWLNOTFOUND` (404): with `crawl.start=false` or a `cursor`, there is no crawl to read. `ECRAWLQUEUE` (503): send the same call again after `retry-after`
 

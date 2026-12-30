@@ -373,7 +373,7 @@ A very large site can take 90 seconds per request. When a request of a longer li
 
 ### crawl(url, options)
 
-The same request on every page of a site, in the background. Use it when a task needs the content or the fields of many pages: one crawl instead of one call per page. Each page is one request, so `limit` is required, from 1 to 10,000: ask for no more than the task needs.
+The same request on every page of a site, in the background. Use it when a task needs the content or the fields of many pages: one crawl instead of one call per page. Each page is one request, except pages served from the edge cache, so `limit` is required, from 1 to 10,000: ask for no more than the task needs.
 
 ```js
 const { pages, stopped, truncated, errors } = await microlink.crawl('https://shop.com', {
@@ -402,8 +402,8 @@ if (crawl.stopped || crawl.truncated) console.warn('Pages can be missing', crawl
 **It can be stopped and started again.** The crawl runs in the API: a `signal`, leaving the loop or closing the program stops only the waiting. The same call later joins it, or reads its pages, without paying for them again. The same call means the same `url`, options, headers and key: only `start`, `pageSize`, `detach`, `timeout`, `ttl` and `staleTtl` can change, and any other change pays for a new crawl.
 
 - `start: false` only reads: it never starts a crawl, and rejects with `ECRAWLNOTFOUND` when there is none. Use it to come back to a crawl.
-- The pages can be read until `expiresAt`, 24 hours after the first read, or up to 32 days after the end if nobody reads them. Until then the same call gives the same pages, and there is no way to ask for new ones: `endedAt` says how old they are.
-- `ERATE` or `ECREDITS` while it waits: the quota ran out, but the crawl is kept. Make the same call when there is quota.
+- The pages can be read until `expiresAt`, 24 hours after the first read, or up to 28 days after the end if nobody reads them. Until then the same call gives the same pages, and there is no way to ask for new ones: `endedAt` says how old they are.
+- `ERATE` or `ECREDITS` while it waits: the quota ran out, but the crawl is kept until `expiresAt`. When there is quota, make the same call with `start: false`. The crawl can expire before the quota resets: then a call without `start: false` starts it again and pays for every page. A webhook avoids that for the pages that fit in its post.
 - With `detach: { webhook }` and a key, it resolves `undefined` once the crawl started, and the webhook gets one post at the end.
 
 ### technologies(url, options)

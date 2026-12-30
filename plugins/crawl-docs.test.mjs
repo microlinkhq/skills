@@ -39,6 +39,21 @@ test('every section says that a changed option pays for another crawl', () => {
   assert.match(mcp, /Change no other argument: that starts another crawl/)
 })
 
+test('no section promises that a crawl waits until the quota resets', () => {
+  const { sdk, http, mcp } = texts()
+  for (const text of [sdk, http, mcp]) {
+    const line = text.split('\n').find(line => /can expire before the quota resets/.test(line))
+    assert.match(line, /start(: |=)false/)
+    assert.match(line, /pays for every page/)
+  }
+})
+
+test('the SDK and HTTP sections give the same number of days that a crawl is kept', () => {
+  const { sdk, http } = texts()
+  const daysIn = text => text.match(/up to (\d+) days after the end/)[1]
+  assert.equal(daysIn(sdk), daysIn(http))
+})
+
 test('every section says what can be missing from an ended crawl', () => {
   const { sdk, http, mcp } = texts()
   for (const text of [sdk, http, mcp]) {
