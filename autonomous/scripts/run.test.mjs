@@ -3303,7 +3303,7 @@ test('a command without a chat id, as other agents run it, holds no chat', t => 
   assert.equal(stopHook({ cwd: tree }), null)
 })
 
-test('every issue in scope and a closed goal start and end the wait for a first pick', t => {
+test('setting a scope leaves its issues to be picked up, and closing the goal clears that', t => {
   const { run, state } = setup(t)
   run(['scope', '--all'], {})
   assert.equal(state().queued, true)
@@ -3317,23 +3317,23 @@ test('every issue in scope and a closed goal start and end the wait for a first 
 test('looking at a run never takes it from the chat that owns it, or resumes a paused one', t => {
   const { tree, run, state, setState } = setup(t)
   const looks = [
-    ['review-state', { running: { [MR]: reviewOf(MR, 'a') } }, {}, saved => assert.ok(onlyReview(saved).failingSince)],
-    ['review-state', { running: { [MR]: { ...reviewOf(MR, 'a'), failingSince: 1, failedAt: 1 } } }, { 'orca agent list': ok({ agents: [{ paneKey: reviewOf(MR, 'a').paneKey, state: 'working', updatedAt: Date.now() }] }), 'orca terminal show': ALIVE }, saved => assert.equal(onlyReview(saved).failingSince, undefined)],
-    ['review-wait', { running: { [MR]: { ...ORPHAN, startedAt: Date.now() } } }, {
+    [['review-state'], { running: { [MR]: reviewOf(MR, 'a') } }, {}, saved => assert.ok(onlyReview(saved).failingSince)],
+    [['review-state'], { running: { [MR]: { ...reviewOf(MR, 'a'), failingSince: 1, failedAt: 1 } } }, { 'orca agent list': ok({ agents: [{ paneKey: reviewOf(MR, 'a').paneKey, state: 'working', updatedAt: Date.now() }] }), 'orca terminal show': ALIVE }, saved => assert.equal(onlyReview(saved).failingSince, undefined)],
+    [['review-wait', '--max-seconds', '0'], { running: { [MR]: { ...ORPHAN, startedAt: Date.now() } } }, {
       [`orca agent list --worktree path:${tree}`]: ok({ agents: [{ paneKey: 'tab:leaf', state: 'working' }] }),
       'orca agent list --json': reviewer('working'),
       'orca terminal list': ok({ terminals: [{ handle: 'term_9', tabId: 'tab', leafId: 'leaf' }] }),
       'orca terminal show': ALIVE
     }, saved => assert.equal(onlyReview(saved).adopted, true)],
-    ['upstream', { upstream: { [UPSTREAM]: { agent: 'claude' } } }, { 'gh pr view 7 --repo acme/lib': { stdout: { headRefName: 'fix-lib', state: 'MERGED' } } }, saved => assert.deepEqual(saved.upstream, {})]
+    [['upstream'], { upstream: { [UPSTREAM]: { agent: 'claude' } } }, { 'gh pr view 7 --repo acme/lib': { stdout: { headRefName: 'fix-lib', state: 'MERGED' } } }, saved => assert.deepEqual(saved.upstream, {})]
   ]
-  for (const [command, saved, replies, changed] of looks) {
+  for (const [args, saved, replies, changed] of looks) {
     for (const session of ['chat-1', null]) {
       setState({ ...saved, session })
-      const looked = run([command, ...(command === 'review-wait' ? ['--max-seconds', '0'] : [])], replies, { CLAUDE_CODE_SESSION_ID: 'chat-2' })
+      const looked = run(args, replies, { CLAUDE_CODE_SESSION_ID: 'chat-2' })
       assert.equal(looked.status, 0, looked.stderr)
       changed(state())
-      assert.equal(state().session, session, command)
+      assert.equal(state().session, session, args[0])
     }
   }
 })
