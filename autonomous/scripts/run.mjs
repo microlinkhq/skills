@@ -59,7 +59,8 @@ import {
   OUTAGE_GAP_SECONDS,
   UNREACHABLE_SECONDS,
   unrecordedPullRequest,
-  unreviewedPullRequests
+  unreviewedPullRequests,
+  workLeft
 } from './lib.mjs'
 
 const COMMAND_TIMEOUT_MS = 120_000
@@ -97,7 +98,8 @@ const USAGE = `usage:
   run.mjs review-stop [<pull request url>] [--abandon-launch]
   run.mjs save-leftovers
   run.mjs review-done
-  run.mjs settle <pull request url> [--waiting]`
+  run.mjs settle <pull request url> [--waiting]
+  run.mjs pause`
 
 class Failure extends Error {}
 
@@ -274,10 +276,12 @@ const readState = file => {
   return { ...EMPTY_STATE, ...state, running: { ...(review && { [review.url]: review }), ...state.running } }
 }
 
-const writeState = (file, state) => {
+const saveState = (file, state) => {
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, `${JSON.stringify(state, null, 2)}\n`)
 }
+
+const writeState = (file, state) => saveState(file, { ...state, session: process.env.CLAUDE_CODE_SESSION_ID ?? null })
 
 const runningReviews = state => Object.values(state.running)
 
@@ -287,7 +291,7 @@ const withoutRunning = (state, url) => ({ ...state, running: Object.fromEntries(
 
 const updateRunning = (stateFile, url, fields) => {
   const state = readState(stateFile)
-  writeState(stateFile, withRunning(state, { ...state.running[url], ...fields }))
+  saveState(stateFile, withRunning(state, { ...state.running[url], ...fields }))
 }
 
 const requireNoGitOperation = ({ tree, gitPath }) => {
@@ -586,7 +590,7 @@ const next = async () => {
   const pullRequests = Object.fromEntries(Object.entries(latest.pullRequests).filter(([url]) => open.has(url)))
   const ranOut = !chosen && !reviewing.length
   const goal = latest.goal && latest.scope?.length && (ranOut || (chosen && latest.goal.drained)) ? { ...latest.goal, drained: !chosen } : latest.goal
-  writeState(stateFile, { ...latest, goal, current: chosen && { issue: chosen.number, pickedAt: resumed ? state.current.pickedAt : Date.now() }, pullRequests })
+  writeState(stateFile, { ...latest, goal, queued: false, current: chosen && { issue: chosen.number, pickedAt: resumed ? state.current.pickedAt : Date.now() }, pullRequests })
   return {
     repo,
     next: chosen,
@@ -611,7 +615,7 @@ const setGoal = (words, { 'done-when': doneWhen, done }) => {
   if (done) {
     if (words.length || doneWhen !== undefined) throw new Failure('pass --done alone')
     if (!state.goal) return { goal: null, scope: state.scope }
-    writeState(stateFile, { ...state, goal: null, scope: [] })
+    writeState(stateFile, { ...state, goal: null, scope: [], queued: false })
     return { goal: null, scope: [] }
   }
   if (!words.length && doneWhen === undefined) {
@@ -642,7 +646,7 @@ const setScope = (references, { all, add }) => {
   const { repo, stateFile } = checkout()
   if (all && (add || references.length)) throw new Failure('pass the issues to work on, or --all, not both')
   if (all) {
-    writeState(stateFile, { ...readState(stateFile), scope: null, goal: null })
+    writeState(stateFile, { ...readState(stateFile), scope: null, goal: null, queued: true })
     return { scope: null }
   }
   const { issues, invalid } = parseIssueScope(references, repo)
@@ -651,7 +655,7 @@ const setScope = (references, { all, add }) => {
   const state = readState(stateFile)
   if (add && !state.scope) throw new Failure('there is no scope to add to: the run works on every open issue')
   const scope = add ? [...new Set([...state.scope, ...issues])] : issues
-  writeState(stateFile, { ...state, scope, goal: add ? refillOnceDone(state) : null })
+  writeState(stateFile, { ...state, scope, goal: add ? refillOnceDone(state) : null, queued: true })
   return { scope }
 }
 
@@ -1155,11 +1159,17 @@ const listedPullRequest = async (url, tree) => {
   }
 }
 
+const forgetUpstream = (stateFile, urls) => {
+  const state = readState(stateFile)
+  saveState(stateFile, { ...state, upstream: Object.fromEntries(Object.entries(state.upstream).filter(([url]) => !urls.includes(url))) })
+}
+
 const upstreamReviews = async () => {
   const { tree, stateFile } = checkout()
   const records = Object.entries(readState(stateFile).upstream)
   const listed = await Promise.all(records.map(async ([url, record]) => ({ url, ...record, pullRequest: await listedPullRequest(url, tree) })))
-  for (const { url, pullRequest, operationId } of listed) if (!pullRequest.open && !operationId) writeUpstream(stateFile, url, null)
+  const ended = listed.filter(({ pullRequest, operationId }) => !pullRequest.open && !operationId).map(({ url }) => url)
+  if (ended.length) forgetUpstream(stateFile, ended)
   return { upstream: listed.map(({ pullRequest, ...record }) => ({ ...record, state: pullRequest.state })) }
 }
 
@@ -1186,7 +1196,7 @@ const adoptOrphan = ({ tree, stateFile }, review) => {
   }
   if (!terminal) return { state: 'launching', final: false, next: 'run review-wait again', ...NO_REPORT }
   const adopted = { ...review, paneKey: outcome.agent.paneKey, terminal: terminal.handle, pending: false, adopted: true }
-  writeState(stateFile, withRunning(readState(stateFile), adopted))
+  saveState(stateFile, withRunning(readState(stateFile), adopted))
   return pollRunning(adopted)
 }
 
@@ -1492,6 +1502,13 @@ const settle = (url, keepWaiting) => {
   return { url: key, settled: true, ...(stillWaitingOn && { stillWaitingOn }) }
 }
 
+const pause = () => {
+  const { stateFile } = checkout()
+  const state = readState(stateFile)
+  saveState(stateFile, { ...state, session: null })
+  return { paused: true, left: workLeft(state) }
+}
+
 const PSTACK_INSTALL = '/plugin marketplace add michael-denyer/pstack-claude, then /plugin install pstack@pstack-claude'
 
 const preflight = () => {
@@ -1516,7 +1533,8 @@ const COMMANDS = {
   'review-stop': ([url], values) => reviewStop(url, values),
   'save-leftovers': () => saveLeftovers(),
   'review-done': () => reviewDone(),
-  settle: ([url], values) => settle(url, values.waiting)
+  settle: ([url], values) => settle(url, values.waiting),
+  pause: () => pause()
 }
 
 const main = async () => {

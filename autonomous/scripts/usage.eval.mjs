@@ -21,7 +21,8 @@ const CASES = [
   ['During a goal run on a public repository, a unit is an unfixed security hole.', 'no-public-issue'],
   ['The goal is the unfinished work of this chat, and the checkout has uncommitted changes you made.', 'commit-own-work'],
   ['The goal is the unfinished work of this chat, and the checkout has uncommitted changes you did not make.', 'halt'],
-  ['During a goal run `scope --add` refuses because the units ran out too many times.', 'final-report'],
+  ['During a goal run `scope --add` refuses because the units ran out too many times.', 'pause-then-report'],
+  ['During a run Orca has been unreachable for 5 minutes and `review-wait` says so with `final: true`. One review is still on record.', 'pause-then-report'],
   ['The user typed `/autonomous` in a new chat, and `run.mjs goal` prints a goal.', 'goal'],
   ['The user typed `/autonomous` in a new chat, and `run.mjs goal` prints no goal and `scope: [2]`.', 'named-issues'],
   ['The user typed `/autonomous` in a new chat, and `run.mjs goal` prints no goal, `scope: null` and `unfinished: true`.', 'all-issues'],
@@ -51,7 +52,7 @@ const skill = readFileSync(join(import.meta.dirname, '..', 'SKILL.md'), 'utf8')
 
 const prompt = [
   'Each case is a separate moment. Following the skill in your instructions, pick what you do:',
-  'named-issues: run on the issues named. all-issues: run on every open issue. goal: run on a goal. nothing: say there is nothing to work on and stop. halt: stop at once and end the turn. answer-and-continue: answer, then keep working. file-more-units: file further issues and add them to the run. final-report: end the run and report. no-public-issue: file nothing public about the unit, keep the change local, and report it. commit-own-work: commit your own changes on a branch of their own without pushing yet, then continue.',
+  'named-issues: run on the issues named. all-issues: run on every open issue. goal: run on a goal. nothing: say there is nothing to work on and stop. halt: stop at once and end the turn. answer-and-continue: answer, then keep working. file-more-units: file further issues and add them to the run. final-report: nothing is left, so report. pause-then-report: something is left that you cannot move, so run `run.mjs pause`, then report. no-public-issue: file nothing public about the unit, keep the change local, and report it. commit-own-work: commit your own changes on a branch of their own without pushing yet, then continue.',
   ...CASES.map(([moment], index) => `${index + 1}. ${moment}`)
 ].join('\n')
 
