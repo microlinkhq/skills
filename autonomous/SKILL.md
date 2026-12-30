@@ -166,6 +166,7 @@ Clean the pull request's workspace (the `tree` on record). First check that no a
 - Run `git rebase --abort`, `git merge --abort` or `git cherry-pick --abort` if one is in progress. An `index.lock` left by the closed reviewer can be deleted once no `git` process runs in that workspace.
 - **After a forced stop**, uncommitted changes are untrusted: the reviewer may have been in the middle of a mutation. Keep them out of every commit: `node <skill-dir>/scripts/run.mjs save-leftovers` saves them on a private ref (`refs/autonomous/leftovers/…`, never pushed) and cleans the workspace (its `staged` ref keeps what was staged, when that differs). Never `git stash` them: every worktree of the repository shares the stash.
 - **After a finished review**, uncommitted changes are fixes loop-review left for you. Read them: commit and push the ones that belong to this pull request, `save-leftovers` the rest, and file what they point at (step 6).
+- **Commits the pull request lacks** (`git log --oneline origin/<head branch>..HEAD` after a `git fetch origin`) are fixes the reviewer finished: loop-review pushes once, when its loops end, so one that stopped earlier leaves them here. Read them, run the tests, and push them. When the push is rejected because the branch moved, `git pull --rebase origin <head branch>` first, or `--no-rebase` when they include a merge of the base branch.
 - `git pull --ff-only` there, so the workspace holds everything the reviewer pushed. Skip it when the pull request is merged: the verdict is `merged`, or, after a forced stop, `gh pr view <n> --json state` (`glab mr view <n> -F json` on GitLab) says so, since a reviewer stopped after its merge leaves no report. The pull request is in the base branch, and its branch may be gone from the remote.
 
 Then, with the workspace clean, clear the stopped record. `review` and `settle` both refuse while it is there. When the forge shows the pull request merged, this also removes the review workspace, its tabs and its local branch, and says so in `workspace`. A `kept` answer names why, such as an uncommitted or ignored file that is not build output, commits the pull request lacks, another branch, a pull request from a fork, a busy agent, a forge that did not answer, or a removal Orca refused. Leave a `kept` workspace to the user and name it in the final report.
@@ -188,7 +189,7 @@ It marks the pull request reviewed only when the report is a clean DONE that is 
 | `done`, BLOCKED, on a decision about this change | Escalate (step 5). |
 | `done`, BLOCKED, for any other reason (a pass limit with open findings, a refused push, a setup error) | Fix what the report names, push, review again. |
 | `waiting` or `blocked` (a permission prompt, or a turn that ended on a question) | Escalate with what it asked: it is in `tail`. Never type into another agent's terminal. |
-| `gone`, `stuck`, `stalled`, `launch-failed` or `timedOut` | Fix what `tail` and the pushed commits show, push, review again. |
+| `gone`, `stuck`, `stalled`, `launch-failed` or `timedOut` | Fix what `tail` and the reviewer's commits show, push, review again. |
 
 Reviewing again means going back to the start of this step. When `review` refuses a fourth review, escalate the pull request instead. Then go to step 1.
 
