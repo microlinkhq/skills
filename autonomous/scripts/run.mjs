@@ -1217,6 +1217,8 @@ const summarizeReviews = statuses => {
   return final ? { ...final, reviewing } : { state: 'working', final: false, reviewing }
 }
 
+const waitIsOver = (summary, statuses) => summary.final && (!UNREADABLE_STATES.has(summary.state) || statuses.every(({ final }) => final))
+
 const reviewState = () => {
   const context = checkout()
   const state = readState(context.stateFile)
@@ -1256,8 +1258,9 @@ const reviewWait = async ({ 'max-seconds': maxSeconds }) => {
   while (true) {
     const reviews = runningReviews(readState(stateFile))
     if (!reviews.length) return reviewState()
-    const status = summarizeReviews(reviews.map(review => pollTolerant(context, review)))
-    if (status.final || Date.now() >= deadline) return status
+    const statuses = reviews.map(review => pollTolerant(context, review))
+    const summary = summarizeReviews(statuses)
+    if (waitIsOver(summary, statuses) || Date.now() >= deadline) return summary
     await sleep(Math.min(POLL_MS, deadline - Date.now()))
   }
 }

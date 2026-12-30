@@ -3154,3 +3154,19 @@ test('adding a unit while a review runs spends no refill', t => {
   assert.equal(run(['scope', '--add', '3'], GITLAB_NEXT).status, 0)
   assert.equal(state().goal.refills, undefined)
 })
+
+test('a review Orca cannot read does not end the wait for the other one', t => {
+  const { run, calls, setState } = setup(t)
+  const down = ORCA_DOWN['orca agent list']
+  const unreadable = () => ({ failingSince: Date.now() - 6 * 60 * 1000, failedAt: Date.now() - 1000 })
+  const polls = pane => calls().filter(call => call[2] === 'show' && call[4] === `term_${pane}`).length
+  setState({ running: twoRunning(unreadable()) })
+  const replies = { 'orca agent list': agentsIn({ b: 'working' }), 'orca terminal show': ALIVE, 'orca terminal show --terminal term_a': down }
+  const waited = run(['review-wait', '--max-seconds', '5'], replies).json
+  assert.deepEqual([waited.url, waited.state, waited.final, waited.reviewing], [MR, 'unreachable', true, [OTHER_MR]])
+  assert.ok(polls('b') > 1, 'the healthy review is polled until the wait ends')
+  setState({ running: twoRunning(unreadable(), unreadable()) })
+  const before = calls().length
+  assert.equal(run(['review-wait'], ORCA_DOWN).json.final, true)
+  assert.equal(calls().length - before, 2, 'with nothing left to wait for, one poll is enough')
+})
