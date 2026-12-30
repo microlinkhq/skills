@@ -660,19 +660,21 @@ test('gitlab_pipeline.py keeps waiting on a merged results pipeline of an older 
 const PIPELINE_42 = 'projects/99/pipelines/42'
 const ENDED_JOBS = 'per_page=1&scope[]=success&scope[]=failed'
 const ended = statuses => statuses.filter(status => ['success', 'failed'].includes(status)).slice(0, 1).map(status => ({ status }))
+const inTurn = (path, bodies) => Object.fromEntries(bodies.map((body, index) => [
+  index === bodies.length - 1 ? path : `${path}.${index + 1}`, body
+]))
 const withJobs = (status, ...jobs) => withJobsAndBridges(status, jobs, [])
-const withJobsAndBridges = (status, jobs, bridges) => gitlabApi({
+const withJobsAndBridges = (status, jobs, bridges, afterCancel = ['canceled']) => gitlabApi({
   [MR]: { sha: 'head', head_pipeline: pipeline('head', status, 99) },
   [`${PIPELINE_42}/jobs?${ENDED_JOBS}`]: ended(jobs),
   [`${PIPELINE_42}/bridges?${ENDED_JOBS}`]: ended(bridges),
+  ...inTurn(PIPELINE_42, afterCancel.map(status => ({ status }))),
   [`${PIPELINE_42}/cancel`]: {},
   [`${PIPELINE_42}/retry`]: {}
 })
-const withStatuses = (...statuses) => gitlabApi({
-  ...Object.fromEntries(statuses.map((status, index) => [
-    index === statuses.length - 1 ? MR : `${MR}.${index + 1}`,
-    { sha: 'head', head_pipeline: pipeline('head', status, 99) }
-  ])),
+const withStatuses = (beforeRetry, afterRetry = ['running']) => gitlabApi({
+  ...inTurn(MR, beforeRetry.map(status => ({ sha: 'head', head_pipeline: pipeline('head', status, 99) }))),
+  ...inTurn(PIPELINE_42, afterRetry.map(status => ({ status }))),
   [`${PIPELINE_42}/retry`]: {}
 })
 
@@ -683,6 +685,18 @@ test('gitlab_pipeline.py --hold cancels a pipeline none of whose jobs ended, in 
     assert.equal(result.stdout, 'pipeline 42 held\n')
     assert.deepEqual(result.writes, [`POST ${PIPELINE_42}/cancel`])
   }
+})
+
+test('gitlab_pipeline.py --hold cancels once, and ends only when GitLab reports the pipeline stopped', () => {
+  for (const stopped of ['canceling', 'canceled', 'success', 'failed', 'skipped', 'manual']) {
+    const lagging = withJobsAndBridges('running', [], [], ['running', 'running', stopped])(5000, '--hold')
+    assert.equal(lagging.stdout, 'pipeline 42 held\n', lagging.stderr)
+    assert.deepEqual(lagging.writes, [`POST ${PIPELINE_42}/cancel`])
+  }
+  const stuck = withJobsAndBridges('running', [], [], ['running'])(1000, '--hold')
+  assert.equal(stuck.signal, 'SIGTERM', 'a release right after would read the old status and start nothing')
+  assert.equal(stuck.stdout, '')
+  assert.deepEqual(stuck.writes, [`POST ${PIPELINE_42}/cancel`])
 })
 
 test('gitlab_pipeline.py --hold leaves a pipeline alone once one of its jobs ended', () => {
@@ -713,7 +727,7 @@ test('gitlab_pipeline.py --hold leaves a finished pipeline, a missing one and on
 })
 
 test('gitlab_pipeline.py --release starts only a cancelled pipeline of the head again', () => {
-  const released = withStatuses('canceled', 'running')(5000, '--release')
+  const released = withStatuses(['canceled'])(5000, '--release')
   assert.equal(released.status, 0, released.stderr)
   assert.equal(released.stdout, 'pipeline 42 released\n')
   assert.deepEqual(released.writes, [`POST ${PIPELINE_42}/retry`])
@@ -725,19 +739,19 @@ test('gitlab_pipeline.py --release starts only a cancelled pipeline of the head 
 })
 
 test('gitlab_pipeline.py --release waits for a cancel in progress, then reads what the head has', () => {
-  const canceled = withStatuses('canceling', 'canceling', 'canceled', 'running')(5000, '--release')
+  const canceled = withStatuses(['canceling', 'canceling', 'canceled'])(5000, '--release')
   assert.equal(canceled.stdout, 'pipeline 42 released\n', canceled.stderr)
   assert.deepEqual(canceled.writes, [`POST ${PIPELINE_42}/retry`])
-  const replaced = withStatuses('canceling', 'canceling', 'running')(5000, '--release')
+  const replaced = withStatuses(['canceling', 'canceling', 'running'])(5000, '--release')
   assert.equal(replaced.stdout, 'nothing to release\n', replaced.stderr)
   assert.deepEqual(replaced.writes, [])
 })
 
 test('gitlab_pipeline.py --release retries once, and ends only when the pipeline is no longer cancelled', () => {
-  const lagging = withStatuses('canceled', 'canceled', 'canceled', 'pending')(5000, '--release')
+  const lagging = withStatuses(['canceled'], ['canceled', 'canceled', 'pending'])(5000, '--release')
   assert.equal(lagging.stdout, 'pipeline 42 released\n', lagging.stderr)
   assert.deepEqual(lagging.writes, [`POST ${PIPELINE_42}/retry`])
-  const stuck = withStatuses('canceled')(1000, '--release')
+  const stuck = withStatuses(['canceled'], ['canceled'])(1000, '--release')
   assert.equal(stuck.signal, 'SIGTERM', 'the CI wait would read the old status as a failure')
   assert.equal(stuck.stdout, '')
   assert.deepEqual(stuck.writes, [`POST ${PIPELINE_42}/retry`])

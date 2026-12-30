@@ -131,8 +131,8 @@ test('autopilot collects the fixes of a round into one push, and replies after i
 
 test('a review holds the CI of a head it is about to replace, and always gives it back', () => {
   const setup = between('## Setup', '## Objective')
-  assert.match(setup, /On GitLab, hold the pull request's CI: .*gitlab_pipeline\.py <group\/name> <number> --hold`/)
-  assert.match(setup, /A hold that fails is not BLOCKED/)
+  assert.match(setup, /On GitLab, hold the pull request's CI: `LOOP_REVIEW_TIMEOUT=120 .*gitlab_pipeline\.py <group\/name> <number> --hold`/)
+  assert.match(setup, /A hold that fails, or ends with exit 124, is not BLOCKED and is not run again/)
   const push = between('## Push', '## Autopilot')
   assert.match(push, /gitlab_pipeline\.py <group\/name> <number> --release`, which starts a cancelled pipeline of the head again/)
   assert.match(push, /LOOP_REVIEW_TIMEOUT=540 <skill-dir>\/scripts\/run\.sh ci-release/)
