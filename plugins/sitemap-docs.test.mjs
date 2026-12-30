@@ -53,6 +53,10 @@ test('the SDK does not promise a request count, or a timeout code for a blocked 
   assert.match(sdk, /Next to `function`, `sitemap` is an argument of your function/)
 })
 
+test('the SDK loop example warns when the list ends short without an error', () => {
+  assert.match(sections()[1].text, /read\+\+[^]*if \(list\.errors\.length > 0 \|\| read < list\.total\) console\.warn/)
+})
+
 test('every raw HTTP retry of a sitemap says what to do with detach', () => {
   assert.match(sections()[0].text, /repeat it once, fresh as above \(`force=true`, or another `sitemap\.limit` with `detach`\)/)
   assert.match(httpRow(), /With `detach`, which refuses `force`, change `\.limit`/)

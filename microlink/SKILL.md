@@ -348,10 +348,12 @@ const { pages, total, errors } = await microlink.sitemap('https://shop.com')
 const shoes = await microlink.sitemap('https://shop.com', { include: '/shoes/*', limit: 100 })
 
 const list = microlink.sitemap('https://shop.com')
+let read = 0
 for await (const page of list) {
+  read++
   console.log(page.url, page.lastmod)
 }
-if (list.errors.length > 0) console.warn('Pages can be missing', list.errors)
+if (list.errors.length > 0 || read < list.total) console.warn('Pages can be missing', list.errors)
 ```
 
 - `pages` are `{ url, lastmod }`, sorted by URL. `lastmod` is `null` when the sitemap has none.
