@@ -86,3 +86,32 @@ test('a rate limited bot is dismissed only when everything else is clear, and ne
   assert.match(autopilot, /A bot `bots\.py` prints `DISMISS` for is not waiting either/)
   assert.match(between('## Report', '## loop-review batch'), /\| dismissed \(rate limited\) \|/)
 })
+
+test('the loops push once, when they end, so a pass never cancels the CI run of the one before it', () => {
+  const loops = between('## Review loop', '## Exit')
+  assert.doesNotMatch(loops, /<PUSH>|Commit and push/)
+  assert.match(loops, /Commit the changes, and do not push them:/)
+  assert.match(loops, /Commit the changes without pushing, as in the review loop/)
+  assert.match(between('## Exit', '## Push'), /On DONE, \[push\]\(#push\), then go to Autopilot/)
+  assert.match(between('## Push', '## Autopilot'), /Push every commit at once with `<skill-dir>\/scripts\/run\.sh push <PUSH>`\. Never force-push/)
+  assert.match(between('## Terms', '## Progress'), /including every commit this run made, pushed or not/)
+})
+
+test('a blocked run still pushes the fixes its passes finished', () => {
+  const exit = between('## Exit', '## Push')
+  assert.match(exit, /Then \[push\]\(#push\) the commits the passes made, unless a denied push is what blocked the run/)
+  assert.ok(exit.indexOf('the commits the passes made') < exit.indexOf('commit pending fixes locally without pushing'), 'finished fixes go before the pending ones are committed')
+})
+
+test('commits a rejected push brings in are reviewed before the next push', () => {
+  const push = between('## Push', '## Autopilot')
+  assert.match(push, /rejected as non-fast-forward, someone else pushed: run `<PULL>`/)
+  assert.match(push, /On DONE, go back to the review loop, since no pass has read what the pull brought in/)
+})
+
+test('autopilot collects the fixes of a round into one push, and replies after it', () => {
+  const autopilot = between('## Autopilot', '## Merge')
+  assert.match(autopilot, /Collect every fix this round needs first \(each open comment, the conflict, the CI failure\), commit them without pushing, and go back to the review loop/)
+  assert.match(autopilot, /Reply to a comment and resolve its thread only after the push, naming the pushed commit/)
+  assert.match(autopilot, /A base merge that leaves that diff unchanged does not re-enter: push it at once/)
+})
