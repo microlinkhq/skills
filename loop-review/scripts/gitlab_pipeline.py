@@ -8,8 +8,9 @@ runs on a merge commit whose last parent is the head. The head is read again
 on every poll, so a push while waiting moves the wait to the new head.
 
 --hold cancels that pipeline when none of its jobs has ended yet, trigger jobs
-included. --release starts the cancelled jobs of the head's pipeline again, and
-waits first for a cancel that is still in progress.
+included. --release starts the cancelled jobs of the head's pipeline again: it
+waits first for a cancel that is still in progress, and then until GitLab no
+longer reports the pipeline cancelled, which can lag behind the retry.
 """
 import json
 import os
@@ -18,8 +19,9 @@ import sys
 import time
 import urllib.parse
 
-FINISHED = {'success', 'failed', 'canceled', 'skipped', 'manual'}
 CANCELING = 'canceling'
+CANCELED = 'canceled'
+FINISHED = {'success', 'failed', CANCELED, 'skipped', 'manual'}
 ENDED_JOBS = 'per_page=1&scope[]=success&scope[]=failed'
 POLL_SECONDS = float(os.environ.get('LOOP_REVIEW_POLL_SECONDS', 30))
 
@@ -57,12 +59,18 @@ def hold(project, number):
     return f"pipeline {pipeline['id']} held"
 
 
-def release(project, number):
-    while (pipeline := head_pipeline(project, number)) and pipeline['status'] == CANCELING:
+def head_pipeline_once_not(status, project, number):
+    while (pipeline := head_pipeline(project, number)) and pipeline['status'] == status:
         time.sleep(POLL_SECONDS)
-    if not pipeline or pipeline['status'] != 'canceled':
+    return pipeline
+
+
+def release(project, number):
+    pipeline = head_pipeline_once_not(CANCELING, project, number)
+    if not pipeline or pipeline['status'] != CANCELED:
         return 'nothing to release'
     api(f'{path_of(pipeline)}/retry', '--method', 'POST')
+    head_pipeline_once_not(CANCELED, project, number)
     return f"pipeline {pipeline['id']} released"
 
 
@@ -83,6 +91,6 @@ def main(project, number, mode=None):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) not in (3, 4) or sys.argv[3:] not in ([], ['--hold'], ['--release']):
+    if len(sys.argv) < 3 or sys.argv[3:] not in ([], ['--hold'], ['--release']):
         sys.exit('usage: gitlab_pipeline.py <group/name> <number> [--hold | --release]')
     sys.exit(main(*sys.argv[1:]))

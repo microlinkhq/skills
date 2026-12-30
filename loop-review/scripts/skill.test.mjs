@@ -136,6 +136,7 @@ test('a review holds the CI of a head it is about to replace, and always gives i
   const push = between('## Push', '## Autopilot')
   assert.match(push, /gitlab_pipeline\.py <group\/name> <number> --release`, which starts a cancelled pipeline of the head again/)
   assert.match(push, /LOOP_REVIEW_TIMEOUT=540 <skill-dir>\/scripts\/run\.sh ci-release/)
+  assert.match(push, /It returns once GitLab no longer reports that pipeline cancelled/)
   assert.match(push, /When it ends with exit 124, run it once more/)
   assert.match(push, /A release that fails is BLOCKED/)
   assert.match(between('## Batch', '## Token budget'), /also release the CI it may hold, with the `--release` command of \[Push\]\(#push\)/)

@@ -199,7 +199,7 @@ Keep the working tree and its local branch in every case, so the next run on thi
 
 ## Push
 
-Runs when the loops end, each time they are entered. With nothing to push, or when the run ends BLOCKED with its push not landed, it only releases the CI that Setup held: on GitLab, run `LOOP_REVIEW_TIMEOUT=540 <skill-dir>/scripts/run.sh ci-release python3 <skill-dir>/scripts/gitlab_pipeline.py <group/name> <number> --release`, which starts a cancelled pipeline of the head again, once a cancel still in progress ends, and does nothing to any other. When it ends with exit 124, run it once more. A release that fails is BLOCKED, since no CI would ever judge the head.
+Runs when the loops end, each time they are entered. With nothing to push, or when the run ends BLOCKED with its push not landed, it only releases the CI that Setup held: on GitLab, run `LOOP_REVIEW_TIMEOUT=540 <skill-dir>/scripts/run.sh ci-release python3 <skill-dir>/scripts/gitlab_pipeline.py <group/name> <number> --release`, which starts a cancelled pipeline of the head again, once a cancel still in progress ends, and does nothing to any other. It returns once GitLab no longer reports that pipeline cancelled, so the CI wait never reads the old status. When it ends with exit 124, run it once more. A release that fails is BLOCKED, since no CI would ever judge the head.
 
 1. Push every commit at once with `<skill-dir>/scripts/run.sh push <PUSH>`. Never force-push.
 2. If it is rejected as non-fast-forward, someone else pushed:

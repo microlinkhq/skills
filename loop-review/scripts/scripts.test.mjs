@@ -668,6 +668,13 @@ const withJobsAndBridges = (status, jobs, bridges) => gitlabApi({
   [`${PIPELINE_42}/cancel`]: {},
   [`${PIPELINE_42}/retry`]: {}
 })
+const withStatuses = (...statuses) => gitlabApi({
+  ...Object.fromEntries(statuses.map((status, index) => [
+    index === statuses.length - 1 ? MR : `${MR}.${index + 1}`,
+    { sha: 'head', head_pipeline: pipeline('head', status, 99) }
+  ])),
+  [`${PIPELINE_42}/retry`]: {}
+})
 
 test('gitlab_pipeline.py --hold cancels a pipeline none of whose jobs ended, in the project that runs it', () => {
   for (const status of ['created', 'waiting_for_resource', 'preparing', 'pending', 'running']) {
@@ -706,7 +713,7 @@ test('gitlab_pipeline.py --hold leaves a finished pipeline, a missing one and on
 })
 
 test('gitlab_pipeline.py --release starts only a cancelled pipeline of the head again', () => {
-  const released = withJobs('canceled', 'canceled')(5000, '--release')
+  const released = withStatuses('canceled', 'running')(5000, '--release')
   assert.equal(released.status, 0, released.stderr)
   assert.equal(released.stdout, 'pipeline 42 released\n')
   assert.deepEqual(released.writes, [`POST ${PIPELINE_42}/retry`])
@@ -718,19 +725,22 @@ test('gitlab_pipeline.py --release starts only a cancelled pipeline of the head 
 })
 
 test('gitlab_pipeline.py --release waits for a cancel in progress, then reads what the head has', () => {
-  const canceling = { sha: 'head', head_pipeline: pipeline('head', 'canceling', 99) }
-  const releaseAfterCanceling = status => gitlabApi({
-    [`${MR}.1`]: canceling,
-    [`${MR}.2`]: canceling,
-    [MR]: { sha: 'head', head_pipeline: pipeline('head', status, 99) },
-    [`${PIPELINE_42}/retry`]: {}
-  })(5000, '--release')
-  const canceled = releaseAfterCanceling('canceled')
+  const canceled = withStatuses('canceling', 'canceling', 'canceled', 'running')(5000, '--release')
   assert.equal(canceled.stdout, 'pipeline 42 released\n', canceled.stderr)
   assert.deepEqual(canceled.writes, [`POST ${PIPELINE_42}/retry`])
-  const replaced = releaseAfterCanceling('running')
+  const replaced = withStatuses('canceling', 'canceling', 'running')(5000, '--release')
   assert.equal(replaced.stdout, 'nothing to release\n', replaced.stderr)
   assert.deepEqual(replaced.writes, [])
+})
+
+test('gitlab_pipeline.py --release retries once, and ends only when the pipeline is no longer cancelled', () => {
+  const lagging = withStatuses('canceled', 'canceled', 'canceled', 'pending')(5000, '--release')
+  assert.equal(lagging.stdout, 'pipeline 42 released\n', lagging.stderr)
+  assert.deepEqual(lagging.writes, [`POST ${PIPELINE_42}/retry`])
+  const stuck = withStatuses('canceled')(1000, '--release')
+  assert.equal(stuck.signal, 'SIGTERM', 'the CI wait would read the old status as a failure')
+  assert.equal(stuck.stdout, '')
+  assert.deepEqual(stuck.writes, [`POST ${PIPELINE_42}/retry`])
 })
 
 test('gitlab_pipeline.py --release leaves a head with no pipeline alone', () => {
