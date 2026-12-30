@@ -2889,7 +2889,7 @@ test('a retried upstream launch trusts and launches the agent of the lost launch
   const { run, calls } = setup(t)
   const { workspace } = upstreamWorkspace(t)
   run(['review-upstream', UPSTREAM, workspace, '--agent', 'grok'], LOST_UPSTREAM)
-  const retried = run(['review-upstream', UPSTREAM, workspace, '--retry-launch', 'op_9'], UPSTREAM_READY)
+  const retried = run(['review-upstream', UPSTREAM, workspace, '--agent', 'cursor', '--retry-launch', 'op_9'], UPSTREAM_READY)
   assert.equal(retried.status, 0, retried.stderr)
   assert.equal(retried.json.agent, 'grok')
   const launch = calls().filter(call => call[2] === 'launch').at(-1)
@@ -3353,4 +3353,50 @@ test('the hook command in SKILL.md runs the stop hook, and lets the turn end onc
   assert.equal(JSON.parse(hook(skill).stdout).decision, 'block')
   const gone = hook(join(tree, 'removed'))
   assert.deepEqual([gone.status, gone.stdout, gone.stderr], [0, '', ''])
+})
+
+const launchedAgent = calls => {
+  const launch = calls().findLast(call => call[2] === 'launch')
+  return launch[launch.indexOf('--agent') + 1]
+}
+
+test('the reviewer of the run is saved, and reviews use it unless --agent names another', t => {
+  const { run, calls, onPullRequest } = setup(t)
+  const { workspace } = upstreamWorkspace(t)
+  assert.deepEqual(run(['reviewer'], READY_TO_LAUNCH).json, { reviewer: 'claude' }, 'claude until the run names one')
+  assert.deepEqual(run(['reviewer', 'grok'], READY_TO_LAUNCH).json, { reviewer: 'grok' })
+  assert.deepEqual(run(['reviewer'], READY_TO_LAUNCH).json, { reviewer: 'grok' })
+  assert.equal(run(['review-upstream', UPSTREAM, workspace, '--agent', 'claude'], UPSTREAM_READY).status, 0)
+  assert.equal(launchedAgent(calls), 'claude')
+  assert.equal(run(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY).status, 0)
+  assert.equal(launchedAgent(calls), 'grok')
+  onPullRequest()
+  assert.equal(run(['reviewer', 'grok'], READY_TO_LAUNCH).status, 0)
+  const { status, stderr } = run(['review', MR], READY_TO_LAUNCH)
+  assert.equal(status, 0, stderr)
+  assert.equal(launchedAgent(calls), 'grok')
+})
+
+test('a reviewer Orca does not have is refused and leaves the saved one', t => {
+  const { run } = setup(t)
+  assert.equal(run(['reviewer', 'grok'], READY_TO_LAUNCH).status, 0)
+  assert.match(run(['reviewer', 'cursor'], READY_TO_LAUNCH).stderr, /orca has no agent cursor; installed: claude, grok/)
+  assert.deepEqual(run(['reviewer'], READY_TO_LAUNCH).json, { reviewer: 'grok' })
+})
+
+test('the saved reviewer lasts as long as its run', t => {
+  const { run } = setup(t)
+  const reviewerAfter = (...args) => {
+    assert.equal(run(['goal', 'g', '--done-when', 'd'], READY_TO_LAUNCH).status, 0)
+    assert.equal(run(['reviewer', 'grok'], READY_TO_LAUNCH).status, 0)
+    const { status, stderr } = run(args, READY_TO_LAUNCH)
+    assert.equal(status, 0, stderr)
+    return run(['reviewer'], READY_TO_LAUNCH).json.reviewer
+  }
+  assert.equal(reviewerAfter('goal', 'g', '--done-when', 'sharper'), 'grok', 'the same goal is the same run')
+  assert.equal(reviewerAfter('scope', '4', '--add'), 'grok')
+  assert.equal(reviewerAfter('goal', 'other', '--done-when', 'd'), 'claude')
+  assert.equal(reviewerAfter('goal', '--done'), 'claude')
+  assert.equal(reviewerAfter('scope', '4'), 'claude')
+  assert.equal(reviewerAfter('scope', '--all'), 'claude')
 })

@@ -89,6 +89,7 @@ const USAGE = `usage:
   run.mjs next
   run.mjs scope <issue number or url>... [--add] | --all
   run.mjs goal [<goal> --done-when <check> | --done]
+  run.mjs reviewer [<orca agent id>]
   run.mjs check-pr <pull request url> <issue number>
   run.mjs review <pull request url> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
   run.mjs review-upstream <pull request url> <workspace> [--agent <orca agent id>] [--command </loop-review command>] [--retry-launch <operation id>]
@@ -615,7 +616,7 @@ const setGoal = (words, { 'done-when': doneWhen, done }) => {
   if (done) {
     if (words.length || doneWhen !== undefined) throw new Failure('pass --done alone')
     if (!state.goal) return { goal: null, scope: state.scope }
-    writeState(stateFile, { ...state, goal: null, scope: [], queued: false })
+    writeState(stateFile, { ...state, goal: null, scope: [], reviewer: undefined, queued: false })
     return { goal: null, scope: [] }
   }
   if (!words.length && doneWhen === undefined) {
@@ -624,8 +625,9 @@ const setGoal = (words, { 'done-when': doneWhen, done }) => {
   if (words.length > 1) throw new Failure('quote the goal as one argument')
   const goal = { text: words[0]?.trim(), doneWhen: doneWhen?.trim() }
   if (!goal.text || !goal.doneWhen) throw new Failure('pass the goal, and what proves it with --done-when')
-  const scope = state.goal?.text === goal.text ? state.scope : []
-  writeState(stateFile, { ...state, goal, scope })
+  const isSameGoal = state.goal?.text === goal.text
+  const scope = isSameGoal ? state.scope : []
+  writeState(stateFile, { ...state, goal, scope, reviewer: isSameGoal ? state.reviewer : undefined })
   return { goal, scope }
 }
 
@@ -646,7 +648,7 @@ const setScope = (references, { all, add }) => {
   const { repo, stateFile } = checkout()
   if (all && (add || references.length)) throw new Failure('pass the issues to work on, or --all, not both')
   if (all) {
-    writeState(stateFile, { ...readState(stateFile), scope: null, goal: null, queued: true })
+    writeState(stateFile, { ...readState(stateFile), scope: null, goal: null, reviewer: undefined, queued: true })
     return { scope: null }
   }
   const { issues, invalid } = parseIssueScope(references, repo)
@@ -655,7 +657,7 @@ const setScope = (references, { all, add }) => {
   const state = readState(stateFile)
   if (add && !state.scope) throw new Failure('there is no scope to add to: the run works on every open issue')
   const scope = add ? [...new Set([...state.scope, ...issues])] : issues
-  writeState(stateFile, { ...state, scope, goal: add ? refillOnceDone(state) : null, queued: true })
+  writeState(stateFile, { ...state, scope, goal: add ? refillOnceDone(state) : null, reviewer: add ? state.reviewer : undefined, queued: true })
   return { scope }
 }
 
@@ -958,6 +960,17 @@ const requireAgent = agent => {
   if (!installed.includes(agent)) throw new Failure(`orca has no agent ${agent}; installed: ${installed.join(', ')}`)
 }
 
+const setReviewer = agent => {
+  const { stateFile } = checkout()
+  if (agent) {
+    requireAgent(agent)
+    writeState(stateFile, { ...readState(stateFile), reviewer: agent })
+  }
+  return { reviewer: chosenReviewer({ stateFile }) }
+}
+
+const chosenReviewer = ({ agent, stateFile }) => agent ?? readState(stateFile).reviewer ?? DEFAULT_REVIEWER
+
 const loopReviewPrompt = ({ agent, command, url }) => {
   const skill = installedSkillName(skillRoots({ home: homedir(), agent }))
   const loopReview = command ?? (skill && skillInvocation(agent, skill))
@@ -971,9 +984,10 @@ const refuseFullReviews = state => {
   throw new Failure(`${urls.length} reviews are running (${urls.join(', ')}), the most a run keeps at once: run review-wait until one is final, act on it, then review this one`)
 }
 
-const startReview = ({ url, agent, command, retry }) => {
+const startReview = ({ url, agent: named, command, retry }) => {
   const context = checkout()
   const { tree, repo, stateFile } = context
+  const agent = chosenReviewer({ agent: named, stateFile })
   requireOwnRepo(url, repo)
   const state = readState(stateFile)
   const key = pullRequestKey(url)
@@ -1016,7 +1030,7 @@ const review = (url, { agent, command, 'retry-launch': retry }) => {
   const { stateFile } = context
   let result
   try {
-    result = orca(launchArgs({ agent, tree: pending.tree, prompt: pending.prompt, retry }))
+    result = orca(launchArgs({ agent: pending.agent, tree: pending.tree, prompt: pending.prompt, retry }))
   } catch (error) {
     updateRunning(stateFile, pending.url, { operationId: error.operationId ?? pending.operationId ?? null })
     throw error
@@ -1120,7 +1134,7 @@ const launchUpstream = ({ stateFile, key, record, retry }) => {
   }
 }
 
-const reviewUpstream = async ([url, workspace], { agent, command, 'retry-launch': retry }) => {
+const reviewUpstream = async ([url, workspace], { agent: named, command, 'retry-launch': retry }) => {
   if (!url || !workspace) throw new Failure(USAGE)
   const cwd = process.cwd()
   const { tree, repo: runRepo, stateFile } = checkout()
@@ -1136,7 +1150,8 @@ const reviewUpstream = async ([url, workspace], { agent, command, 'retry-launch'
     throw new Failure(`the lost launch of ${key} was in ${lost.workspace}, not ${workspacePath}: retry it there`)
   }
   if (!lost) await requireReviewableUpstream({ key, repo, workspace: workspacePath, tree })
-  requireAgent(lost?.agent ?? agent)
+  const agent = lost?.agent ?? chosenReviewer({ agent: named, stateFile })
+  requireAgent(agent)
   const record = lost ?? { workspace: workspacePath, agent, prompt: loopReviewPrompt({ agent, command, url }), startedAt: Date.now(), pending: true }
   trustFolder({ agent: record.agent, tree: workspacePath })
   writeUpstream(stateFile, key, record)
@@ -1524,6 +1539,7 @@ const COMMANDS = {
   next: () => next(),
   scope: (references, values) => setScope(references, values),
   goal: (words, values) => setGoal(words, values),
+  reviewer: ([agent]) => setReviewer(agent),
   'check-pr': ([url, issue]) => checkPullRequest(url, issue),
   review: ([url], values) => review(url, values),
   'review-upstream': (args, values) => reviewUpstream(args, values),
@@ -1541,7 +1557,7 @@ const main = async () => {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
-      agent: { type: 'string', default: DEFAULT_REVIEWER },
+      agent: { type: 'string' },
       command: { type: 'string' },
       'retry-launch': { type: 'string' },
       'max-seconds': { type: 'string' },
