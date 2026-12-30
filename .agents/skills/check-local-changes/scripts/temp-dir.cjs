@@ -1,13 +1,14 @@
 'use strict'
 
+const { randomUUID } = require('node:crypto')
 const { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 
 const UID = process.getuid?.()
 const ROOT = join(tmpdir(), `skills-tests-${UID ?? 'user'}`)
-const OWN = join(ROOT, String(process.pid))
-const PID = /^[1-9]\d*$/
+const OWN = join(ROOT, `${process.pid}-${randomUUID().slice(0, 8)}`)
+const OWNER_PID = /^(\d+)-/
 
 const isRunning = pid => {
   try {
@@ -34,8 +35,9 @@ const assertOwnFolder = dir => {
 
 mkdirSync(ROOT, { recursive: true, mode: 0o700 })
 assertOwnFolder(ROOT)
-for (const owner of readdirSync(ROOT)) {
-  if (PID.test(owner) && !isRunning(Number(owner))) remove(join(ROOT, owner))
+for (const name of readdirSync(ROOT)) {
+  const pid = name.match(OWNER_PID)?.[1]
+  if (pid && !isRunning(Number(pid))) remove(join(ROOT, name))
 }
 process.on('exit', () => remove(OWN))
 
