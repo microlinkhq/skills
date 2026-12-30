@@ -138,6 +138,7 @@ A `url` with a path lists only that page and the ones under it: `https://shop.co
 
 ```json
 {
+  "source": "sitemap",
   "total": 248,
   "pages": [{ "url": "https://shop.com/shoes/runner-1", "lastmod": "2026-12-01" }],
   "cursor": "eyJhZnRlciI6Imh0dHBzOi8vc2hvcC5jb20vc2hvZXMvcnVubmVyLTEifQ",
@@ -147,6 +148,7 @@ A `url` with a path lists only that page and the ones under it: `https://shop.co
 
 `total` counts every page that matches, not only the ones in this answer. `cursor` is `null` on the last answer; an answer can stop below `limit` at about 8 MB. `errors` lists what could not be read, up to 100 entries: the request still succeeds, and pages can be missing. A `limit` out of range, a `cursor` of another site or an unknown option is `EINVALQUERY`.
 
+- `source` is `links` when the pages are only the links of `url`, listed because no sitemap could be read: the site can have more, even when `errors` is empty. Otherwise it is `sitemap`, also when `errors` says that a sitemap could not be read. Each call has its own. An answer cached before the field existed does not have it
 - A request reads at most 500 sitemaps. The entry `Only 500 sitemaps are read per request. Not read: N` counts the others, and no call reaches them
 - Each entry has a `code`. One that ends in `TIMEOUT` (`ETIMEOUT`, `EROBOTSTIMEOUT`, `ELINKSTIMEOUT`, `ECOUNTTIMEOUT`) means that the answer is partial and its `cursor` can skip pages. Repeat the call with `force=true` before you follow the `cursor`, since the partial answer is cached. With `detach`, which refuses `force`, change `sitemap.limit` a little instead. Keep the new answer, unless its `total` is under half of the other one (the site blocked it) or it is partial too with a lower `total`. Some very large sites are always partial, so stop after a few tries
 - When the `total` of a next answer is under half of the highest one so far, the site blocked or failed that call: repeat it once, fresh as above (`force=true`, or another `sitemap.limit` with `detach`), and keep the answer with the higher `total`. The list did not end there, even with a `cursor` of `null`

@@ -83,7 +83,7 @@ Local checkout:
 | `microlink_search` | `search(query)` | structured Google; **requires API key** |
 | `microlink_function` | `function(url, code)` | `{ value, isFulfilled, profiling, logging }`; **requires API key** (the free one works), `reason: "api_key_required"` without it |
 | `microlink_extract` | `extract(url, rules)` | every field of a page in one request, see [Page fields](#page-fields), plus custom CSS rules in `data`; can compose screenshot/pdf/insights |
-| `microlink_sitemap` | `sitemap(url)` | `{ total, cursor, errors, pages }`, see [Pages of a site](#pages-of-a-site) |
+| `microlink_sitemap` | `sitemap(url)` | `{ total, source, cursor, errors, pages }`, see [Pages of a site](#pages-of-a-site) |
 | `microlink_load_metrics` | recipe `page.loadMetrics` | `requests`, `transferSize`, `resourcesSize`, `ttfb`, `fcp`, `domContentLoaded`, `loadEventEnd`; **requires API key**, the free one works |
 | `microlink_<site>` | site recipes | what its `action` returns, see [Site tools](#site-tools) |
 
@@ -119,7 +119,8 @@ A `url` with a path lists only that page and the ones under it: `https://shop.co
 
 `microlink_sitemap` extras: `include` / `exclude` (paths that start with `/` and have no `?` or `#`, where `*` matches anything, one or a list of up to 20; `exclude` wins), `subdomains`, `limit` (100 by default, about 3,000 tokens), `cursor`, `force`.
 
-- The answer is `{ total, hint?, cursor, errors, pages }`, and a page is `{ url, lastmod }`. `total` counts every page that matches.
+- The answer is `{ total, source?, hint?, cursor, errors, pages }`, and a page is `{ url, lastmod }`. `total` counts every page that matches.
+- `source` is `links` when the pages are only the links of the page at `url`, listed because no sitemap could be read. Say that the site can have more, even when `errors` is empty. Otherwise it is `sitemap`, also when `errors` says that a sitemap could not be read.
 - While `cursor` is not `null` there are more pages. Pass it back, with the same `url` and filters, only when the task needs them.
 - `pagesTruncated: true` means that the pages did not fit, about 1,000 do. There is no `cursor` then: repeat the call with the `limit` that `hint` gives. When `hint` says that a lower `limit` cannot make it fit, do not repeat it: read the list from code with `sitemap` of `microlink.io`. If you can do neither, say that pages are missing.
 - `errors` say what could not be read, up to 100 entries. When it is not empty, say that pages can be missing.
