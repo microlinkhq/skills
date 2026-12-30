@@ -3180,7 +3180,7 @@ test('a review Orca cannot read does not end the wait for the other one', t => {
   assert.ok(polls('b') - beforeAmbiguous > 1, 'an ambiguous launch does not end the wait either')
   setState({ running: twoRunning(unreadable(), unreadable()) })
   const before = calls().length
-  assert.equal(run(['review-wait'], ORCA_DOWN).json.final, true)
+  assert.equal(run(['review-wait', '--max-seconds', '10'], ORCA_DOWN).json.final, true)
   assert.equal(calls().length - before, 2, 'with nothing left to wait for, one poll is enough')
 })
 
