@@ -93,7 +93,7 @@ const answerDocs = () => [
 
 test('every place that documents a sitemap answer says that links mean a part of the site', () => {
   for (const text of answerDocs()) {
-    assert.match(text, /only the links of (`url`|the page)/)
+    assert.match(text, /`source` is[^\n]*only the links of (`url`|the page)/)
     assert.match(text, /the site can have more, even when `errors` is empty/)
   }
 })
