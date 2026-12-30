@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './temp-dir.cjs'
 
 import { lowCtr, parseCount, parseCsvLine, parseNumber, parseRows, stripOrigin, strikingDistance } from './gsc.mjs'
 import { inboundIndex, listSources, normalizeRoute } from './inbound.mjs'
@@ -15,7 +15,7 @@ const SCRIPTS = readdirSync(HERE).filter(name => name.endsWith('.mjs') && !name.
 const TEMPLATE = path.join(HERE, '..', 'templates', 'internal-links.test.mjs')
 
 const withTempDir = run => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'seo-link-building-'))
+  const dir = tempDir('seo-link-building-')
   try {
     return run(dir)
   } finally {
@@ -558,7 +558,7 @@ test('every script runs when its skill folder is a symlink, as skills add instal
     .map(match => match[1])
     .filter(name => !name.endsWith('.test.mjs'))
   assert.deepEqual(SCRIPTS, [...new Set(documented)].sort())
-  const linkDir = mkdtempSync(path.join(tmpdir(), 'skill-symlink-'))
+  const linkDir = tempDir('skill-symlink-')
   const linked = path.join(linkDir, 'scripts')
   symlinkSync(HERE, linked)
   const modes = new Set()
@@ -606,7 +606,7 @@ test('a missing argv path does not crash the import', () => {
 })
 
 test('a file named - is stdin, and node ./- is still the script', () => {
-  const linkDir = mkdtempSync(path.join(tmpdir(), 'skill-stdin-'))
+  const linkDir = tempDir('skill-stdin-')
   try {
     for (const script of SCRIPTS) {
       const dash = path.join(linkDir, '-')

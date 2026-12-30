@@ -1,6 +1,7 @@
-const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
+const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const {tempDir} = require('./temp-dir.cjs');
 const build = require('./build-viewer.cjs');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'drawing-builder-'));
+const root = tempDir('drawing-builder-');
 try {
   const files = {
     'vendor/jspdf/dist/jspdf.umd.min.js': 'globalThis.jspdf={loaded:true};',

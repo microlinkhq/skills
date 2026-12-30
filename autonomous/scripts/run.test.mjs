@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve as resolvePath } from 'node:path'
 import { test } from 'node:test'
+import { tempDir } from './temp-dir.cjs'
 
 const RUN_SCRIPT = join(import.meta.dirname, 'run.mjs')
 
@@ -105,7 +106,7 @@ const MR = 'https://gitlab.com/acme/api/-/merge_requests/5'
 const CLI_TIMEOUT_MS = 30_000
 
 const setup = (t, { remote = 'git@gitlab.com:acme/api.git' } = {}) => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'run-cli-')))
+  const root = realpathSync(tempDir('run-cli-'))
   t.after(() => rmSync(root, { recursive: true }))
   const tree = join(root, 'repo')
   const origin = join(root, 'origin.git')
@@ -2709,7 +2710,7 @@ test('a run in a linked worktree nests the review workspace under that worktree,
 const UPSTREAM = 'https://github.com/acme/lib/pull/7'
 
 const upstreamWorkspace = (t, { remote = 'git@github.com:acme/lib.git', branch = 'fix-lib', push = true } = {}) => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'resolve-upstream-')))
+  const root = realpathSync(tempDir('resolve-upstream-'))
   t.after(() => rmSync(root, { recursive: true }))
   const main = join(root, 'lib')
   const workspace = join(root, 'fix')
@@ -2940,7 +2941,7 @@ test('review-upstream refuses an agent Orca does not have, a workspace that is n
   const { run, calls } = setup(t)
   const { workspace } = upstreamWorkspace(t)
   assert.match(run(['review-upstream', UPSTREAM, workspace, '--agent', 'nope'], UPSTREAM_READY).stderr, /orca has no agent "nope"/)
-  const noSkills = realpathSync(mkdtempSync(join(tmpdir(), 'resolve-home-')))
+  const noSkills = realpathSync(tempDir('resolve-home-'))
   t.after(() => rmSync(noSkills, { recursive: true }))
   assert.match(run(['review-upstream', UPSTREAM, workspace, '--agent', 'nope'], UPSTREAM_READY, { HOME: noSkills }).stderr, /orca has no agent "nope"/)
   assert.match(run(['review-upstream', UPSTREAM, workspace], UPSTREAM_READY, { HOME: noSkills }).stderr, /the loop-review skill is not installed/)

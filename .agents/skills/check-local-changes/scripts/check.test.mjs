@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { tempDir } from './temp-dir.cjs'
 
 const CHECK = join(import.meta.dirname, 'check.js')
 
@@ -20,7 +20,7 @@ const env = {
 }
 
 const setup = (t, files) => {
-  const root = mkdtempSync(join(tmpdir(), 'check-skills-'))
+  const root = tempDir('check-skills-')
   t.after(() => rmSync(root, { recursive: true }))
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.test', ...args], { cwd: root, env })
   const write = (path, content) => {
