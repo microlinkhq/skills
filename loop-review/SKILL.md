@@ -44,7 +44,7 @@ With more than one pull request, each one gets the whole skill on its own: Setup
 - Review them in parallel: one subagent per pull request, at most 4 running at once. Start the next as soon as one finishes. This skill cannot be invoked by a model, so give each subagent the absolute path of this `SKILL.md` and its one `<PR>`, and tell it to read the file and run it. Do not paste the file into the prompt.
 - If the host cannot run subagents, run the pull requests one at a time, in the order given, and say so in the batch report.
 - A BLOCKED pull request does not stop the others.
-- A subagent that fails, or ends without its report, is BLOCKED: no report. Put its working tree path in the batch report, with the commits it has that the pull request branch lacks (`git log --oneline <remote>/<head branch>..HEAD`): it pushes only when its loops end. Then release the merge lock it may hold (Merge): `rm` the lock of its base when `readlink` of it prints its pull request number.
+- A subagent that fails, or ends without its report, is BLOCKED: no report. Put its working tree path in the batch report, with the commits it has that the pull request branch lacks (`git log --oneline <remote>/<head branch>..HEAD`): it pushes only when its loops end. Then release the merge lock it may hold (Merge): `rm` the lock of its base when `readlink` of it prints its pull request number. On GitLab, also release the CI it may hold, with the `--release` command of [Push](#push).
 - Once every subagent has ended, no merge lock of this batch is left: `rm` any that remain.
 - Wait for every subagent to finish, then end with the batch report built from their reports.
 
@@ -199,7 +199,7 @@ Keep the working tree and its local branch in every case, so the next run on thi
 
 ## Push
 
-Runs when the loops end, each time they are entered. With nothing to push, or when the push does not land, it only releases the CI that Setup held: on GitLab, run `<skill-dir>/scripts/run.sh ci-release python3 <skill-dir>/scripts/gitlab_pipeline.py <group/name> <number> --release`, which starts a cancelled pipeline of the head again and does nothing to any other. A release that fails is BLOCKED, since no CI would ever judge the head.
+Runs when the loops end, each time they are entered. With nothing to push, or when the run ends BLOCKED with its push not landed, it only releases the CI that Setup held: on GitLab, run `LOOP_REVIEW_TIMEOUT=540 <skill-dir>/scripts/run.sh ci-release python3 <skill-dir>/scripts/gitlab_pipeline.py <group/name> <number> --release`, which starts a cancelled pipeline of the head again, once a cancel still in progress ends, and does nothing to any other. When it ends with exit 124, run it once more. A release that fails is BLOCKED, since no CI would ever judge the head.
 
 1. Push every commit at once with `<skill-dir>/scripts/run.sh push <PUSH>`. Never force-push.
 2. If it is rejected as non-fast-forward, someone else pushed:

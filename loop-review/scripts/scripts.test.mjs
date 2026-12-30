@@ -658,9 +658,13 @@ test('gitlab_pipeline.py keeps waiting on a merged results pipeline of an older 
 })
 
 const PIPELINE_42 = 'projects/99/pipelines/42'
-const withJobs = (status, ...jobs) => gitlabApi({
+const ENDED_JOBS = 'per_page=1&scope[]=success&scope[]=failed'
+const ended = statuses => statuses.filter(status => ['success', 'failed'].includes(status)).slice(0, 1).map(status => ({ status }))
+const withJobs = (status, ...jobs) => withJobsAndBridges(status, jobs, [])
+const withJobsAndBridges = (status, jobs, bridges) => gitlabApi({
   [MR]: { sha: 'head', head_pipeline: pipeline('head', status, 99) },
-  [`${PIPELINE_42}/jobs?per_page=100`]: jobs.map(status => ({ status })),
+  [`${PIPELINE_42}/jobs?${ENDED_JOBS}`]: ended(jobs),
+  [`${PIPELINE_42}/bridges?${ENDED_JOBS}`]: ended(bridges),
   [`${PIPELINE_42}/cancel`]: {},
   [`${PIPELINE_42}/retry`]: {}
 })
@@ -675,8 +679,12 @@ test('gitlab_pipeline.py --hold cancels a pipeline none of whose jobs ended, in 
 })
 
 test('gitlab_pipeline.py --hold leaves a pipeline alone once one of its jobs ended', () => {
-  for (const ended of ['success', 'failed']) {
-    const result = withJobs('running', 'running', ended)(5000, '--hold')
+  const cases = ['success', 'failed'].flatMap(status => [
+    withJobs('running', 'running', status),
+    withJobsAndBridges('running', ['running'], [status])
+  ])
+  for (const run of cases) {
+    const result = run(5000, '--hold')
     assert.equal(result.status, 0, result.stderr)
     assert.equal(result.stdout, 'pipeline 42 left running: some of its jobs ended\n')
     assert.deepEqual(result.writes, [])
@@ -686,7 +694,7 @@ test('gitlab_pipeline.py --hold leaves a pipeline alone once one of its jobs end
 test('gitlab_pipeline.py --hold leaves a finished pipeline, a missing one and one of an older head', () => {
   const older = { sha: 'head', head_pipeline: pipeline('old', 'running') }
   const cases = [
-    ...['success', 'failed', 'canceled', 'skipped', 'manual'].map(status => withJobs(status)),
+    ...['success', 'failed', 'canceling', 'canceled', 'skipped', 'manual'].map(status => withJobs(status)),
     gitlabApi({ [MR]: { sha: 'head', head_pipeline: null } }),
     gitlabApi({ [MR]: older, 'projects/1/repository/commits/old': { parent_ids: ['base'] } })
   ]
@@ -709,6 +717,22 @@ test('gitlab_pipeline.py --release starts only a cancelled pipeline of the head 
   }
 })
 
+test('gitlab_pipeline.py --release waits for a cancel in progress, then reads what the head has', () => {
+  const canceling = { sha: 'head', head_pipeline: pipeline('head', 'canceling', 99) }
+  const releaseAfterCanceling = status => gitlabApi({
+    [`${MR}.1`]: canceling,
+    [`${MR}.2`]: canceling,
+    [MR]: { sha: 'head', head_pipeline: pipeline('head', status, 99) },
+    [`${PIPELINE_42}/retry`]: {}
+  })(5000, '--release')
+  const canceled = releaseAfterCanceling('canceled')
+  assert.equal(canceled.stdout, 'pipeline 42 released\n', canceled.stderr)
+  assert.deepEqual(canceled.writes, [`POST ${PIPELINE_42}/retry`])
+  const replaced = releaseAfterCanceling('running')
+  assert.equal(replaced.stdout, 'nothing to release\n', replaced.stderr)
+  assert.deepEqual(replaced.writes, [])
+})
+
 test('gitlab_pipeline.py --release leaves a head with no pipeline alone', () => {
   const result = gitlabApi({ [MR]: { sha: 'head', head_pipeline: null } })(5000, '--release')
   assert.equal(result.status, 0, result.stderr)
@@ -721,4 +745,12 @@ test('gitlab_pipeline.py refuses a mode it does not know', () => {
   assert.equal(result.status, 1)
   assert.match(result.stderr, /^usage: /)
   assert.deepEqual(result.writes, [])
+})
+
+test('gitlab_pipeline.py prints its usage when an argument is missing or left over', () => {
+  for (const args of [[], ['group/app'], ['group/app', '7', '--hold', '--release']]) {
+    const result = spawnSync('python3', [PIPELINE, ...args], { encoding: 'utf8' })
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /^usage: /, args.join(' '))
+  }
 })
