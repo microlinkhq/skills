@@ -11,7 +11,11 @@ const BOTS = join(SCRIPTS, 'bots.py')
 const FIXTURES = join(SCRIPTS, 'fixtures', 'bots')
 const PR = 'https://github.com/microlinkhq/skills/pull/39'
 const HUNG_AFTER_MS = 120000
-const WAIT_PAST_HUNG = '3600'
+const AN_HOUR = '3600'
+const WAIT_PAST_HUNG = '7200'
+const VIRTUAL_CLOCK = join(SCRIPTS, 'fixtures', 'virtual_clock.py')
+const POLL_EVERY_FORTY_MINUTES = { LOOP_REVIEW_POLL_SECONDS: '2400' }
+const READS_IN_AN_HOUR = 3
 
 const FAKE_GH = `#!/usr/bin/env bash
 echo "$*" >> "$FAKE/calls"
@@ -55,7 +59,7 @@ const EVERY_BOT = 'coderabbitai[bot],cursor[bot]'
 const DEFAULT_ASK_BOTS = { LOOP_REVIEW_ASK_BOTS: undefined }
 const checkPages = checks => (checks.pages ?? [checks]).map(runs => ({ check_runs: runs }))
 
-const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev000', headDate = '2026-12-06T15:33:57Z', pushedAt = '', reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], edits = [], current = {}, args = [PR], now = RUN_ENDED, env = {} } = {}) => {
+const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev000', headDate = '2026-12-06T15:33:57Z', pushedAt = '', reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], edits = [], current = {}, args = [PR], now = RUN_ENDED, env = {}, virtualClock = false } = {}) => {
   const root = tempDir('loop-review-bots-')
   const bin = join(root, 'bin')
   const fake = join(root, 'fake')
@@ -73,13 +77,13 @@ const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev0
   const node = { body: notice.body, updatedAt: notice.updated_at, userContentEdits: { nodes: edits }, ...current }
   writeFileSync(join(fake, 'edits.json'), JSON.stringify({ data: { node } }))
   checks.forEach((runs, index) => writeFileSync(join(fake, `checks.${index + 1}.json`), JSON.stringify(checkPages(runs))))
-  const proc = spawnSync('python3', [BOTS, ...args], {
+  const proc = spawnSync('python3', [...(virtualClock ? [VIRTUAL_CLOCK] : []), BOTS, ...args], {
     encoding: 'utf8',
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE: fake, LOOP_REVIEW_POLL_SECONDS: '0.05', LOOP_REVIEW_NOW: now, LOOP_REVIEW_ASK_BOTS: EVERY_BOT, ...env },
     timeout: HUNG_AFTER_MS
   })
   const calls = existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8').trim().split('\n') : []
-  return { code: proc.status, out: proc.stdout, calls, checkReads: calls.filter(call => call.includes(`/commits/${head}/check-runs`)).length }
+  return { code: proc.status, out: proc.stdout, err: proc.stderr, calls, checkReads: calls.filter(call => call.includes(`/commits/${head}/check-runs`)).length }
 }
 
 const lines = out => out.trim().split('\n')
@@ -168,9 +172,11 @@ test('a rate limit reply from another bot does not hold the ask', () => {
 
 test('--wait stops when its time runs out, though a check is still running', () => {
   const running = [bugbot(), coderabbit({ status: 'in_progress', conclusion: null })]
-  const { code, out } = bots({ reviews: [], checks: [running], args: [PR, '--wait', '1'] })
+  const { code, out, err, checkReads } = bots({ reviews: [], checks: [running], args: [PR, '--wait', AN_HOUR], env: POLL_EVERY_FORTY_MINUTES, virtualClock: true })
   assert.equal(code, 3)
   assert.equal(stateOf(out, 'coderabbitai[bot]'), 'running')
+  assert.equal(checkReads, READS_IN_AN_HOUR)
+  assert.equal(err, `SLEPT=${AN_HOUR}\n`)
 })
 
 test('a rate limit reply to an earlier ask does not hold a newer ask', () => {
@@ -306,8 +312,9 @@ test('--wait gives a missing check its grace after a push before asking, and pol
   const pushed = bots({ reviews: [], checks: [[bugbot()], [bugbot(), coderabbit({ status: 'in_progress', conclusion: null })], [bugbot(), coderabbit()]], args: [PR, '--wait', WAIT_PAST_HUNG] })
   assert.equal(pushed.code, 0, pushed.out)
   assert.equal(pushed.checkReads, 3)
-  const neverCame = bots({ reviews: [], checks: [[bugbot()]], args: [PR, '--wait', WAIT_PAST_HUNG], env: { LOOP_REVIEW_MISSING_GRACE_SECONDS: '0.2' } })
+  const neverCame = bots({ reviews: [], checks: [[bugbot()]], args: [PR, '--wait', WAIT_PAST_HUNG], env: { ...POLL_EVERY_FORTY_MINUTES, LOOP_REVIEW_MISSING_GRACE_SECONDS: AN_HOUR }, virtualClock: true })
   assert.equal(neverCame.code, 3)
+  assert.equal(neverCame.checkReads, READS_IN_AN_HOUR)
   assert.match(neverCame.out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
 })
 
@@ -408,8 +415,9 @@ test('it reads the pull request it is given, its head commit, and every page', (
 
 test('--wait polls an approve until the bot approves', () => {
   const comments = [...commentsBefore(RUN_ENDED), person('@coderabbitai approve', '2026-12-06T17:20:00Z')]
-  const { code, out } = bots({ checks: [checksOf('b46d471')], comments, now: '2026-12-06T17:20:05Z', args: [PR, '--wait', '1'] })
+  const { code, out, checkReads } = bots({ checks: [checksOf('b46d471')], comments, now: '2026-12-06T17:20:05Z', args: [PR, '--wait', AN_HOUR], env: POLL_EVERY_FORTY_MINUTES, virtualClock: true })
   assert.equal(code, 3)
+  assert.equal(checkReads, READS_IN_AN_HOUR)
   assert.equal(stateOf(out, 'coderabbitai[bot]'), 'approving')
 })
 
