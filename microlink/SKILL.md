@@ -1,6 +1,6 @@
 ---
 name: microlink
-description: Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo, brand design, embed, or structured data with the Microlink API, which renders JavaScript-heavy pages in a real browser. Complete reference for return shapes, options, CLI, and when to run a method over HTTP or MCP. Use when the user mentions screenshots or PDFs of web pages, URL to Markdown for LLMs, link preview metadata (title, description, image), a site's design (colors, fonts, layout, DESIGN.md), scraping JavaScript-rendered pages, a page that blocks WebFetch, curl or another fetcher (403, Cloudflare "Just a moment..."), Microlink, microlink.io, api.microlink.io, embed URLs, the microlink CLI, or wiring Microlink into an assistant, or wants to report a Microlink bug or feedback. This file is enough to call any product. Runs products through the Microlink MCP tools when they are loaded, and over HTTP when they are not.
+description: Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo, brand design, embed, structured data, or the list of pages of a site (sitemap) with the Microlink API, which renders JavaScript-heavy pages in a real browser. Complete reference for return shapes, options, CLI, and when to run a method over HTTP or MCP. Use when the user mentions screenshots or PDFs of web pages, URL to Markdown for LLMs, link preview metadata (title, description, image), a site's design (colors, fonts, layout, DESIGN.md), scraping JavaScript-rendered pages, a page that blocks WebFetch, curl or another fetcher (403, Cloudflare "Just a moment..."), Microlink, microlink.io, api.microlink.io, embed URLs, the microlink CLI, or wiring Microlink into an assistant, or wants to report a Microlink bug or feedback. This file is enough to call any product. Runs products through the Microlink MCP tools when they are loaded, and over HTTP when they are not.
 metadata:
   summary: Reference for every Microlink API product, from screenshots, PDFs and markdown to metadata and scraping, over the SDK, CLI, HTTP or MCP.
 ---
@@ -63,6 +63,7 @@ An **asset** is `{ url, type, width, height, size, size_pretty }`. Playable asse
 | All links / images / videos / audios / emails / phone numbers | `links` / `images` / `videos` / `audios` / `emails` / `phones` |
 | Custom CSS rules | `extract(url, rules)` |
 | Data the page loads in the background (its own JSON API) | `network(url, patterns)` — requires `apiKey` |
+| Every page of a site | `sitemap(url)` |
 | Tech stack | `technologies(url)` |
 | Lighthouse | `lighthouse(url)` |
 | Google as structured data | `search(query)` — requires `apiKey` |
@@ -336,6 +337,38 @@ Each response is `{ url, status, headers, body }`, in arrival order. `body` is p
 
 `metadata(url, { network })` and `extract(url, rules, { network })` return the same list as `network`, next to their fields. Next to `function`, `network` is an argument of your function instead. Over MCP, it is the `network` option of `microlink_extract`.
 
+### sitemap(url, options)
+
+Every page of a site, from its sitemaps, or from the links of the page when it has none. The listed pages are never opened. It works on every plan, without a key too.
+
+A `url` with a path lists only that page and the ones under it: `https://shop.com/shoes` covers `/shoes` and `/shoes/*`, not `/shoes-sale`. A `url` that ends in `.xml` or `.txt`, with or without `.gz`, is read as the only sitemap. Pages of another host are never listed, apart from `www` and, with `subdomains`, the subdomains.
+
+```js
+const { pages, total, errors } = await microlink.sitemap('https://shop.com')
+const shoes = await microlink.sitemap('https://shop.com', { include: '/shoes/*', limit: 100 })
+
+const list = microlink.sitemap('https://shop.com')
+let read = 0
+for await (const page of list) {
+  read++
+  console.log(page.url, page.lastmod)
+}
+if (list.errors.length > 0 || read < list.total) console.warn('Pages can be missing', list.errors)
+```
+
+- `pages` are `{ url, lastmod }`, sorted by URL. `lastmod` is `null` when the sitemap has none.
+- `total` counts every page that matches, also the ones `limit` leaves out.
+- `errors` say what could not be read, as `{ url, code, message }`: a sitemap, or a count of the ones left out, since a request reads at most 500. When it is not empty, say that pages can be missing. After a `for await` loop, read `list.errors` and `list.total` once.
+- `include` / `exclude` `<string | string[]>`: up to 20 paths each, which start with `/` and have no `?` or `#`, where `*` matches anything. `exclude` wins.
+- `subdomains` `<boolean>`: also the pages of the subdomains. Default `false`.
+- `limit` `<number>`: the most pages in total. Default: all of them. Each request answers up to 50,000 pages and about 8 MB, so 120,000 pages cost 3 requests or more.
+
+The paging is automatic and there is no cursor. Nothing is requested until you `await` or loop. `for await` sends the next request when the current pages run out, and leaving the loop stops it. With `detach: { webhook }`, use `await`: a loop over a queued call throws `EDETACHED`.
+
+Next to `function`, `sitemap` is an argument of your function instead.
+
+A very large site can take 90 seconds per request. When a request of a longer list runs out of time, or its `total` is under half of the highest one so far because the site blocked or failed it, the method repeats it before going on, up to 3 times per list, and each repeat is one more request. If that does not help, pages are missing: `errors` says what failed, with a `code` that ends in `TIMEOUT`, such as `ETIMEOUT`, when the time ran out. `total` can change between calls. If a list without `limit` ends with fewer pages than `total`, the site stopped answering part way, even when `errors` is empty: run it again later.
+
 ### technologies(url, options)
 
 Wappalyzer array. Each item: `name`, `confidence` (`0`–`100`), `logo` (URL), `url`, `categories` (string[], e.g. `['CDN']`). No method-specific keys.
@@ -525,6 +558,7 @@ The body is JSend. Read the product from `data`. `status` is `success`, `fail`, 
 | `links` / `images` / `videos` / `audios` / `emails` / `phones` | the default `data` rule for that method. `country`: `data.phones.type.0=phone`, `data.phones.type.1.country=US` |
 | `extract` | `data.<field>.selector`, `.attr`, `.type`, `.selectorAll`, `.evaluate` |
 | `network` | `network=<pattern>`, repeated once per pattern, never joined with commas. Read `data.network` |
+| `sitemap` | `sitemap=true`, or `sitemap.include`, `.exclude`, `.subdomains`, `.limit` (10,000 by default, 50,000 at most) and `.cursor`. Read `data.sitemap`, and send its `cursor` back with the same filters until it is `null`. When `errors` is not empty, say that pages can be missing. When an entry of `errors` has a `code` that ends in `TIMEOUT`, the `cursor` can skip pages: repeat the call with `force=true` first, and keep the new answer, unless its `total` is under half of the other one (the site blocked it) or it is partial too with a lower `total`. When the `total` of a next answer is under half of the highest one so far, the site blocked or failed that call: repeat it once with `force=true`, and keep the answer with the higher `total`. With `detach`, which refuses `force`, change `.limit` a little instead of each `force=true`. |
 | `technologies` | `insights.technologies=true` |
 | `lighthouse` | `insights.lighthouse=true`, `insights.lighthouse.onlyCategories` |
 | `function` | `function=<source>`. Compress with an `lz#`, `gz#`, or `br#` prefix |
@@ -642,6 +676,7 @@ npx microlink.io brand https://stripe.com --colorScheme=dark --no-components
 npx microlink.io https://stripe.com --brand --brand.components=false
 npx microlink.io links https://example.com
 npx microlink.io network https://quotes.toscrape.com/scroll --network='https://quotes.toscrape.com/api/quotes*'
+npx microlink.io sitemap https://example.com --include='/blog/*' --limit=100
 npx microlink.io phones https://www.mit.edu/contact/ --country=US --country=ES
 npx microlink.io search "best coffee" --limit 10 --location es
 npx microlink.io search "the matrix" --markdown --page 2
@@ -703,7 +738,7 @@ Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Str
   "mcpServers": {
     "microlink": {
       "command": "npx",
-      "args": ["-y", "@microlink/mcp@3.4.3"]
+      "args": ["-y", "@microlink/mcp@4.0.0"]
     }
   }
 }
@@ -711,9 +746,9 @@ Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Str
 
 VS Code: `.vscode/mcp.json` with top-level `servers` and `"type": "stdio"` in the same entry. Clients with an `mcp add` command take the same server in one line:
 
-- Claude Code: `claude mcp add --scope user microlink -- npx -y @microlink/mcp@3.4.3`
-- Codex: `codex mcp add microlink -- npx -y @microlink/mcp@3.4.3`
-- Gemini CLI: `gemini mcp add --scope user microlink npx -y @microlink/mcp@3.4.3`
+- Claude Code: `claude mcp add --scope user microlink -- npx -y @microlink/mcp@4.0.0`
+- Codex: `codex mcp add microlink -- npx -y @microlink/mcp@4.0.0`
+- Gemini CLI: `gemini mcp add --scope user microlink npx -y @microlink/mcp@4.0.0`
 
 The local server needs Node.js 24 or newer.
 
@@ -721,7 +756,7 @@ Page content that Microlink returns (markdown, text, HTML, metadata, function ou
 
 Tool names are `microlink_<method>` (`screenshot` → `microlink_screenshot`). Arguments are the options in this file. From `@microlink/mcp` 3.0.0, the fields of a page have no tool of their own: ask `microlink_extract` for all of them in one call, each as `true`: `emails`, `phones` (or `{ country: ['US', 'ES'] }` to also find local numbers, from 3.3.0), `links`, `images`, `videos`, `audios`, `text`, `html`, `video`, `audio`, `network` (a URL pattern or a list of them, from 3.4.0), `logo` (or `{ square }`), `embed` (or `{ maxWidth, maxHeight }`), and `insights: { technologies: true, lighthouse: false }` for the technologies. `selector`, `selectorAll`, `attr` and `type` for one of them go in a `data` rule. When `microlink_extract` has no `emails` option, the server is older: use the tool named after each field. Booleans accept `"true"` / `"false"`. Objects accept JSON strings. `screenshot`, `pdf`, and insights accept `true` or an object; `{}` is `true`.
 
-Pages of a known site have their own tool, with an `action` and a `url` (some actions also take a handle, an id or `owner/repo`): `microlink_x`, `microlink_instagram`, `microlink_youtube`, `microlink_tiktok`, `microlink_facebook`, `microlink_amazon`, `microlink_linkedin`, `microlink_substack`, `microlink_spotify`, `microlink_github`. `microlink_seo` audits a page, or a site from its sitemaps (from the start page's links when they list none): pass its `next` back as `cursor` until it is `null`, and report any `skippedSitemaps`, and any sitemap with a `problem`, as not audited, except a `guessedSitemap` that answers 404: the site has none there. A `truncated` result lost pages: repeat that call with a lower `limit` before using its `next`, and if it is still truncated at `limit: 1`, report the audit as partial and go on with `next`. Every `microlink_seo` action, and `tweet`, `tweets` and `profile` of `microlink_x`, need a paid plan. `microlink_load_metrics` measures how a page loads. In code, the same calls are `runRecipe(client, site, action, input, options)` from `microlink.io/recipes`; an audit continues with `{ cursor: result.next }` as `options`.
+Pages of a known site have their own tool, with an `action` and a `url` (some actions also take a handle, an id or `owner/repo`): `microlink_x`, `microlink_instagram`, `microlink_youtube`, `microlink_tiktok`, `microlink_facebook`, `microlink_amazon`, `microlink_linkedin`, `microlink_substack`, `microlink_spotify`, `microlink_github`. `microlink_seo` audits a page, or a site from its sitemaps (from the start page's links when they list none): pass its `next` back as `cursor` until it is `null`, and report any `skippedSitemaps`, and any sitemap with a `problem`, as not audited, except a `guessedSitemap` that answers 404: the site has none there. A `truncated` result lost pages: repeat that call with a lower `limit` before using its `next`, and if it is still truncated at `limit: 1`, report the audit as partial and go on with `next`. Every `microlink_seo` action, and `tweet`, `tweets` and `profile` of `microlink_x`, need a paid plan. To only list the pages of a site, call `microlink_sitemap` (from 4.0.0; on an older server, `microlink_seo` with `action: sitemap`). It takes `url`, `include`, `exclude`, `subdomains`, `limit` (100 by default) and `cursor`: while the answer has a `cursor`, there are more pages, and with `pagesTruncated: true` do what its `hint` says: repeat the call with a lower `limit`, or read the list from code when none can fit. If you can do neither, say that pages are missing. When `errors` is not empty, say that pages can be missing. An entry with a `code` that ends in `TIMEOUT` means that the `cursor` can skip pages: do what `hint` says before you follow it. When the `total` of a next answer is under half of the highest one so far, the site blocked or failed that call: repeat it once with `force: true`, and keep the answer with the higher `total`. `microlink_load_metrics` measures how a page loads. In code, the same calls are `runRecipe(client, site, action, input, options)` from `microlink.io/recipes`; an audit continues with `{ cursor: result.next }` as `options`.
 
 `microlink_function` takes `code` as a source string (`"async ({ page }) => page.title()"`). `microlink_search` takes `query` and requires a key. `microlink_function` requires a key too; the free one works. `microlink_docs({ product })` returns this same reference; do not call it to discover options you already have here.
 

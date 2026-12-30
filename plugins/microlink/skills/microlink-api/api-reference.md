@@ -123,6 +123,36 @@ With another group on, an image, a video, or a PDF returns `brand: null`. A logo
 
 `prerender=false` is `EINVALQUERY` when any group but `logo` is on. A logo-only brand accepts it. `colorScheme=dark` reads the dark theme.
 
+## sitemap
+
+The pages of a site, returned as `data.sitemap`. It reads the sitemaps that `robots.txt` names, else `/sitemap.xml`, else `/sitemap-index.xml`. It lists the links of the page when there is no sitemap, or none that `robots.txt` names can be read. It never opens the listed pages. Every plan, the free endpoint included. One request per call.
+
+A `url` with a path lists only that page and the ones under it: `https://shop.com/shoes` covers `/shoes` and `/shoes/*`, not `/shoes-sale`. A `url` that ends in `.xml` or `.txt`, with or without `.gz`, is read as the only sitemap. Pages of another host are never listed, apart from `www` and, with `sitemap.subdomains`, the subdomains.
+
+`sitemap=true` uses every default.
+
+- `sitemap.include` / `sitemap.exclude` (string/string[]): up to 20 paths each, which start with `/` and have no `?` or `#`, where `*` matches anything. For a list, send `sitemap.include.0`, `sitemap.include.1`. `exclude` wins
+- `sitemap.subdomains` (boolean, default `false`): also the pages of the subdomains
+- `sitemap.limit` (number, default `10000`, at most `50000`): pages in the answer
+- `sitemap.cursor` (string): the `cursor` of the last answer, with the same `url` and filters
+
+```json
+{
+  "total": 248,
+  "pages": [{ "url": "https://shop.com/shoes/runner-1", "lastmod": "2026-12-01" }],
+  "cursor": "eyJhZnRlciI6Imh0dHBzOi8vc2hvcC5jb20vc2hvZXMvcnVubmVyLTEifQ",
+  "errors": [{ "url": "https://shop.com/sitemap-old.xml", "code": "ESTATUS", "message": "The sitemap answered 404" }]
+}
+```
+
+`total` counts every page that matches, not only the ones in this answer. `cursor` is `null` on the last answer; an answer can stop below `limit` at about 8 MB. `errors` lists what could not be read, up to 100 entries: the request still succeeds, and pages can be missing. A `limit` out of range, a `cursor` of another site or an unknown option is `EINVALQUERY`.
+
+- A request reads at most 500 sitemaps. The entry `Only 500 sitemaps are read per request. Not read: N` counts the others, and no call reaches them
+- Each entry has a `code`. One that ends in `TIMEOUT` (`ETIMEOUT`, `EROBOTSTIMEOUT`, `ELINKSTIMEOUT`, `ECOUNTTIMEOUT`) means that the answer is partial and its `cursor` can skip pages. Repeat the call with `force=true` before you follow the `cursor`, since the partial answer is cached. With `detach`, which refuses `force`, change `sitemap.limit` a little instead. Keep the new answer, unless its `total` is under half of the other one (the site blocked it) or it is partial too with a lower `total`. Some very large sites are always partial, so stop after a few tries
+- When the `total` of a next answer is under half of the highest one so far, the site blocked or failed that call: repeat it once, fresh as above (`force=true`, or another `sitemap.limit` with `detach`), and keep the answer with the higher `total`. The list did not end there, even with a `cursor` of `null`
+- `total` can change a little between calls, because the site can answer each one differently
+- A very large site can take 90 seconds per request
+
 ## network
 
 - Type: `<string>` | `<string[]>`

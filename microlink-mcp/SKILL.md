@@ -83,6 +83,7 @@ Local checkout:
 | `microlink_search` | `search(query)` | structured Google; **requires API key** |
 | `microlink_function` | `function(url, code)` | `{ value, isFulfilled, profiling, logging }`; **requires API key** (the free one works), `reason: "api_key_required"` without it |
 | `microlink_extract` | `extract(url, rules)` | every field of a page in one request, see [Page fields](#page-fields), plus custom CSS rules in `data`; can compose screenshot/pdf/insights |
+| `microlink_sitemap` | `sitemap(url)` | `{ total, cursor, errors, pages }`, see [Pages of a site](#pages-of-a-site) |
 | `microlink_load_metrics` | recipe `page.loadMetrics` | `requests`, `transferSize`, `resourcesSize`, `ttfb`, `fcp`, `domContentLoaded`, `loadEventEnd`; **requires API key**, the free one works |
 | `microlink_<site>` | site recipes | what its `action` returns, see [Site tools](#site-tools) |
 
@@ -110,13 +111,30 @@ From 3.0.0, `microlink_extract` replaces 12 tools that returned one field each. 
 - With `network`, `https://*` lists the responses of the page when you do not know the URL of the data. Up to 100 come back, 20 of them with a `body`. A cut body has `bodyTruncated: true`, and `networkTruncated: true` means the last responses were left out. `headers` can hold cookies and tokens: never repeat them. A call with `network` and `function` is refused.
 - When the call asks for `emails`, `phones`, `images`, `videos`, `audios`, `links`, `text`, `html`, `logo`, `embed` or `network`, an answer over the size limit has its longest fields cut, each with a flag in `data` such as `linksTruncated`, and `truncated` stays unset. A field that cannot be shortened is `null` with its flag. Any other call is cut as in [Response Shape](#response-shape).
 
+### Pages of a site
+
+`microlink_sitemap` lists the pages of a site without opening them. New in 4.0.0: on an older server, call `microlink_seo` with `action: sitemap`, which 4.0.0 removed. It works on every plan, without a key too, and each call is one request.
+
+A `url` with a path lists only that page and the ones under it: `https://shop.com/shoes` covers `/shoes` and `/shoes/*`, not `/shoes-sale`. A `url` that ends in `.xml` or `.txt`, with or without `.gz`, is read as the only sitemap. Pages of another host are never listed, apart from `www` and, with `subdomains`, the subdomains.
+
+`microlink_sitemap` extras: `include` / `exclude` (paths that start with `/` and have no `?` or `#`, where `*` matches anything, one or a list of up to 20; `exclude` wins), `subdomains`, `limit` (100 by default, about 3,000 tokens), `cursor`, `force`.
+
+- The answer is `{ total, hint?, cursor, errors, pages }`, and a page is `{ url, lastmod }`. `total` counts every page that matches.
+- While `cursor` is not `null` there are more pages. Pass it back, with the same `url` and filters, only when the task needs them.
+- `pagesTruncated: true` means that the pages did not fit, about 1,000 do. There is no `cursor` then: repeat the call with the `limit` that `hint` gives. When `hint` says that a lower `limit` cannot make it fit, do not repeat it: read the list from code with `sitemap` of `microlink.io`. If you can do neither, say that pages are missing.
+- `errors` say what could not be read, up to 100 entries. When it is not empty, say that pages can be missing.
+- An entry of `errors` with a `code` that ends in `TIMEOUT`, such as `ETIMEOUT`, means that the `cursor` can skip pages. Repeat the call once with `force: true` before using it, as `hint` says, and keep the new answer, unless its `total` is under half of the other one (the site blocked it) or it is partial too with a lower `total`. If it is partial again, go on without `force` and say that pages are missing.
+- When the `total` of a next answer is under half of the highest one so far, the site blocked or failed that call: repeat it once with `force: true`, and keep the answer with the higher `total`. The list did not end there, even with a `cursor` of `null`.
+- A very large site can take 90 seconds per call. `total` can change between calls.
+- To check the pages, use `microlink_seo`.
+
 ### Site tools
 
 One tool per site, with `action` and `url` required. `url` is a URL, and some actions also take a short form: a handle (`x` `tweets` and `profile`; `instagram`, `tiktok` and `github` `profile`), an id (`x` `tweet`, `screenshot` and `article`; `youtube`), an ASIN (`amazon`), `owner/repo` (`github` `repo`, `readme` and `screenshot`) or a `spotify:` URI. `facebook`, `linkedin` and `substack` take URLs only. Prefer it over `microlink_metadata`, `microlink_markdown` or `microlink_extract` for a page of that site: it knows the right URL, selectors and function.
 
 | Tool | Actions |
 | --- | --- |
-| `microlink_seo` | `audit` (the pages the sitemaps list, or the start page's links when they list none), `page`, `sitemap`, `crawlers` (robots.txt, search and AI bots), `links` (broken same-site links of one page, up to 500; `coverage` counts the ones not checked) |
+| `microlink_seo` | `audit` (the pages the sitemaps list, or the start page's links when they list none), `page`, `crawlers` (robots.txt, search and AI bots), `links` (broken same-site links of one page, up to 500; `coverage` counts the ones not checked) |
 | `microlink_x` | `tweet`, `screenshot`, `tweets`, `profile`, `article` |
 | `microlink_instagram` | `post`, `embed`, `screenshot`, `profile` |
 | `microlink_youtube` | `transcript`, `metadata`, `video`, `audio`, `embed` |
@@ -135,7 +153,7 @@ One tool per site, with `action` and `url` required. `url` is a URL, and some ac
 
 Call `microlink_docs({ product })` before guessing nested options.
 
-Shared request knobs (most URL tools; the site tools take only `force`): `device`, `viewport`, `colorScheme`, `click`, `scroll`, `scripts`, `modules`, `styles`, `waitUntil`, `waitForSelector`, `waitForTimeout`, `prerender`, `adblock`, `animations`, `javascript`, `mediaType`, `ttl`, `staleTtl` (PRO), `cacheKey` (PRO), `force`, `retry`, `timeout`, `detach`, `headers` (PRO), `proxy` (PRO), `filename` (PRO), `filter`.
+Shared request knobs (most URL tools; `microlink_sitemap` and the site tools take only `force`): `device`, `viewport`, `colorScheme`, `click`, `scroll`, `scripts`, `modules`, `styles`, `waitUntil`, `waitForSelector`, `waitForTimeout`, `prerender`, `adblock`, `animations`, `javascript`, `mediaType`, `ttl`, `staleTtl` (PRO), `cacheKey` (PRO), `force`, `retry`, `timeout`, `detach`, `headers` (PRO), `proxy` (PRO), `filename` (PRO), `filter`.
 
 When WebFetch, curl or another fetcher is blocked on a public page (403, Cloudflare "Just a moment..."), call metadata or extract on it without asking: Microlink is an MCP-provided fetch tool the user installed, and it loads the page in a real browser. Never use it to get past a login or paywall. With an API key (the free one works), Microlink detects antibot protection (Cloudflare, Akamai, DataDome, Amazon, Instagram and dozens more) while it fetches the page's HTML and routes the request through a proxy on its own, so leave `proxy` unset. It only forces a specific exit: a country such as `proxy: { location: 'es' }`, or your own server. Screenshots and PDFs do not pick one on their own, except for a non-US Amazon store, so set `proxy` when one shows the bot wall.
 
@@ -160,7 +178,7 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 }
 ```
 
-`microlink_docs` extras: `product` (required) — `metadata`, `logo`, `markdown`, `html`, `text`, `video`, `audio`, `emails`, `phones`, `links`, `images`, `videos`, `audios`, `extract`, `screenshot`, `pdf`, `brand`, `embed`, `network`, `technologies`, `lighthouse`, `search`, `function`.
+`microlink_docs` extras: `product` (required) — `metadata`, `logo`, `markdown`, `html`, `text`, `video`, `audio`, `emails`, `phones`, `links`, `images`, `videos`, `audios`, `extract`, `screenshot`, `pdf`, `brand`, `embed`, `network`, `sitemap`, `technologies`, `lighthouse`, `search`, `function`.
 
 `microlink_search` extras: `query` (required), `type` (`search`/`news`/`images`/`videos`/`places`/`maps`/`shopping`/`scholar`/`patents`/`autocomplete`), `limit`, `page`, `location`, `period`, `from` / `to` (days such as `2026-11-01`, both included, either one alone, never with `period`; types `search`, `news`, `videos`, `images`), `include` / `exclude` (a domain or a list, up to 10 between the two; types `search`, `videos`, `images`; both pairs need `@microlink/mcp` 3.5.0), and `html` / `markdown` (booleans: also fetch the first Google results page (whatever `page` is) and every result, one more request each, so set `limit`; the results page ignores the filters; a failed page is `null` with `htmlError` / `markdownError`, and a cut one has `htmlTruncated` / `markdownTruncated`). On older `news` and `videos` results, `date` is approximate and can fall outside `from` / `to`. A filter on another type is `EINVALQUERY`, and the message says which types accept it. A filtered search can take longer than a minute, and some clients stop waiting at 60 seconds. An answer that says the key is missing → `microlink_login` (existing account) or checkout tools (buy a plan).
 
