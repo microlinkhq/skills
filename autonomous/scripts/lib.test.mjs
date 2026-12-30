@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { tempDir } from './temp-dir.cjs'
 
 import {
   busyAgents,
@@ -266,7 +266,7 @@ test('scopeQueue keeps only the scoped issues, in urgency order, and names the o
 })
 
 test('installedSkillName finds loop-review under whatever prefix it was installed with', t => {
-  const root = mkdtempSync(join(tmpdir(), 'autonomous-'))
+  const root = tempDir('autonomous-')
   t.after(() => rmSync(root, { recursive: true }))
   const write = (dir, content) => {
     mkdirSync(join(root, dir), { recursive: true })
@@ -520,7 +520,7 @@ test('reviewFinished needs a clean DONE that merged, or waits on nothing but a p
 })
 
 test('styleInvocation names how to invoke poteto-mode, from the pstack plugin or a skill under any prefix', t => {
-  const home = mkdtempSync(join(tmpdir(), 'style-'))
+  const home = tempDir('style-')
   t.after(() => rmSync(home, { recursive: true }))
   assert.equal(styleInvocation({ home, agent: 'claude' }), null)
   mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })

@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './temp-dir.cjs'
 
 const SCRIPTS = dirname(fileURLToPath(import.meta.url))
 const BOTS = join(SCRIPTS, 'bots.py')
@@ -54,7 +54,7 @@ const DEFAULT_ASK_BOTS = { LOOP_REVIEW_ASK_BOTS: undefined }
 const checkPages = checks => (checks.pages ?? [checks]).map(runs => ({ check_runs: runs }))
 
 const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev000', headDate = '2026-12-06T15:33:57Z', pushedAt = '', reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], edits = [], current = {}, args = [PR], now = RUN_ENDED, env = {} } = {}) => {
-  const root = mkdtempSync(join(tmpdir(), 'loop-review-bots-'))
+  const root = tempDir('loop-review-bots-')
   const bin = join(root, 'bin')
   const fake = join(root, 'fake')
   mkdirSync(bin)

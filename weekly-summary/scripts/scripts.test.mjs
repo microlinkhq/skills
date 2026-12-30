@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
+import { tempDir } from './temp-dir.cjs'
 
 import {
   branchName,
@@ -33,7 +33,7 @@ const SOMEONE_ELSE = 'Someone Else'
 const range = { since: '2026-11-10', until: '2026-11-17', authors: [ME] }
 
 const withTempDir = async run => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'weekly-summary-'))
+  const dir = tempDir('weekly-summary-')
   try {
     return await run(dir)
   } finally {
@@ -1031,7 +1031,7 @@ test('every script runs when its skill folder is a symlink, as skills add instal
     .map(match => match[1])
     .filter(name => !name.endsWith('.test.mjs'))
   assert.deepEqual(SCRIPTS, [...new Set(documented)].sort())
-  const linkDir = mkdtempSync(path.join(tmpdir(), 'skill-symlink-'))
+  const linkDir = tempDir('skill-symlink-')
   const linked = path.join(linkDir, 'scripts')
   symlinkSync(HERE, linked)
   const modes = new Set()
@@ -1061,7 +1061,7 @@ test('every script imports cleanly from a script read on stdin', () => {
 })
 
 test('a file named - is stdin, and node ./- is still the script', () => {
-  const linkDir = mkdtempSync(path.join(tmpdir(), 'skill-stdin-'))
+  const linkDir = tempDir('skill-stdin-')
   try {
     for (const script of SCRIPTS) {
       const dash = path.join(linkDir, '-')

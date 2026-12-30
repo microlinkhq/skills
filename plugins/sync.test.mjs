@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { tempDir } from './temp-dir.cjs'
 
 import { PLUGINS, REPO_ROOT, applyChanges, assertHostedServer, checkPinMove, contentHash, planSync, readPin, readSource, readTree, skillPins } from './sync.mjs'
 
@@ -27,7 +27,7 @@ const manifest = (overrides = {}) => ({
 })
 
 const fixture = (t, { pluginManifest = manifest(), extraFiles = {} } = {}) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-sync-'))
+  const root = tempDir('plugin-sync-')
   t.after(() => fs.rmSync(root, { recursive: true }))
   const write = (relative, content) => {
     fs.mkdirSync(path.join(root, relative, '..'), { recursive: true })

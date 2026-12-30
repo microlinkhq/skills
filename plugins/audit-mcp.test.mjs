@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { tempDir } from './temp-dir.cjs'
 
 const AUDIT = path.join(import.meta.dirname, 'audit-mcp.mjs')
 
@@ -16,7 +16,7 @@ exit 2
 `
 
 const runAudit = (t, env) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-test-'))
+  const root = tempDir('audit-test-')
   t.after(() => fs.rmSync(root, { recursive: true }))
   const bin = path.join(root, 'bin')
   const tmp = path.join(root, 'tmp')

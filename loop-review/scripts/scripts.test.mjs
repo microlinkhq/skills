@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './temp-dir.cjs'
 
 const SCRIPTS = dirname(fileURLToPath(import.meta.url))
 const SETUP = join(SCRIPTS, 'setup.py')
@@ -40,7 +40,7 @@ mkdir -p node_modules && echo pnpm > node_modules/.modules.yaml
 `
 
 const repositoryWithFeatureBranch = ({ kind = 'github', slug = 'acme/app', state, fork = false, forkOwner = 'someone', maintainerEdits = true } = {}) => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'loop-review-')))
+  const root = realpathSync(tempDir('loop-review-'))
   const bin = join(root, 'bin')
   mkdirSync(bin)
   for (const [name, body] of [['gh', FAKE_GH], ['glab', FAKE_GH], ['pnpm', FAKE_PNPM]]) {
@@ -583,7 +583,7 @@ if [ -f "$f.$n" ]; then cat "$f.$n"; elif [ -f "$f" ]; then cat "$f"; else echo 
 `
 
 const gitlabApi = responses => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'loop-review-pipeline-')))
+  const root = realpathSync(tempDir('loop-review-pipeline-'))
   mkdirSync(join(root, 'bin'))
   writeFileSync(join(root, 'bin', 'glab'), FAKE_GLAB_API)
   chmodSync(join(root, 'bin', 'glab'), 0o755)
