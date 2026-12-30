@@ -55,6 +55,13 @@ test('every raw HTTP retry of a sitemap says what to do with detach', () => {
   assert.match(row, /With `detach`, which refuses `force`, change `\.limit`/)
 })
 
+test('every place that documents a sitemap answer says that errors mean missing pages', () => {
+  const lines = read('microlink/SKILL.md').split('\n')
+  const httpRow = lines.find(line => line.startsWith('| `sitemap` |'))
+  const assistant = lines.find(line => line.includes('call `microlink_sitemap`'))
+  for (const text of [...sections(), httpRow, assistant]) assert.match(text, /pages can be missing/)
+})
+
 test('the MCP skill lists microlink_sitemap among its tools', () => {
   assert.match(section('microlink-mcp/SKILL.md', '## Tools'), /^\| `microlink_sitemap` \|/m)
   assert.match(read('microlink-mcp/SKILL.md'), /`microlink_sitemap` and the site tools take only `force`/)
