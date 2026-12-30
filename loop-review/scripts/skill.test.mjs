@@ -67,7 +67,7 @@ test('a CI failure outside the diff is checked against the base before a retry',
   assert.match(autopilot, /When CI fails in a test the diff does not touch, look at the base before retrying the job or debugging it/)
   assert.match(autopilot, /git fetch <remote> \+refs\/heads\/<branch>:refs\/remotes\/<remote>\/<branch>`, where `<remote>\/<branch>` is `<BASE>`/)
   assert.match(autopilot, /git log --oneline HEAD\.\.<BASE> -- <test file> <its helpers and fixtures> <code it tests> <dependency manifests and lockfiles> <CI config>/)
-  assert.match(autopilot, /run `git merge --no-edit <BASE>`, push, and let CI run on the pushed head/)
+  assert.match(autopilot, /run `git merge --no-edit <BASE>`, push it by the base merge rule below, and let CI run on the pushed head/)
   assert.match(autopilot, /Retry the job only when it prints nothing, and once for each head/)
 })
 
@@ -108,7 +108,7 @@ test('a blocked run still pushes the fixes its passes finished', () => {
 test('commits a rejected push brings in are reviewed before the next push', () => {
   const push = between('## Push', '## Autopilot')
   assert.match(push, /Otherwise run `<PULL>`, except when the commits to push include a merge of the base branch: then run `<PULL>` with `--no-rebase` in place of `--rebase`/)
-  assert.match(push, /A pull conflict is BLOCKED\. Then go back to the review loop, since no pass has read what the pull brought in/)
+  assert.match(push, /A pull conflict is BLOCKED: stop there\. A pull with no conflict .*: run them again as the review loop's step 3 does, where a failing test is a finding, and go back to the review loop, since no pass has read what the pull brought in/)
   assert.match(between('## Autopilot', '## Merge'), /Push only as \[Push\]\(#push\) says, a rejected push included/)
 })
 
@@ -123,5 +123,7 @@ test('autopilot collects the fixes of a round into one push, and replies after i
   const autopilot = between('## Autopilot', '## Merge')
   assert.match(autopilot, /Collect every fix this round needs first \(each open comment, the conflict, the CI failure\), commit them without pushing, and go back to the review loop on the diff as it is now, then simplify, then \[push\]\(#push\) them all at once, then Autopilot again/)
   assert.match(autopilot, /Reply to a comment and resolve its thread only after the push, naming the pushed commit/)
-  assert.match(autopilot, /A base merge that leaves that diff unchanged does not re-enter: push it at once, or with this round's fixes when there are any/)
+  assert.match(autopilot, /for every merge of the base branch in Autopilot and Merge: one that leaves that diff unchanged does not re-enter, so push it at once, or with this round's fixes when there are any; one that changes it is a fix, and goes through the loops before the push/)
+  const merge = between('## Merge', '## Report')
+  assert.equal(merge.match(/merge the base branch in, push it by the base merge rule \(Autopilot\), and go back to Autopilot/g)?.length, 2)
 })
