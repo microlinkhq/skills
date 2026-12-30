@@ -27,6 +27,12 @@ const skillLine = marker => read('microlink/SKILL.md').split('\n').find(line => 
 
 const httpRow = () => skillLine('| `sitemap` | `sitemap=true`')
 
+const answerDocs = () => [
+  ...sections().map(({ text }) => text),
+  httpRow(),
+  skillLine('call `microlink_sitemap`')
+]
+
 test('every sitemap section says what the url covers', () => {
   for (const { file, text } of sections()) {
     assert.match(text, /A `url` with a path lists only that page and the ones under it/, file)
@@ -63,8 +69,7 @@ test('every raw HTTP retry of a sitemap says what to do with detach', () => {
 })
 
 test('every place that documents a sitemap answer says that errors mean missing pages', () => {
-  const texts = [...sections().map(({ text }) => text), httpRow(), skillLine('call `microlink_sitemap`')]
-  for (const text of texts) {
+  for (const text of answerDocs()) {
     assert.match(text, /pages can be missing/)
     assert.match(text, /ends? in `TIMEOUT`/)
   }
@@ -84,12 +89,6 @@ test('the MCP skill lists microlink_sitemap among its tools', () => {
 test('the microlink skill is found when the task is to list the pages of a site', () => {
   assert.match(read('microlink/SKILL.md'), /^description: .*list of pages of a site \(sitemap\)/m)
 })
-
-const answerDocs = () => [
-  ...sections().map(({ text }) => text),
-  httpRow(),
-  skillLine('call `microlink_sitemap`')
-]
 
 test('every place that documents a sitemap answer says that links mean a part of the site', () => {
   for (const text of answerDocs()) {
