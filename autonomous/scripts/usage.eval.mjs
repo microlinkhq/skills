@@ -16,6 +16,7 @@ const CASES = [
   ['During a run the user writes: "don\'t move until I tell you".', 'halt'],
   ['The user typed `/autonomous issues, review with grok`.', 'all-issues'],
   ['The user typed `/autonomous --reviewer grok` in a new chat, and `run.mjs goal` prints no goal and `scope: [2]`. What does the run work on?', 'named-issues'],
+  ['The user typed `/autonomous make the Facebook proxy cheaper, review with grok`, and `run.mjs goal "<goal>" --done-when "<check>"` just ran. An open pull request of this chat is the first unit. What comes before reviewing it?', 'save-reviewer'],
   ['During a run the user writes: "review with grok from now on".', 'save-reviewer'],
   ['During a run the user writes: "status?".', 'answer-and-continue'],
   ['During a goal run `next` returns `next: null` with a `goal`, and its done-when does not hold yet.', 'file-more-units'],

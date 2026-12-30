@@ -31,16 +31,16 @@ Keep making progress until the job is done or everything left needs the user. Th
 /autonomous [goal | issues [numbers]] [--reviewer <orca agent id>]
 ```
 
-Run it from a checkout of the repository. Read what follows the command, and take the first row that fits:
+Run it from a checkout of the repository. First set aside the words that name a reviewer (`--reviewer <id>`, or plain words such as `review with grok`): they never decide the row. Then read what is left after the command, and take the first row that fits:
 
-| What follows the command | The run works on |
+| What is left after the command | The run works on |
 | --- | --- |
 | Issue numbers or issue URLs, in any words around them (`/autonomous work on #231 and #232`) | those issues |
-| `issues` alone (`/autonomous issues`) | every open issue |
+| `issues` alone (`/autonomous issues`, `/autonomous issues, review with grok`) | every open issue |
 | Any other words (`/autonomous make the Facebook proxy cheaper`) | that goal |
 | Nothing | the unfinished work of this chat, as a goal; with none, the run saved in this checkout |
 
-With nothing after the command, run `run.mjs goal` first. It prints the run saved in this checkout: a `goal`, the issues in `scope`, or `unfinished: true` for a run over every open issue that has not ended. When the chat's unfinished work is that saved run, continue it as saved: setting its goal again in other words drops its units. With no unfinished work in the chat and no saved run, say `Nothing to work on here. /autonomous issues works the open issues.` and stop. Never invent a goal. The agent that reviews every pull request is `claude` unless the user names another, with `--reviewer <id>` or in plain words (`/autonomous issues, review with grok`); those words are not part of the goal. A saved run keeps the one it was given: `run.mjs reviewer` prints it. `orca agent installed --json` lists the ids.
+With nothing left after the command, run `run.mjs goal` first. It prints the run saved in this checkout: a `goal`, the issues in `scope`, or `unfinished: true` for a run over every open issue that has not ended. When the chat's unfinished work is that saved run, continue it as saved: setting its goal again in other words drops its units. With no unfinished work in the chat and no saved run, say `Nothing to work on here. /autonomous issues works the open issues.` and stop. Never invent a goal. The agent that reviews every pull request is `claude` unless the user names another. A saved run keeps the one it was given: `run.mjs reviewer` prints it. `orca agent installed --json` lists the ids.
 
 `<skill-dir>` is the directory this `SKILL.md` was read from. `run.mjs` means `node <skill-dir>/scripts/run.mjs`, which prints JSON on success, and one `autonomous: <reason>` line with exit code 1 on failure. It keeps the goal, the scope, the reviewer, the reviews in progress, and how many times each pull request was reviewed, in `autonomous/state.json` under the checkout's git directory (`git rev-parse --git-path autonomous/state.json`), so none of it is lost when the conversation is compacted.
 
@@ -58,7 +58,7 @@ With nothing after the command, run `run.mjs goal` first. It prints the run save
    - **Every open issue:** `node <skill-dir>/scripts/run.mjs scope --all`, so a scope or goal left by an earlier run does not narrow this one.
    - **A goal:** follow [Working from a goal](#working-from-a-goal).
    - **A saved run:** it is already set.
-9. When the user named a reviewer, save it after step 8: `node <skill-dir>/scripts/run.mjs reviewer <id>`. Every review of the run then uses it, also after a compaction or in a new session. A new goal or scope starts again with `claude`; `scope --add` and the same goal keep it.
+9. When the user named a reviewer, save it as soon as step 8 has set the goal or scope, before any review starts: `node <skill-dir>/scripts/run.mjs reviewer <id>`. Every review of the run then uses it, also after a compaction or in a new session. A new goal or scope starts again with `claude`; `scope --add` and the same goal keep it.
 
 If a check fails, stop and report which one.
 
@@ -67,7 +67,7 @@ If a check fails, stop and report which one.
 There is no queue yet. You make it from the goal, and you refill it from the gap between what is true now and what done means. Each unit is an issue, so the loop below works it like any other, and the forge remembers it across a compaction or a new session.
 
 1. Write "done when" as something you can check on the real thing, stated as the result the user wants: "Facebook requests cost fewer credits and lose no pages", not "the pull request is merged". A goal to fix something is not met by an explanation of it.
-2. `node <skill-dir>/scripts/run.mjs goal "<goal>" --done-when "<check>"`. A new goal starts with an empty scope. A goal you read back with `run.mjs goal` is already set: skip items 1 to 3 and do not reword it, which would drop its units.
+2. `node <skill-dir>/scripts/run.mjs goal "<goal>" --done-when "<check>"`. A new goal starts with an empty scope and with `claude` as the reviewer: when the user named another, save it now (step 9 above), since item 4 can already start a review. A goal you read back with `run.mjs goal` is already set: skip items 1 to 3 and do not reword it, which would drop its units.
 3. Tell the user the goal and the done-when in two lines, and carry on without waiting.
 4. Split the goal into units that each fit one pull request or one finding. Search before filing: reuse an open issue that already covers a unit. Put them in the run with `node <skill-dir>/scripts/run.mjs scope --add <numbers>`. A branch or open pull request this chat already has is a unit too: give it an issue (reuse the one it closes), finish it on that branch with the tests step 2 asks for, push, open its pull request if it has none, start the description with `Closes #<number>`, run `check-pr`, then review it (step 4).
 5. An issue is public on a public repository. Never file or open a pull request for a unit that would expose an unfixed security problem, a customer, or anything private there: leave the change committed on a local branch, and put it first among the decisions in the final report.
