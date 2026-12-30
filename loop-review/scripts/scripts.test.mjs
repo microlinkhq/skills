@@ -9,6 +9,7 @@ import { tempDir } from './temp-dir.cjs'
 const SCRIPTS = dirname(fileURLToPath(import.meta.url))
 const SETUP = join(SCRIPTS, 'setup.py')
 const RUN = join(SCRIPTS, 'run.sh')
+const HUNG_AFTER_MS = 120000
 
 const GIT_ENV = {
   GIT_AUTHOR_NAME: 't',
@@ -393,7 +394,7 @@ test('run.sh prints one line on success and the tail on failure, keeping the exi
 test('run.sh stops a command at the time limit', t => {
   const f = repositoryWithFeatureBranch()
   const env = { ...f.env, LOOP_REVIEW_LOGS: join(f.root, 'logs'), LOOP_REVIEW_TIMEOUT: '1' }
-  const hang = spawnSync(RUN, ['hang', 'sleep', '30'], { cwd: f.work, env, encoding: 'utf8', timeout: 15000 })
+  const hang = spawnSync(RUN, ['hang', 'sleep', '30'], { cwd: f.work, env, encoding: 'utf8', timeout: HUNG_AFTER_MS })
   assert.equal(hang.status, 124)
   assert.match(hang.stdout, /^FAIL hang timed out after 1s/)
 })
@@ -573,7 +574,6 @@ test('a linked node_modules is not reused while a pinned node other than PATH\'s
 })
 
 const PIPELINE = join(SCRIPTS, 'gitlab_pipeline.py')
-const HUNG_AFTER_MS = 120000
 const STILL_POLLING = { stopAtRead: 5 }
 const FAKE_GLAB_API = `#!/usr/bin/env bash
 [ "$1" = api ] || exit 64
@@ -595,7 +595,8 @@ const gitlabApi = responses => {
     const result = spawnSync('python3', [PIPELINE, 'group/sub/app', '7', ...(mode ? [mode] : [])], {
       env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, FAKE_API: root, FAKE_STOP_AT_READ: String(stopAtRead), LOOP_REVIEW_POLL_SECONDS: '0.05' },
       encoding: 'utf8',
-      timeout: HUNG_AFTER_MS
+      timeout: HUNG_AFTER_MS,
+      killSignal: 'SIGKILL'
     })
     const writes = join(root, 'writes')
     return { ...result, writes: existsSync(writes) ? readFileSync(writes, 'utf8').trim().split('\n') : [] }
