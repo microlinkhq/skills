@@ -67,7 +67,7 @@ test('a CI failure outside the diff is checked against the base before a retry',
   assert.match(autopilot, /When CI fails in a test the diff does not touch, look at the base before retrying the job or debugging it/)
   assert.match(autopilot, /git fetch <remote> \+refs\/heads\/<branch>:refs\/remotes\/<remote>\/<branch>`, where `<remote>\/<branch>` is `<BASE>`/)
   assert.match(autopilot, /git log --oneline HEAD\.\.<BASE> -- <test file> <its helpers and fixtures> <code it tests> <dependency manifests and lockfiles> <CI config>/)
-  assert.match(autopilot, /run `git merge --no-edit <BASE>`, push it by the base merge rule below, and let CI run on the pushed head/)
+  assert.match(autopilot, /run `git merge --no-edit <BASE>`, push it by the base merge rule below, and judge CI again only on the head that push makes/)
   assert.match(autopilot, /Retry the job only when it prints nothing, and once for each head/)
 })
 
@@ -100,6 +100,7 @@ test('the loops push once, when they end, so a pass never cancels the CI run of 
 })
 
 test('a blocked run still pushes the fixes its passes finished', () => {
+  assert.match(between('## Sibling walk', '## Review loop'), /commit pending fixes as the review loop's step 3 does, tests included, since a BLOCKED run pushes every commit/)
   const exit = between('## Exit', '## Push')
   assert.match(exit, /Then \[push\]\(#push\) the commits the passes made, unless a denied push is what blocked the run/)
   assert.ok(exit.indexOf('the commits the passes made') < exit.indexOf('commit pending fixes locally without pushing'), 'finished fixes go before the pending ones are committed')
@@ -125,5 +126,5 @@ test('autopilot collects the fixes of a round into one push, and replies after i
   assert.match(autopilot, /Reply to a comment and resolve its thread only after the push, naming the pushed commit/)
   assert.match(autopilot, /for every merge of the base branch in Autopilot and Merge: one that leaves that diff unchanged does not re-enter, so push it at once, or with this round's fixes when there are any; one that changes it is a fix, and goes through the loops before the push/)
   const merge = between('## Merge', '## Report')
-  assert.equal(merge.match(/merge the base branch in, push it by the base merge rule \(Autopilot\), and go back to Autopilot/g)?.length, 2)
+  assert.equal(merge.match(/merge the base branch in and go back to Autopilot, which pushes it by the base merge rule once the lock is released/g)?.length, 2)
 })
