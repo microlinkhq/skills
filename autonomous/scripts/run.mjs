@@ -957,19 +957,18 @@ const reviewTreeFor = (context, url, record) => {
 
 const requireAgent = agent => {
   const installed = orca(['agent', 'installed', '--json']).agents.map(({ id }) => id)
-  if (!installed.includes(agent)) throw new Failure(`orca has no agent ${agent}; installed: ${installed.join(', ')}`)
+  if (!installed.includes(agent)) throw new Failure(`orca has no agent "${agent}"; installed: ${installed.join(', ')}`)
 }
+
+const savedReviewer = stateFile => readState(stateFile).reviewer ?? DEFAULT_REVIEWER
 
 const setReviewer = agent => {
   const { stateFile } = checkout()
-  if (agent) {
-    requireAgent(agent)
-    writeState(stateFile, { ...readState(stateFile), reviewer: agent })
-  }
-  return { reviewer: chosenReviewer({ stateFile }) }
+  if (agent === undefined) return { reviewer: savedReviewer(stateFile) }
+  requireAgent(agent)
+  writeState(stateFile, { ...readState(stateFile), reviewer: agent })
+  return { reviewer: agent }
 }
-
-const chosenReviewer = ({ agent, stateFile }) => agent ?? readState(stateFile).reviewer ?? DEFAULT_REVIEWER
 
 const loopReviewPrompt = ({ agent, command, url }) => {
   const skill = installedSkillName(skillRoots({ home: homedir(), agent }))
@@ -987,7 +986,6 @@ const refuseFullReviews = state => {
 const startReview = ({ url, agent: named, command, retry }) => {
   const context = checkout()
   const { tree, repo, stateFile } = context
-  const agent = chosenReviewer({ agent: named, stateFile })
   requireOwnRepo(url, repo)
   const state = readState(stateFile)
   const key = pullRequestKey(url)
@@ -1009,8 +1007,9 @@ const startReview = ({ url, agent: named, command, retry }) => {
   if (reviews > MAX_REVIEWS_PER_PULL_REQUEST) {
     throw new Failure(`${key} was already reviewed ${MAX_REVIEWS_PER_PULL_REQUEST} times without being ready: escalate it`)
   }
+  const agent = lost?.agent ?? named ?? savedReviewer(stateFile)
   requireAgent(agent)
-  const prompt = loopReviewPrompt({ agent, command, url })
+  const prompt = lost?.prompt ?? loopReviewPrompt({ agent, command, url })
   const record = state.pullRequests[key]
   if (!record?.head) throw new Failure(`${key} is not recorded by this run: run check-pr on it first`)
   const reviewTree = lost ? lost.tree ?? tree : reviewTreeFor(context, key, record)
@@ -1150,7 +1149,7 @@ const reviewUpstream = async ([url, workspace], { agent: named, command, 'retry-
     throw new Failure(`the lost launch of ${key} was in ${lost.workspace}, not ${workspacePath}: retry it there`)
   }
   if (!lost) await requireReviewableUpstream({ key, repo, workspace: workspacePath, tree })
-  const agent = lost?.agent ?? chosenReviewer({ agent: named, stateFile })
+  const agent = lost?.agent ?? named ?? savedReviewer(stateFile)
   requireAgent(agent)
   const record = lost ?? { workspace: workspacePath, agent, prompt: loopReviewPrompt({ agent, command, url }), startedAt: Date.now(), pending: true }
   trustFolder({ agent: record.agent, tree: workspacePath })

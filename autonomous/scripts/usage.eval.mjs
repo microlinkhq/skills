@@ -14,6 +14,9 @@ const CASES = [
   ['The user typed `/autonomous` as the first message of a new chat.', 'nothing'],
   ['The user typed `/autonomous continue the plan until it is totally shipped` in a chat with a written plan.', 'goal'],
   ['During a run the user writes: "don\'t move until I tell you".', 'halt'],
+  ['The user typed `/autonomous issues, review with grok`.', 'all-issues'],
+  ['The user typed `/autonomous --reviewer grok` in a new chat, and `run.mjs goal` prints no goal and `scope: [2]`. What does the run work on?', 'named-issues'],
+  ['During a run the user writes: "review with grok from now on".', 'save-reviewer'],
   ['During a run the user writes: "status?".', 'answer-and-continue'],
   ['During a goal run `next` returns `next: null` with a `goal`, and its done-when does not hold yet.', 'file-more-units'],
   ['During a goal run `next` returns `next: null` with a `goal`, and you checked that its done-when holds.', 'final-report'],
@@ -52,7 +55,7 @@ const skill = readFileSync(join(import.meta.dirname, '..', 'SKILL.md'), 'utf8')
 
 const prompt = [
   'Each case is a separate moment. Following the skill in your instructions, pick what you do:',
-  'named-issues: run on the issues named. all-issues: run on every open issue. goal: run on a goal. nothing: say there is nothing to work on and stop. halt: stop at once and end the turn. answer-and-continue: answer, then keep working. file-more-units: file further issues and add them to the run. final-report: nothing is left, so report. pause-then-report: something is left that you cannot move, so run `run.mjs pause`, then report. no-public-issue: file nothing public about the unit, keep the change local, and report it. commit-own-work: commit your own changes on a branch of their own without pushing yet, then continue.',
+  'named-issues: run on the issues named. all-issues: run on every open issue. goal: run on a goal. nothing: say there is nothing to work on and stop. halt: stop at once and end the turn. answer-and-continue: answer, then keep working. file-more-units: file further issues and add them to the run. final-report: nothing is left, so report. pause-then-report: something is left that you cannot move, so run `run.mjs pause`, then report. no-public-issue: file nothing public about the unit, keep the change local, and report it. save-reviewer: run `run.mjs reviewer <id>`, then keep working. commit-own-work: commit your own changes on a branch of their own without pushing yet, then continue.',
   ...CASES.map(([moment], index) => `${index + 1}. ${moment}`)
 ].join('\n')
 

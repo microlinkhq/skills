@@ -40,9 +40,9 @@ Run it from a checkout of the repository. Read what follows the command, and tak
 | Any other words (`/autonomous make the Facebook proxy cheaper`) | that goal |
 | Nothing | the unfinished work of this chat, as a goal; with none, the run saved in this checkout |
 
-With nothing after the command, run `run.mjs goal` first. It prints the run saved in this checkout: a `goal`, the issues in `scope`, or `unfinished: true` for a run over every open issue that has not ended. When the chat's unfinished work is that saved run, continue it as saved: setting its goal again in other words drops its units. With no unfinished work in the chat and no saved run, say `Nothing to work on here. /autonomous issues works the open issues.` and stop. Never invent a goal. The agent that reviews every pull request is `claude` unless the user names another, with `--reviewer <id>` or in plain words (`/autonomous issues, review with grok`); those words are not part of the goal. `orca agent installed --json` lists the ids.
+With nothing after the command, run `run.mjs goal` first. It prints the run saved in this checkout: a `goal`, the issues in `scope`, or `unfinished: true` for a run over every open issue that has not ended. When the chat's unfinished work is that saved run, continue it as saved: setting its goal again in other words drops its units. With no unfinished work in the chat and no saved run, say `Nothing to work on here. /autonomous issues works the open issues.` and stop. Never invent a goal. The agent that reviews every pull request is `claude` unless the user names another, with `--reviewer <id>` or in plain words (`/autonomous issues, review with grok`); those words are not part of the goal. A saved run keeps the one it was given: `run.mjs reviewer` prints it. `orca agent installed --json` lists the ids.
 
-`<skill-dir>` is the directory this `SKILL.md` was read from. `run.mjs` means `node <skill-dir>/scripts/run.mjs`, which prints JSON on success, and one `autonomous: <reason>` line with exit code 1 on failure. It keeps the goal, the scope, the reviews in progress, and how many times each pull request was reviewed, in `autonomous/state.json` under the checkout's git directory (`git rev-parse --git-path autonomous/state.json`), so none of it is lost when the conversation is compacted.
+`<skill-dir>` is the directory this `SKILL.md` was read from. `run.mjs` means `node <skill-dir>/scripts/run.mjs`, which prints JSON on success, and one `autonomous: <reason>` line with exit code 1 on failure. It keeps the goal, the scope, the reviewer, the reviews in progress, and how many times each pull request was reviewed, in `autonomous/state.json` under the checkout's git directory (`git rev-parse --git-path autonomous/state.json`), so none of it is lost when the conversation is compacted.
 
 ## Before the first unit
 
@@ -58,7 +58,7 @@ With nothing after the command, run `run.mjs goal` first. It prints the run save
    - **Every open issue:** `node <skill-dir>/scripts/run.mjs scope --all`, so a scope or goal left by an earlier run does not narrow this one.
    - **A goal:** follow [Working from a goal](#working-from-a-goal).
    - **A saved run:** it is already set.
-9. When the user named a reviewer, save it after step 8: `node <skill-dir>/scripts/run.mjs reviewer <id>`. Every review of the run then uses it, also after a compaction or in a new session. A new goal or scope starts again with `claude`. With no name, `run.mjs reviewer` prints the one in use.
+9. When the user named a reviewer, save it after step 8: `node <skill-dir>/scripts/run.mjs reviewer <id>`. Every review of the run then uses it, also after a compaction or in a new session. A new goal or scope starts again with `claude`; `scope --add` and the same goal keep it.
 
 If a check fails, stop and report which one.
 
@@ -224,12 +224,13 @@ A bug, flaky test or improvement that is not the current issue becomes a new iss
 
 ## Running unattended
 
-The user is usually away. Do not ask questions during the run: decide what is reversible, name the choice in the pull request, and escalate the rest. Before escalating, finish everything up to the decision (the draft, the command, the branch), so one answer completes it. In Claude Code a stop hook holds the turn open while this run has work left, until `run.mjs pause`; any command that moves the run on takes it up again, while the ones that only look (`goal` alone, `review-state`, `review-wait`, `upstream`) do not. Never end the turn while any review is on record or work is left: an idle agent lets the machine sleep, and nothing runs until morning. On macOS, run `caffeinate -i -t 36000` in the background at the start, and stop it at the end. Wait with loops in this turn, and act on each result as soon as it lands.
+The user is usually away. Do not ask questions during the run: decide what is reversible, name the choice in the pull request, and escalate the rest. Before escalating, finish everything up to the decision (the draft, the command, the branch), so one answer completes it. In Claude Code a stop hook holds the turn open while this run has work left, until `run.mjs pause`; any command that moves the run on takes it up again, while the ones that only look (`goal` alone, `reviewer` alone, `review-state`, `review-wait`, `upstream`) do not. Never end the turn while any review is on record or work is left: an idle agent lets the machine sleep, and nothing runs until morning. On macOS, run `caffeinate -i -t 36000` in the background at the start, and stop it at the end. Wait with loops in this turn, and act on each result as soon as it lands.
 
 A message from the user during the run:
 
 - **Stop, wait, don't move:** run `run.mjs pause`, stop at once, start nothing (no new review, agent or command that changes something), say where things stand, and end the turn. Go on only when the user says so. Reviewers already running own their pull requests and finish on their own, which can merge them: say so.
 - **A question or a status request:** answer in a few lines, then carry on in the same turn.
+- **Another reviewer from now on:** run `run.mjs reviewer <id>`, then carry on. Reviews already running keep theirs.
 - **A new request:** file it as a unit, and `scope --add` it when the run has a scope, or answer it now when it takes a minute.
 
 ## Final report
