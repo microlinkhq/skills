@@ -1210,9 +1210,9 @@ const reviewStatus = (context, review) => ({ url: review.url, ...pollReviewer(co
 const VERDICTLESS_STATES = new Set(['unreachable', 'ambiguous', 'launching'])
 
 const summarizeReviews = statuses => {
+  if (statuses.length === 1) return statuses[0]
   const finals = statuses.filter(status => status.final)
   const final = finals.find(({ state }) => !VERDICTLESS_STATES.has(state)) ?? finals[0]
-  if (statuses.length === 1) return statuses[0]
   const reviewing = statuses.filter(status => status !== final).map(({ url }) => url)
   return final ? { ...final, reviewing } : { state: 'working', final: false, reviewing }
 }
@@ -1234,8 +1234,8 @@ const recordFailure = (stateFile, review, error) => {
   const sameOutage = failedAt - (review.failedAt ?? 0) <= OUTAGE_GAP_SECONDS * 1000
   const failingSince = (sameOutage && review.failingSince) || failedAt
   updateRunning(stateFile, review.url, { failingSince, failedAt })
-  const failingFor = (Date.now() - failingSince) / 1000
-  const overCap = (Date.now() - review.startedAt) / 1000 > REVIEW_CAP_SECONDS
+  const failingFor = (failedAt - failingSince) / 1000
+  const overCap = (failedAt - review.startedAt) / 1000 > REVIEW_CAP_SECONDS
   return { url: review.url, state: 'unreachable', error: error.message, failingSeconds: Math.floor(failingFor), final: failingFor >= UNREACHABLE_SECONDS || overCap }
 }
 
