@@ -159,6 +159,7 @@ test('a feature tree with uncommitted changes is left alone; the review gets its
   assert.equal(out.BRANCH, 'loop-review/7')
   assert.equal(out.PUSH, 'git push origin HEAD:refs/heads/feat')
   assert.match(out.INSTALL, /^copied from .*work, then pnpm install$/)
+  assert.equal(out.FEATURE_UNPUSHED, 'none')
   assert.equal(f.git(f.work, 'git status --porcelain'), 'M feat.txt')
   assert.equal(f.git(f.work, 'git branch --show-current'), 'feat')
 })
@@ -169,6 +170,7 @@ test('a feature tree with unpushed commits is never published: the review gets i
   const out = f.setup()
   assert.equal(out.TREE_KIND, 'review', out.stdout)
   assert.ok(!existsSync(join(out.TREE, 'mine.txt')))
+  assert.equal(out.FEATURE_UNPUSHED, `1 in ${f.work}`)
 })
 
 test('a second run reuses the review tree, keeps its unpushed fixes and does not install again', t => {
@@ -298,7 +300,9 @@ for (const kind of ['github', 'gitlab']) test(`a ${kind} pull request from a for
   f.git(f.review, `echo fix > fix.txt && git add fix.txt && git commit -qm fix && ${out.PUSH} -q`)
   assert.equal(f.git(f.root, `git --git-dir="${f.forkRemote}" log -1 --format=%s feat`), 'fix')
   assert.equal(f.git(f.root, `git --git-dir="${f.remote}" log -1 --format=%s feat`), 'feat', 'the base repository is untouched')
+  f.git(f.work, 'git commit -q --allow-empty -m unrelated')
   const again = f.setup()
+  assert.equal(again.FEATURE_UNPUSHED, 'none', 'a local branch that only shares the name is not reported')
   assert.equal(again.TREE, f.review)
   assert.equal(again.UNPUSHED, '0')
   assert.equal(f.git(f.work, 'git remote').split('\n').sort().join(' '), 'origin someone', 'the fork remote is added once')

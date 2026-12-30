@@ -67,7 +67,7 @@ test('a CI failure outside the diff is checked against the base before a retry',
   assert.match(autopilot, /When CI fails in a test the diff does not touch, look at the base before retrying the job or debugging it/)
   assert.match(autopilot, /git fetch <remote> \+refs\/heads\/<branch>:refs\/remotes\/<remote>\/<branch>`, where `<remote>\/<branch>` is `<BASE>`/)
   assert.match(autopilot, /git log --oneline HEAD\.\.<BASE> -- <test file> <its helpers and fixtures> <code it tests> <dependency manifests and lockfiles> <CI config>/)
-  assert.match(autopilot, /run `git merge --no-edit <BASE>`, push, and let CI run on the pushed head/)
+  assert.match(autopilot, /run `git merge --no-edit <BASE>`, push it by the base merge rule below, and judge CI again only on the head that push makes/)
   assert.match(autopilot, /Retry the job only when it prints nothing, and once for each head/)
 })
 
@@ -85,4 +85,46 @@ test('a rate limited bot is dismissed only when everything else is clear, and ne
   assert.match(autopilot, /`DISMISS` is not a wait, so a spent cap does not stop it/)
   assert.match(autopilot, /A bot `bots\.py` prints `DISMISS` for is not waiting either/)
   assert.match(between('## Report', '## loop-review batch'), /\| dismissed \(rate limited\) \|/)
+})
+
+test('the loops push once, when they end, so a pass never cancels the CI run of the one before it', () => {
+  const loops = between('## Review loop', '## Exit')
+  assert.doesNotMatch(loops, /<PUSH>|Commit and push/)
+  assert.match(loops, /Commit the changes, and do not push them:/)
+  assert.match(loops, /Commit the changes without pushing, as in the review loop/)
+  assert.match(between('## Exit', '## Push'), /On DONE, \[push\]\(#push\), then go to Autopilot/)
+  assert.match(between('## Push', '## Autopilot'), /Push every commit at once with `<skill-dir>\/scripts\/run\.sh push <PUSH>`\. Never force-push/)
+  assert.match(between('## Push', '## Autopilot'), /Runs when the loops end, each time they are entered\. With nothing to push it does nothing/)
+  assert.match(between('## Progress', '## Setup'), /- \[ \] Push: every commit of the loops, at once/)
+  assert.match(between('## Terms', '## Progress'), /including every commit this run made, pushed or not/)
+})
+
+test('a blocked run still pushes the fixes its passes finished', () => {
+  assert.match(between('## Sibling walk', '## Review loop'), /commit pending fixes as the review loop's step 3 does, tests included, since a BLOCKED run pushes every commit/)
+  const exit = between('## Exit', '## Push')
+  assert.match(exit, /Then \[push\]\(#push\) the commits the passes made, unless a denied push is what blocked the run/)
+  assert.ok(exit.indexOf('the commits the passes made') < exit.indexOf('commit pending fixes locally without pushing'), 'finished fixes go before the pending ones are committed')
+})
+
+test('commits a rejected push brings in are reviewed before the next push', () => {
+  const push = between('## Push', '## Autopilot')
+  assert.match(push, /Otherwise run `<PULL>`, except when the commits to push include a merge of the base branch: then run `<PULL>` with `--no-rebase` in place of `--rebase`/)
+  assert.match(push, /A pull conflict is BLOCKED: stop there\. A pull with no conflict .*: run them again as the review loop's step 3 does, where a failing test is a finding, and go back to the review loop, since no pass has read what the pull brought in/)
+  assert.match(between('## Autopilot', '## Merge'), /Push only as \[Push\]\(#push\) says, a rejected push included/)
+})
+
+test('a blocked run whose push is rejected leaves its commits and reports them, instead of pulling over pending fixes', () => {
+  assert.match(between('## Push', '## Autopilot'), /On BLOCKED, do not pull: .*list them in the report as left unpushed/)
+  assert.match(between('## Report', '## loop-review batch'), /\*\*Commits left unpushed:\*\* .*the `FEATURE_UNPUSHED` ones included/)
+  assert.match(between('## Setup', '## Objective'), /`FEATURE_UNPUSHED` counts those commits and names their tree .*so list them in the report and do not take them/)
+  assert.match(between('## Batch', '## Token budget'), /with the commits it has that the pull request branch lacks/)
+})
+
+test('autopilot collects the fixes of a round into one push, and replies after it', () => {
+  const autopilot = between('## Autopilot', '## Merge')
+  assert.match(autopilot, /Collect every fix this round needs first \(each open comment, the conflict, the CI failure\), commit them without pushing, and go back to the review loop on the diff as it is now, then simplify, then \[push\]\(#push\) them all at once, then Autopilot again/)
+  assert.match(autopilot, /Reply to a comment and resolve its thread only after the push, naming the pushed commit/)
+  assert.match(autopilot, /for every merge of the base branch in Autopilot and Merge: one that leaves that diff unchanged does not re-enter, so push it at once, or with this round's fixes when there are any; one that changes it is a fix, and goes through the loops before the push/)
+  const merge = between('## Merge', '## Report')
+  assert.equal(merge.match(/merge the base branch in and go back to Autopilot, which pushes it by the base merge rule once the lock is released/g)?.length, 2)
 })

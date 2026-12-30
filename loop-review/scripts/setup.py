@@ -253,6 +253,12 @@ def place_tree(pr, meta):
     return review, 'review', remote, base
 
 
+def feature_unpushed(tree, meta, upstream):
+    feature = None if meta['fork'] else tree_on(tree, meta['head'])
+    ahead, _ = ahead_behind(feature, upstream) if feature else (0, 0)
+    return f'{ahead} in {feature}' if ahead else 'none'
+
+
 def manifests(tree):
     tracked = git(tree, 'ls-files', '--', 'package.json', '*/package.json', *LOCKFILES, *[f'*/{f}' for f in LOCKFILES])
     return sorted(path for path in tracked.splitlines() if 'node_modules/' not in path)
@@ -481,7 +487,9 @@ def main(argv):
         git(tree, 'push', '--dry-run', '--quiet', '--no-verify', remote, f"HEAD:refs/heads/{meta['head']}")
         node_bin, node, major = choose_node(tree, logs)
         deps = install(tree, logs, node_bin, major)
-        ahead, _ = ahead_behind(tree, f"{remote}/{meta['head']}")
+        upstream = f"{remote}/{meta['head']}"
+        ahead, _ = ahead_behind(tree, upstream)
+        left_in_feature = feature_unpushed(tree, meta, upstream)
     except Blocked as error:
         print('STATUS=blocked')
         print(f'REASON={error}')
@@ -501,6 +509,7 @@ def main(argv):
         f"PUSH=git push {remote} HEAD:refs/heads/{meta['head']}",
         f"PULL=git pull --rebase {remote} {meta['head']}",
         f'UNPUSHED={ahead}',
+        f'FEATURE_UNPUSHED={left_in_feature}',
         f'INSTALL={deps}',
         f'NODE={node}',
         f'LOGS={logs}',
