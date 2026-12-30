@@ -8,7 +8,7 @@ import { tempDir } from './temp-dir.cjs'
 
 const ROOT = join(import.meta.dirname, '..')
 const SOURCE = join(import.meta.dirname, 'temp-dir.cjs')
-const HELPER = pathToFileURL(SOURCE).href
+const HELPER_LITERAL = JSON.stringify(pathToFileURL(SOURCE).href)
 const GUARD = 'plugins/temp-dir.test.mjs'
 const IS_TEST = /['"]node:assert\b/
 const HELPER_PATH = /['"]([^'"]*\/temp-dir[^'"]*)['"]/g
@@ -20,7 +20,7 @@ const runModule = (TMPDIR, source) =>
 const runScript = (TMPDIR, end = '') =>
   runModule(TMPDIR, `
     import { chmodSync, writeFileSync } from 'node:fs'
-    import { tempDir } from '${HELPER}'
+    import { tempDir } from ${HELPER_LITERAL}
     const made = ['a-', 'b-'].map(prefix => tempDir(prefix))
     for (const dir of made) writeFileSync(dir + '/file', '')
     process.stdout.write(made[0])
@@ -80,7 +80,7 @@ test('a root of another user is refused and nothing there is removed', { skip: !
   const otherUid = process.getuid() + 1
   const theirs = join(tmp, `skills-tests-${otherUid}`, '999999999-a')
   mkdirSync(theirs, { recursive: true })
-  const run = runModule(tmp, `process.getuid = () => ${otherUid}; await import('${HELPER}')`)
+  const run = runModule(tmp, `process.getuid = () => ${otherUid}; await import(${HELPER_LITERAL})`)
   assert.equal(run.status, 1)
   assert.match(run.stderr, /is not a folder of this user/)
   assert.ok(existsSync(theirs))
@@ -88,7 +88,7 @@ test('a root of another user is refused and nothing there is removed', { skip: !
 
 test('a platform without user ids gets a root and removes its folders', () => {
   const tmp = tempDir('temp-dir-')
-  const run = runModule(tmp, `process.getuid = undefined; (await import('${HELPER}')).tempDir('a-')`)
+  const run = runModule(tmp, `process.getuid = undefined; (await import(${HELPER_LITERAL})).tempDir('a-')`)
   assert.equal(run.status, 0, run.stderr)
   assert.deepEqual(readdirSync(tmp, { recursive: true }), ['skills-tests-user'])
 })
@@ -104,7 +104,7 @@ test('a worker that exits keeps the folders of the main thread', () => {
     import { existsSync } from 'node:fs'
     import { once } from 'node:events'
     import { Worker } from 'node:worker_threads'
-    import { tempDir } from '${HELPER}'
+    import { tempDir } from ${HELPER_LITERAL}
     const made = tempDir('a-')
     await once(new Worker(${JSON.stringify(SOURCE)}), 'exit')
     process.stdout.write(String(existsSync(made)))
@@ -118,7 +118,7 @@ test('a link inside a removed folder is removed without its target', () => {
   writeFileSync(join(target, 'file'), '')
   const run = runModule(tmp, `
     import { symlinkSync } from 'node:fs'
-    import { tempDir } from '${HELPER}'
+    import { tempDir } from ${HELPER_LITERAL}
     symlinkSync(${JSON.stringify(target)}, tempDir('a-') + '/link')
   `)
   assert.equal(run.status, 0, run.stderr)
@@ -127,7 +127,7 @@ test('a link inside a removed folder is removed without its target', () => {
 })
 
 test('a process that makes no temp folder exits quietly', () => {
-  const run = runModule(tempDir('temp-dir-'), `import '${HELPER}'`)
+  const run = runModule(tempDir('temp-dir-'), `import ${HELPER_LITERAL}`)
   assert.equal(run.stderr, '')
   assert.equal(run.status, 0)
 })
