@@ -339,12 +339,12 @@ Each response is `{ url, status, headers, body }`, in arrival order. `body` is p
 
 ### sitemap(url, options)
 
-Every page of a site, from its sitemaps, or from the links of the page when it has none. The listed pages are never opened. It works on every plan, without a key too.
+Every page of a site, from its sitemaps, or only the links of the page when no sitemap could be read. The listed pages are never opened. It works on every plan, without a key too.
 
 A `url` with a path lists only that page and the ones under it: `https://shop.com/shoes` covers `/shoes` and `/shoes/*`, not `/shoes-sale`. A `url` that ends in `.xml` or `.txt`, with or without `.gz`, is read as the only sitemap. Pages of another host are never listed, apart from `www` and, with `subdomains`, the subdomains.
 
 ```js
-const { pages, total, errors } = await microlink.sitemap('https://shop.com')
+const { pages, total, errors, source } = await microlink.sitemap('https://shop.com')
 const shoes = await microlink.sitemap('https://shop.com', { include: '/shoes/*', limit: 100 })
 
 const list = microlink.sitemap('https://shop.com')
@@ -358,6 +358,7 @@ if (list.errors.length > 0 || read < list.total) console.warn('Pages can be miss
 
 - `pages` are `{ url, lastmod }`, sorted by URL. `lastmod` is `null` when the sitemap has none.
 - `total` counts every page that matches, also the ones `limit` leaves out.
+- `source` is `'sitemap'`, or `'links'` when no sitemap could be read: the pages are then only the links of the page you send. Say that the site can have more, even when `errors` is empty. It is absent in older versions of the package and in answers cached before the API had it. After a `for await` loop, read `list.source`.
 - `errors` say what could not be read, as `{ url, code, message }`: a sitemap, or a count of the ones left out, since a request reads at most 500. When it is not empty, say that pages can be missing. After a `for await` loop, read `list.errors` and `list.total` once.
 - `include` / `exclude` `<string | string[]>`: up to 20 paths each, which start with `/` and have no `?` or `#`, where `*` matches anything. `exclude` wins.
 - `subdomains` `<boolean>`: also the pages of the subdomains. Default `false`.
@@ -558,7 +559,7 @@ The body is JSend. Read the product from `data`. `status` is `success`, `fail`, 
 | `links` / `images` / `videos` / `audios` / `emails` / `phones` | the default `data` rule for that method. `country`: `data.phones.type.0=phone`, `data.phones.type.1.country=US` |
 | `extract` | `data.<field>.selector`, `.attr`, `.type`, `.selectorAll`, `.evaluate` |
 | `network` | `network=<pattern>`, repeated once per pattern, never joined with commas. Read `data.network` |
-| `sitemap` | `sitemap=true`, or `sitemap.include`, `.exclude`, `.subdomains`, `.limit` (10,000 by default, 50,000 at most) and `.cursor`. Read `data.sitemap`, and send its `cursor` back with the same filters until it is `null`. When `errors` is not empty, say that pages can be missing. When an entry of `errors` has a `code` that ends in `TIMEOUT`, the `cursor` can skip pages: repeat the call with `force=true` first, and keep the new answer, unless its `total` is under half of the other one (the site blocked it) or it is partial too with a lower `total`. When the `total` of a next answer is under half of the highest one so far, the site blocked or failed that call: repeat it once with `force=true`, and keep the answer with the higher `total`. With `detach`, which refuses `force`, change `.limit` a little instead of each `force=true`. |
+| `sitemap` | `sitemap=true`, or `sitemap.include`, `.exclude`, `.subdomains`, `.limit` (10,000 by default, 50,000 at most) and `.cursor`. Read `data.sitemap`, and send its `cursor` back with the same filters until it is `null`. When `source` is `links`, no sitemap could be read and the pages are only the links of `url`: say that the site can have more. When `errors` is not empty, say that pages can be missing. When an entry of `errors` has a `code` that ends in `TIMEOUT`, the `cursor` can skip pages: repeat the call with `force=true` first, and keep the new answer, unless its `total` is under half of the other one (the site blocked it) or it is partial too with a lower `total`. When the `total` of a next answer is under half of the highest one so far, the site blocked or failed that call: repeat it once with `force=true`, and keep the answer with the higher `total`. With `detach`, which refuses `force`, change `.limit` a little instead of each `force=true`. |
 | `technologies` | `insights.technologies=true` |
 | `lighthouse` | `insights.lighthouse=true`, `insights.lighthouse.onlyCategories` |
 | `function` | `function=<source>`. Compress with an `lz#`, `gz#`, or `br#` prefix |

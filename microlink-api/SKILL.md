@@ -69,7 +69,7 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 | PDF | `pdf=true` | `data.pdf` |
 | Video / audio source | `video=true` / `audio=true` | `data.video` / `data.audio` (asset or `null`) |
 | oEmbed player | `iframe=true` | `data.iframe` (`html`, `scripts`) |
-| Pages of a site | `sitemap=true` | `data.sitemap` (`total`, `pages`, `cursor`, `errors`) |
+| Pages of a site | `sitemap=true` | `data.sitemap` (`source`, `total`, `pages`, `cursor`, `errors`) |
 | Data the page loads in the background (`xhr` and `fetch`) | `network=<URL pattern>`, repeated for several; needs an API key | `data.network` (list of `url`, `status`, `headers`, `body`) |
 | Tech stack | `insights.technologies=true` and `insights.lighthouse=false` | `data.insights.technologies` |
 | Lighthouse | `insights.lighthouse=true` and `insights.technologies=false` | `data.insights.lighthouse` |
