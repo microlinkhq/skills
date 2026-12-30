@@ -732,7 +732,7 @@ Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Str
   "mcpServers": {
     "microlink": {
       "command": "npx",
-      "args": ["-y", "@microlink/mcp@3.4.3"]
+      "args": ["-y", "@microlink/mcp@4.0.0"]
     }
   }
 }
@@ -740,9 +740,9 @@ Any other MCP client: add `https://mcp.microlink.io` as a remote MCP server (Str
 
 VS Code: `.vscode/mcp.json` with top-level `servers` and `"type": "stdio"` in the same entry. Clients with an `mcp add` command take the same server in one line:
 
-- Claude Code: `claude mcp add --scope user microlink -- npx -y @microlink/mcp@3.4.3`
-- Codex: `codex mcp add microlink -- npx -y @microlink/mcp@3.4.3`
-- Gemini CLI: `gemini mcp add --scope user microlink npx -y @microlink/mcp@3.4.3`
+- Claude Code: `claude mcp add --scope user microlink -- npx -y @microlink/mcp@4.0.0`
+- Codex: `codex mcp add microlink -- npx -y @microlink/mcp@4.0.0`
+- Gemini CLI: `gemini mcp add --scope user microlink npx -y @microlink/mcp@4.0.0`
 
 The local server needs Node.js 24 or newer.
 
