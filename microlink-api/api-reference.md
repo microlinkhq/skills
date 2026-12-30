@@ -139,7 +139,7 @@ The pages of a site, returned as `data.sitemap`. It reads `robots.txt` and the s
   "total": 248,
   "pages": [{ "url": "https://shop.com/shoes/runner-1", "lastmod": "2026-12-01" }],
   "cursor": "eyJhZnRlciI6Imh0dHBzOi8vc2hvcC5jb20vc2hvZXMvcnVubmVyLTEifQ",
-  "errors": [{ "url": "https://shop.com/sitemap-old.xml", "message": "The sitemap answered 404" }]
+  "errors": [{ "url": "https://shop.com/sitemap-old.xml", "code": "ESTATUS", "message": "The sitemap answered 404" }]
 }
 ```
 
