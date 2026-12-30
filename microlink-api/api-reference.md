@@ -168,7 +168,7 @@ The same request on every page of a site, returned as `data.crawl`. It runs in t
 Every other parameter runs on each page, such as `data.markdown.attr=markdown`. `force`, `embed`, `stream`, `sitemap` and `detach=false` are `EINVALQUERY`.
 
 1. The first call answers `202` with `retry-after`: `{ "status": "pending", "data": { "crawl": { "started": true, "total": 120, "completed": 0, "failed": 0 } } }`. `total` is `null` until every page is listed.
-2. Wait `retry-after` seconds, from 30 to 900, then send the same call with `crawl.start=false`. When `started` was `false`, send it without `crawl.start`: the crawl is not there yet.
+2. Wait `retry-after` seconds, from 5 to 900, then send the same call with `crawl.start=false`. When `started` was `false`, send it without `crawl.start`: the crawl is not there yet.
 3. When it ends, the call answers `200`. Send `cursor` back as `crawl.cursor` until it is `null`.
 
 ```json
