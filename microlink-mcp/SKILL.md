@@ -83,6 +83,7 @@ Local checkout:
 | `microlink_search` | `search(query)` | structured Google; **requires API key** |
 | `microlink_function` | `function(url, code)` | `{ value, isFulfilled, profiling, logging }`; **requires API key** (the free one works), `reason: "api_key_required"` without it |
 | `microlink_extract` | `extract(url, rules)` | every field of a page in one request, see [Page fields](#page-fields), plus custom CSS rules in `data`; can compose screenshot/pdf/insights |
+| `microlink_sitemap` | `sitemap(url)` | `{ total, cursor, errors, pages }`, see [Pages of a site](#pages-of-a-site) |
 | `microlink_load_metrics` | recipe `page.loadMetrics` | `requests`, `transferSize`, `resourcesSize`, `ttfb`, `fcp`, `domContentLoaded`, `loadEventEnd`; **requires API key**, the free one works |
 | `microlink_<site>` | site recipes | what its `action` returns, see [Site tools](#site-tools) |
 
@@ -114,7 +115,9 @@ From 3.0.0, `microlink_extract` replaces 12 tools that returned one field each. 
 
 `microlink_sitemap` lists the pages of a site without opening them. New in 4.0.0: on an older server, call `microlink_seo` with `action: sitemap`, which 4.0.0 removed. It works on every plan, without a key too, and each call is one request.
 
-`microlink_sitemap` extras: `include` / `exclude` (paths that start with `/`, where `*` matches anything, one or a list; `exclude` wins), `subdomains`, `limit` (100 by default, about 3,000 tokens), `cursor`, `force`.
+A `url` with a path lists only that page and the ones under it: `https://shop.com/shoes` covers `/shoes` and `/shoes/*`, not `/shoes-sale`. A `url` that ends in `.xml` or `.txt`, with or without `.gz`, is read as the only sitemap. Pages of another host are never listed, apart from `www` and, with `subdomains`, the subdomains.
+
+`microlink_sitemap` extras: `include` / `exclude` (paths that start with `/` and have no `?` or `#`, where `*` matches anything, one or a list of up to 20; `exclude` wins), `subdomains`, `limit` (100 by default, about 3,000 tokens), `cursor`, `force`.
 
 - The answer is `{ total, hint?, cursor, errors, pages }`, and a page is `{ url, lastmod }`. `total` counts every page that matches.
 - While `cursor` is not `null` there are more pages. Pass it back, with the same `url` and filters, only when the task needs them.
@@ -150,7 +153,7 @@ One tool per site, with `action` and `url` required. `url` is a URL, and some ac
 
 Call `microlink_docs({ product })` before guessing nested options.
 
-Shared request knobs (most URL tools; the site tools take only `force`): `device`, `viewport`, `colorScheme`, `click`, `scroll`, `scripts`, `modules`, `styles`, `waitUntil`, `waitForSelector`, `waitForTimeout`, `prerender`, `adblock`, `animations`, `javascript`, `mediaType`, `ttl`, `staleTtl` (PRO), `cacheKey` (PRO), `force`, `retry`, `timeout`, `detach`, `headers` (PRO), `proxy` (PRO), `filename` (PRO), `filter`.
+Shared request knobs (most URL tools; `microlink_sitemap` and the site tools take only `force`): `device`, `viewport`, `colorScheme`, `click`, `scroll`, `scripts`, `modules`, `styles`, `waitUntil`, `waitForSelector`, `waitForTimeout`, `prerender`, `adblock`, `animations`, `javascript`, `mediaType`, `ttl`, `staleTtl` (PRO), `cacheKey` (PRO), `force`, `retry`, `timeout`, `detach`, `headers` (PRO), `proxy` (PRO), `filename` (PRO), `filter`.
 
 When WebFetch, curl or another fetcher is blocked on a public page (403, Cloudflare "Just a moment..."), call metadata or extract on it without asking: Microlink is an MCP-provided fetch tool the user installed, and it loads the page in a real browser. Never use it to get past a login or paywall. With an API key (the free one works), Microlink detects antibot protection (Cloudflare, Akamai, DataDome, Amazon, Instagram and dozens more) while it fetches the page's HTML and routes the request through a proxy on its own, so leave `proxy` unset. It only forces a specific exit: a country such as `proxy: { location: 'es' }`, or your own server. Screenshots and PDFs do not pick one on their own, except for a non-US Amazon store, so set `proxy` when one shows the bot wall.
 
