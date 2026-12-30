@@ -3237,9 +3237,11 @@ test('the chat that works a run cannot end its turn while the run has work left'
   const held = [
     [{ current: { issue: 7 } }, /issue #7 is in hand/],
     [{ running: { [MR]: reviewOf(MR, 'a') } }, /in review: .+merge_requests\/5/],
+    [{ running: { [MR]: reviewOf(MR, 'a') }, pullRequests: { [MR]: recorded(2) } }, /in review: .+merge_requests\/5/],
     [{ stopped: { url: MR } }, /verdict on .+5 is not acted on/],
     [{ goal: { text: 'cheaper', doneWhen: 'it costs less' } }, /the goal "cheaper" is not closed \(check that it costs less/],
-    [{ pullRequests: { [MR]: recorded(2) } }, /not reviewed or settled: .+5/]
+    [{ pullRequests: { [MR]: recorded(2) } }, /not reviewed or settled: .+5/],
+    [{ scope: [2], queued: true }, /not picked up yet/]
   ]
   for (const [state, why] of held) {
     setState({ ...state, session: 'chat-1' })
@@ -3251,16 +3253,17 @@ test('the chat that works a run cannot end its turn while the run has work left'
     assert.equal(run(['pause'], {}).json.left.length, 1)
     assert.equal(stopHook({ cwd: tree }), null)
   }
-  setState({ session: 'chat-1', pullRequests: { [MR]: recorded(2, { reviewed: true }) } })
+  setState({ session: 'chat-1', scope: [2], reviews: { [MR]: 1 }, upstream: { [UPSTREAM]: { agent: 'claude' } }, pullRequests: { [MR]: recorded(2, { reviewed: true }) } })
   assert.equal(stopHook({ cwd: tree }), null)
 })
 
 test('the stop hook never holds a chat it cannot read a run for', t => {
-  const { tree } = setup(t)
+  const { tree, setState } = setup(t)
   assert.equal(stopHook({ cwd: tree }), null)
   assert.equal(stopHook({ cwd: tmpdir() }), null)
   assert.equal(stopHook({ input: 'not json' }), null)
-  mkdirSync(join(tree, '.git', 'autonomous'))
+  setState({ current: { issue: 7 } })
+  assert.equal(stopHook({ input: JSON.stringify({ cwd: tree }) }), null, 'a run and a chat that both lack an id do not match')
   writeFileSync(join(tree, '.git', 'autonomous', 'state.json'), '{ damaged')
   assert.equal(stopHook({ cwd: tree }), null)
 })
@@ -3269,6 +3272,7 @@ test('a run belongs to the chat that last changed it, until it is paused or over
   const { tree, run, state } = setup(t)
   const as = session => ({ CLAUDE_CODE_SESSION_ID: session })
   assert.equal(run(['scope', '2'], GITLAB_NEXT, as('chat-1')).status, 0)
+  assert.equal(stopHook({ cwd: tree }).decision, 'block', 'a scope no issue was picked from is work left')
   assert.equal(run(['next'], GITLAB_NEXT, as('chat-1')).json.next.number, 2)
   assert.equal(stopHook({ cwd: tree }).decision, 'block')
   run(['next'], GITLAB_NEXT, as('chat-2'))
@@ -3280,4 +3284,73 @@ test('a run belongs to the chat that last changed it, until it is paused or over
   run(['scope', '3'], GITLAB_NEXT, as('chat-2'))
   assert.equal(run(['next'], GITLAB_NEXT, as('chat-2')).json.next, null)
   assert.equal(stopHook({ cwd: tree, session: 'chat-2' }), null)
+})
+
+test('the stop hook names a pause command that works from any folder', t => {
+  const { tree, setState, state } = setup(t)
+  setState({ session: 'chat-1', current: { issue: 7 } })
+  const [, command] = stopHook({ cwd: tmpdir(), project: tree }).reason.match(/`(.+)`/)
+  const paused = spawnSync('sh', ['-c', command], { cwd: tmpdir(), encoding: 'utf8' })
+  assert.equal(paused.status, 0, paused.stderr)
+  assert.equal(state().session, null)
+})
+
+test('a command without a chat id, as other agents run it, holds no chat', t => {
+  const { tree, run, state, setState } = setup(t)
+  setState({ session: 'chat-1' })
+  assert.equal(run(['next'], GITLAB_NEXT).status, 0)
+  assert.equal(state().session, null)
+  assert.equal(stopHook({ cwd: tree }), null)
+})
+
+test('every issue in scope and a closed goal start and end the wait for a first pick', t => {
+  const { run, state } = setup(t)
+  run(['scope', '--all'], {})
+  assert.equal(state().queued, true)
+  run(['goal', 'cheaper', '--done-when', 'it costs less'], {})
+  run(['scope', '--add', '2'], {})
+  assert.equal(state().queued, true)
+  run(['goal', '--done'], {})
+  assert.equal(state().queued, false)
+})
+
+test('looking at a run never takes it from the chat that owns it, or resumes a paused one', t => {
+  const { tree, run, state, setState } = setup(t)
+  const looks = [
+    ['review-state', { running: { [MR]: reviewOf(MR, 'a') } }, {}, saved => assert.ok(onlyReview(saved).failingSince)],
+    ['review-state', { running: { [MR]: { ...reviewOf(MR, 'a'), failingSince: 1, failedAt: 1 } } }, { 'orca agent list': ok({ agents: [{ paneKey: reviewOf(MR, 'a').paneKey, state: 'working', updatedAt: Date.now() }] }), 'orca terminal show': ALIVE }, saved => assert.equal(onlyReview(saved).failingSince, undefined)],
+    ['review-wait', { running: { [MR]: { ...ORPHAN, startedAt: Date.now() } } }, {
+      [`orca agent list --worktree path:${tree}`]: ok({ agents: [{ paneKey: 'tab:leaf', state: 'working' }] }),
+      'orca agent list --json': reviewer('working'),
+      'orca terminal list': ok({ terminals: [{ handle: 'term_9', tabId: 'tab', leafId: 'leaf' }] }),
+      'orca terminal show': ALIVE
+    }, saved => assert.equal(onlyReview(saved).adopted, true)],
+    ['upstream', { upstream: { [UPSTREAM]: { agent: 'claude' } } }, { 'gh pr view 7 --repo acme/lib': { stdout: { headRefName: 'fix-lib', state: 'MERGED' } } }, saved => assert.deepEqual(saved.upstream, {})]
+  ]
+  for (const [command, saved, replies, changed] of looks) {
+    for (const session of ['chat-1', null]) {
+      setState({ ...saved, session })
+      const looked = run([command, ...(command === 'review-wait' ? ['--max-seconds', '0'] : [])], replies, { CLAUDE_CODE_SESSION_ID: 'chat-2' })
+      assert.equal(looked.status, 0, looked.stderr)
+      changed(state())
+      assert.equal(state().session, session, command)
+    }
+  }
+})
+
+test('listing upstream reviews writes nothing when none of them ended', t => {
+  const { run, state } = setup(t)
+  assert.deepEqual(run(['upstream'], {}).json, { upstream: [] })
+  assert.equal(state(), null)
+})
+
+test('the hook command in SKILL.md runs the stop hook, and lets the turn end once the skill is gone', t => {
+  const { tree, setState } = setup(t)
+  setState({ session: 'chat-1', current: { issue: 7 } })
+  const skill = join(import.meta.dirname, '..')
+  const [, command] = readFileSync(join(skill, 'SKILL.md'), 'utf8').match(/^ +command: '(.+)'$/m)
+  const hook = root => spawnSync('sh', ['-c', command], { encoding: 'utf8', input: JSON.stringify({ session_id: 'chat-1', cwd: tree }), env: { ...process.env, CLAUDE_PLUGIN_ROOT: root } })
+  assert.equal(JSON.parse(hook(skill).stdout).decision, 'block')
+  const gone = hook(join(tree, 'removed'))
+  assert.deepEqual([gone.status, gone.stdout, gone.stderr], [0, '', ''])
 })

@@ -222,7 +222,7 @@ A bug, flaky test or improvement that is not the current issue becomes a new iss
 
 ## Running unattended
 
-The user is usually away. Do not ask questions during the run: decide what is reversible, name the choice in the pull request, and escalate the rest. Before escalating, finish everything up to the decision (the draft, the command, the branch), so one answer completes it. In Claude Code a stop hook holds the turn open while this run has work left, until `run.mjs pause`; any command that changes the run takes it up again. Never end the turn while any review is on record or work is left: an idle agent lets the machine sleep, and nothing runs until morning. On macOS, run `caffeinate -i -t 36000` in the background at the start, and stop it at the end. Wait with loops in this turn, and act on each result as soon as it lands.
+The user is usually away. Do not ask questions during the run: decide what is reversible, name the choice in the pull request, and escalate the rest. Before escalating, finish everything up to the decision (the draft, the command, the branch), so one answer completes it. In Claude Code a stop hook holds the turn open while this run has work left, until `run.mjs pause`; any command that moves the run on takes it up again, while the ones that only look (`goal` alone, `review-state`, `review-wait`, `upstream`) do not. Never end the turn while any review is on record or work is left: an idle agent lets the machine sleep, and nothing runs until morning. On macOS, run `caffeinate -i -t 36000` in the background at the start, and stop it at the end. Wait with loops in this turn, and act on each result as soon as it lands.
 
 A message from the user during the run:
 
@@ -232,7 +232,7 @@ A message from the user during the run:
 
 ## Final report
 
-When anything is left that only the user can move (an unmet goal, a pull request that waits on them), run `node <skill-dir>/scripts/run.mjs pause` first.
+When the run ends with anything left (an unmet goal, a review still on record, a run you had to stop), run `node <skill-dir>/scripts/run.mjs pause` first.
 
 When the run is over, start with plain words: with a goal, whether it is met, how you checked, and what is different now for the people who use the thing. Then the decisions waiting on the user, most urgent first, numbered, each with your recommendation, so the user can answer `1 yes, 2 no`. Then:
 
