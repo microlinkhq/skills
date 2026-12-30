@@ -84,3 +84,36 @@ test('the MCP skill lists microlink_sitemap among its tools', () => {
 test('the microlink skill is found when the task is to list the pages of a site', () => {
   assert.match(read('microlink/SKILL.md'), /^description: .*list of pages of a site \(sitemap\)/m)
 })
+
+const answerDocs = () => [
+  ...sections().map(({ text }) => text),
+  httpRow(),
+  skillLine('call `microlink_sitemap`')
+]
+
+test('every place that documents a sitemap answer says that links mean a part of the site', () => {
+  for (const text of answerDocs()) {
+    assert.match(text, /only the links of (`url`|the page)/)
+    assert.match(text, /the site can have more, even when `errors` is empty/)
+  }
+})
+
+test('every sitemap section says that a failed sitemap does not make the source links', () => {
+  for (const { file, text } of sections()) {
+    assert.match(text, /Otherwise it is `'?sitemap'?`, also when `errors` says that a sitemap could not be read/, file)
+  }
+})
+
+test('the SDK says which versions lack list.source, and how to read it after a loop', () => {
+  const [, { text: sdk }] = sections()
+  assert.match(sdk, /Before `microlink\.io` 2\.1\.0 there is no `list\.source`/)
+  assert.match(sdk, /After a `for await` loop, read `list\.source`/)
+})
+
+test('every shape of a sitemap answer names source', () => {
+  assert.match(read('microlink-api/SKILL.md'), /`data\.sitemap` \(`source`, /)
+  assert.match(sections()[0].text, /^ {2}"source": "sitemap",$/m)
+  assert.match(sections()[1].text, /const \{ pages, total, errors, source \} = await microlink\.sitemap/)
+  assert.match(sections()[2].text, /`\{ total, source\?, hint\?, cursor, errors, pages \}`/)
+  assert.match(section('microlink-mcp/SKILL.md', '## Tools'), /^\| `microlink_sitemap` \|.*`\{ total, source, /m)
+})
