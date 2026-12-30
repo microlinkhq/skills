@@ -1212,12 +1212,12 @@ const VERDICTLESS_STATES = new Set(['unreachable', 'ambiguous', 'launching'])
 const summarizeReviews = statuses => {
   if (statuses.length === 1) return statuses[0]
   const finals = statuses.filter(status => status.final)
-  const final = finals.find(({ state }) => !VERDICTLESS_STATES.has(state)) ?? finals[0]
+  const final = finals.find(({ state }) => !VERDICTLESS_STATES.has(state)) ?? finals.find(({ state }) => state === 'launching') ?? finals[0]
   const reviewing = statuses.filter(status => status !== final).map(({ url }) => url)
-  return final ? { ...final, reviewing } : { state: 'working', final: false, reviewing }
+  if (!final) return { state: 'working', final: false, reviewing }
+  const deferred = VERDICTLESS_STATES.has(final.state) && statuses.some(other => !other.final && other.state !== 'unreachable')
+  return { ...final, final: !deferred, reviewing }
 }
-
-const waitIsOver = (summary, statuses) => summary.final && (!VERDICTLESS_STATES.has(summary.state) || statuses.every(({ final }) => final))
 
 const reviewState = () => {
   const context = checkout()
@@ -1226,7 +1226,7 @@ const reviewState = () => {
   const reviewing = Object.keys(state.running)
   if (stopped) return { ...stopped, state: 'stopped', final: true, ...(reviewing.length && { reviewing }) }
   if (!reviewing.length) return { state: 'none', final: true }
-  return summarizeReviews(runningReviews(state).map(review => reviewStatus(context, review)))
+  return summarizeReviews(runningReviews(state).map(review => pollTolerant(context, review)))
 }
 
 const recordFailure = (stateFile, review, error) => {
@@ -1258,9 +1258,8 @@ const reviewWait = async ({ 'max-seconds': maxSeconds }) => {
   while (true) {
     const reviews = runningReviews(readState(stateFile))
     if (!reviews.length) return reviewState()
-    const statuses = reviews.map(review => pollTolerant(context, review))
-    const summary = summarizeReviews(statuses)
-    if (waitIsOver(summary, statuses) || Date.now() >= deadline) return summary
+    const status = summarizeReviews(reviews.map(review => pollTolerant(context, review)))
+    if (status.final || Date.now() >= deadline) return status
     await sleep(Math.min(POLL_MS, deadline - Date.now()))
   }
 }

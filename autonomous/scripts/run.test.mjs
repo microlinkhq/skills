@@ -3165,18 +3165,18 @@ test('a review Orca cannot read does not end the wait for the other one', t => {
   setState({ running: twoRunning(unreadable()) })
   const replies = { 'orca agent list': agentsIn({ b: 'working' }), 'orca terminal show': ALIVE, 'orca terminal show --terminal term_a': down }
   const waited = run(['review-wait', '--max-seconds', '5'], replies).json
-  assert.deepEqual([waited.url, waited.state, waited.final, waited.reviewing], [MR, 'unreachable', true, [OTHER_MR]])
+  assert.deepEqual([waited.url, waited.state, waited.final, waited.reviewing], [MR, 'unreachable', false, [OTHER_MR]])
   assert.ok(polls('b') > 1, 'the healthy review is polled until the wait ends')
   setState({ running: twoRunning({ pending: true, operationId: 'op-7' }) })
   const polled = polls('b')
   const lost = run(['review-wait', '--max-seconds', '5'], replies).json
-  assert.deepEqual([lost.url, lost.state, lost.final], [MR, 'launching', true])
+  assert.deepEqual([lost.url, lost.state, lost.final], [MR, 'launching', false])
   assert.ok(polls('b') - polled > 1, 'a lost launch does not end the wait either')
   setState({ running: twoRunning({ pending: true }) })
   const beforeAmbiguous = polls('b')
   const crowd = { ...replies, 'orca agent list --worktree path:/reviews/a': agentsIn({ x: 'working', y: 'working' }) }
   const ambiguous = run(['review-wait', '--max-seconds', '5'], crowd).json
-  assert.deepEqual([ambiguous.url, ambiguous.state, ambiguous.final], [MR, 'ambiguous', true])
+  assert.deepEqual([ambiguous.url, ambiguous.state, ambiguous.final], [MR, 'ambiguous', false])
   assert.ok(polls('b') - beforeAmbiguous > 1, 'an ambiguous launch does not end the wait either')
   setState({ running: twoRunning(unreadable(), unreadable()) })
   const before = calls().length
@@ -3198,4 +3198,25 @@ test('review-wait polls until one review is final, and not after', t => {
 test('review-stop says when no review is on record', t => {
   const { run } = setup(t)
   assert.match(run(['review-stop'], {}).stderr, /no review is on record/)
+})
+
+test('a lost launch is returned before a review Orca cannot read', t => {
+  const { run, setState } = setup(t)
+  const unreadable = { failingSince: Date.now() - 6 * 60 * 1000, failedAt: Date.now() - 1000 }
+  setState({ running: twoRunning(unreadable, { pending: true, operationId: 'op-7' }) })
+  const { url, state, final } = run(['review-wait'], ORCA_DOWN).json
+  assert.deepEqual([url, state, final], [OTHER_MR, 'launching', true])
+  setState({ running: twoRunning(unreadable, { pending: true }) })
+  const replies = { 'orca agent list': agentsIn({}), 'orca terminal show': ORCA_DOWN['orca agent list'] }
+  const starting = run(['review-wait', '--max-seconds', '0'], replies).json
+  assert.deepEqual([starting.url, starting.state, starting.final], [MR, 'unreachable', false], 'a launch still starting is waited for')
+})
+
+test('review-state reports the healthy review while Orca cannot read the other', t => {
+  const { run, setState } = setup(t)
+  setState({ running: twoRunning() })
+  const replies = { 'orca agent list': agentsIn({ b: 'waiting' }), 'orca terminal show': ALIVE, 'orca terminal show --terminal term_a': ORCA_DOWN['orca agent list'] }
+  const shown = run(['review-state'], replies)
+  assert.equal(shown.status, 0, shown.stderr)
+  assert.deepEqual([shown.json.url, shown.json.state, shown.json.reviewing], [OTHER_MR, 'waiting', [MR]])
 })
