@@ -60,6 +60,7 @@ test('every place that documents a sitemap answer says that errors mean missing 
   const httpRow = lines.find(line => line.startsWith('| `sitemap` |'))
   const assistant = lines.find(line => line.includes('call `microlink_sitemap`'))
   for (const text of [...sections(), httpRow, assistant]) assert.match(text, /pages can be missing/)
+  for (const text of [...sections().filter((_, index) => index !== 1), httpRow, assistant]) assert.match(text, /ends? in `TIMEOUT`/)
 })
 
 test('the MCP skill lists microlink_sitemap among its tools', () => {
