@@ -29,10 +29,8 @@ const runScript = (TMPDIR, end = '') =>
 
 const leftIn = TMPDIR => readdirSync(TMPDIR, { recursive: true }).filter(path => path !== TESTS_ROOT)
 
-const gitFiles = (...args) =>
-  execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean)
-
-const listTracked = (...patterns) => gitFiles('ls-files', '-co', '--exclude-standard', '--', ...patterns)
+const listTracked = (...patterns) =>
+  execFileSync('git', ['ls-files', '-co', '--exclude-standard', '--', ...patterns], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean)
 
 const readRepoFile = file => readFileSync(join(ROOT, file), 'utf8')
 
