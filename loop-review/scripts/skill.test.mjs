@@ -94,7 +94,7 @@ test('the loops push once, when they end, so a pass never cancels the CI run of 
   assert.match(loops, /Commit the changes without pushing, as in the review loop/)
   assert.match(between('## Exit', '## Push'), /On DONE, \[push\]\(#push\), then go to Autopilot/)
   assert.match(between('## Push', '## Autopilot'), /Push every commit at once with `<skill-dir>\/scripts\/run\.sh push <PUSH>`\. Never force-push/)
-  assert.match(between('## Push', '## Autopilot'), /Runs when the loops end, each time they are entered\. With nothing to push it does nothing/)
+  assert.match(between('## Push', '## Autopilot'), /Runs when the loops end, each time they are entered\. With nothing to push, or when the push does not land, it only releases the CI that Setup held/)
   assert.match(between('## Progress', '## Setup'), /- \[ \] Push: every commit of the loops, at once/)
   assert.match(between('## Terms', '## Progress'), /including every commit this run made, pushed or not/)
 })
@@ -127,4 +127,14 @@ test('autopilot collects the fixes of a round into one push, and replies after i
   assert.match(autopilot, /for every merge of the base branch in Autopilot and Merge: one that leaves that diff unchanged does not re-enter, so push it at once, or with this round's fixes when there are any; one that changes it is a fix, and goes through the loops before the push/)
   const merge = between('## Merge', '## Report')
   assert.equal(merge.match(/merge the base branch in and go back to Autopilot, which pushes it by the base merge rule once the lock is released/g)?.length, 2)
+})
+
+test('a review holds the CI of a head it is about to replace, and always gives it back', () => {
+  const setup = between('## Setup', '## Objective')
+  assert.match(setup, /On GitLab, hold the pull request's CI: .*gitlab_pipeline\.py <group\/name> <number> --hold`/)
+  assert.match(setup, /A hold that fails is not BLOCKED/)
+  const push = between('## Push', '## Autopilot')
+  assert.match(push, /gitlab_pipeline\.py <group\/name> <number> --release`, which starts a cancelled pipeline of the head again/)
+  assert.match(push, /A release that fails is BLOCKED/)
+  assert.match(between('## Exit', '## Push'), /unless a denied push is what blocked the run \(then only release the CI, as Push says\)/)
 })

@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""gitlab_pipeline.py <group/name> <number>
+"""gitlab_pipeline.py <group/name> <number> [--hold | --release]
 
 Waits for the merge request's pipeline on its head commit to finish, prints
 one line with its status, and exits 0 only when it succeeded. That pipeline
 can run in the fork or in the main project, and a merged results pipeline
 runs on a merge commit whose last parent is the head. The head is read again
 on every poll, so a push while waiting moves the wait to the new head.
+
+--hold cancels that pipeline when none of its jobs has ended yet, and
+--release starts the cancelled jobs of the head's pipeline again. Neither waits.
 """
 import json
 import os
@@ -15,11 +18,12 @@ import time
 import urllib.parse
 
 FINISHED = {'success', 'failed', 'canceled', 'skipped', 'manual'}
+JOB_ENDED = {'success', 'failed'}
 POLL_SECONDS = float(os.environ.get('LOOP_REVIEW_POLL_SECONDS', 30))
 
 
-def api(path):
-    return json.loads(subprocess.run(['glab', 'api', path], check=True, capture_output=True, text=True).stdout)
+def api(path, *options):
+    return json.loads(subprocess.run(['glab', 'api', path, *options], check=True, capture_output=True, text=True).stdout)
 
 
 def head_pipeline(project, number):
@@ -33,7 +37,29 @@ def head_pipeline(project, number):
     return pipeline if len(parents) > 1 and parents[-1] == merge_request['sha'] else None
 
 
-def main(project, number):
+def path_of(pipeline):
+    return f"projects/{pipeline['project_id']}/pipelines/{pipeline['id']}"
+
+
+def hold(project, number):
+    pipeline = head_pipeline(project, number)
+    if not pipeline or pipeline['status'] in FINISHED:
+        return 'nothing to hold'
+    if any(job['status'] in JOB_ENDED for job in api(f'{path_of(pipeline)}/jobs?per_page=100')):
+        return f"pipeline {pipeline['id']} left running: some of its jobs ended"
+    api(f'{path_of(pipeline)}/cancel', '--method', 'POST')
+    return f"pipeline {pipeline['id']} held"
+
+
+def release(project, number):
+    pipeline = head_pipeline(project, number)
+    if not pipeline or pipeline['status'] != 'canceled':
+        return 'nothing to release'
+    api(f'{path_of(pipeline)}/retry', '--method', 'POST')
+    return f"pipeline {pipeline['id']} released"
+
+
+def wait(project, number):
     while True:
         pipeline = head_pipeline(project, number)
         if pipeline and pipeline['status'] in FINISHED:
@@ -42,7 +68,14 @@ def main(project, number):
         time.sleep(POLL_SECONDS)
 
 
+def main(project, number, mode=None):
+    if mode is None:
+        return wait(project, number)
+    print({'--hold': hold, '--release': release}[mode](project, number))
+    return 0
+
+
 if __name__ == '__main__':
-    if len(sys.argv) != 3:
-        sys.exit('usage: gitlab_pipeline.py <group/name> <number>')
+    if len(sys.argv) not in (3, 4) or sys.argv[3:] not in ([], ['--hold'], ['--release']):
+        sys.exit('usage: gitlab_pipeline.py <group/name> <number> [--hold | --release]')
     sys.exit(main(*sys.argv[1:]))
