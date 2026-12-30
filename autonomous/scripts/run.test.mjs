@@ -3104,7 +3104,10 @@ test('two short Orca failures far apart are not one long outage', t => {
   assert.ok(state().running[OTHER_MR].failingSince > minutesAgo(1))
   failing({ failingSince: minutesAgo(6), failedAt: minutesAgo(1) })
   const outage = wait()
-  assert.deepEqual([outage.url, outage.state, outage.final], [OTHER_MR, 'unreachable', true], 'each review keeps its own outage')
+  assert.deepEqual([outage.url, outage.state, outage.final], [OTHER_MR, 'unreachable', false], 'a blip on one review is waited out before the other ends the wait')
+  setState({ running: twoRunning({ failingSince: minutesAgo(6), failedAt: minutesAgo(1) }, { failingSince: minutesAgo(30), failedAt: minutesAgo(30) }) })
+  const own = wait()
+  assert.deepEqual([own.url, own.final], [MR, false], 'each review keeps its own outage')
 })
 
 test('each review has its own 8 hour cap', t => {
@@ -3204,7 +3207,7 @@ test('a lost launch is returned before a review Orca cannot read', t => {
   const { run, setState } = setup(t)
   const unreadable = { failingSince: Date.now() - 6 * 60 * 1000, failedAt: Date.now() - 1000 }
   setState({ running: twoRunning(unreadable, { pending: true, operationId: 'op-7' }) })
-  const { url, state, final } = run(['review-wait'], ORCA_DOWN).json
+  const { url, state, final } = run(['review-wait', '--max-seconds', '10'], ORCA_DOWN).json
   assert.deepEqual([url, state, final], [OTHER_MR, 'launching', true])
   setState({ running: twoRunning(unreadable, { pending: true }) })
   const replies = { 'orca agent list': agentsIn({}), 'orca terminal show': ORCA_DOWN['orca agent list'] }

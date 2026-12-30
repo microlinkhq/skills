@@ -1215,7 +1215,7 @@ const summarizeReviews = statuses => {
   const final = finals.find(({ state }) => !VERDICTLESS_STATES.has(state)) ?? finals.find(({ state }) => state === 'launching') ?? finals[0]
   const reviewing = statuses.filter(status => status !== final).map(({ url }) => url)
   if (!final) return { state: 'working', final: false, reviewing }
-  const deferred = VERDICTLESS_STATES.has(final.state) && statuses.some(other => !other.final && other.state !== 'unreachable')
+  const deferred = VERDICTLESS_STATES.has(final.state) && finals.length < statuses.length
   return { ...final, final: !deferred, reviewing }
 }
 
