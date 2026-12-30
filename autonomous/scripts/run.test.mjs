@@ -247,6 +247,8 @@ test('next refuses while a review runs in this checkout, while a stopped one wai
   const { run, setState, tree } = setup(t)
   setState({ review: { ...RUNNING, startedAt: Date.now() } })
   assert.match(run(['next'], GITLAB_NEXT).stderr, /review of .*merge_requests\/5 is still running/)
+  setState({ review: { ...RUNNING, tree: realpathSync(tree), startedAt: Date.now() } })
+  assert.match(run(['next'], GITLAB_NEXT).stderr, /still running in this checkout/)
   setState({ stopped: { url: MR, forced: true } })
   assert.match(run(['next'], GITLAB_NEXT).stderr, /stopped and was not acted on yet/)
   setState({})
@@ -3170,8 +3172,30 @@ test('a review Orca cannot read does not end the wait for the other one', t => {
   const lost = run(['review-wait', '--max-seconds', '5'], replies).json
   assert.deepEqual([lost.url, lost.state, lost.final], [MR, 'launching', true])
   assert.ok(polls('b') - polled > 1, 'a lost launch does not end the wait either')
+  setState({ running: twoRunning({ pending: true }) })
+  const beforeAmbiguous = polls('b')
+  const crowd = { ...replies, 'orca agent list --worktree path:/reviews/a': agentsIn({ x: 'working', y: 'working' }) }
+  const ambiguous = run(['review-wait', '--max-seconds', '5'], crowd).json
+  assert.deepEqual([ambiguous.url, ambiguous.state, ambiguous.final], [MR, 'ambiguous', true])
+  assert.ok(polls('b') - beforeAmbiguous > 1, 'an ambiguous launch does not end the wait either')
   setState({ running: twoRunning(unreadable(), unreadable()) })
   const before = calls().length
   assert.equal(run(['review-wait'], ORCA_DOWN).json.final, true)
   assert.equal(calls().length - before, 2, 'with nothing left to wait for, one poll is enough')
+})
+
+test('review-wait polls until one review is final, and not after', t => {
+  const { run, calls, setState } = setup(t)
+  const polls = () => calls().filter(call => call[2] === 'show' && call[4] === 'term_b').length
+  setState({ running: twoRunning() })
+  run(['review-wait', '--max-seconds', '5'], { 'orca agent list': agentsIn({ a: 'working', b: 'working' }), 'orca terminal show': ALIVE })
+  assert.ok(polls() > 1, 'working reviews are polled until the wait ends')
+  const polled = polls()
+  run(['review-wait'], { 'orca agent list': agentsIn({ a: 'waiting', b: 'working' }), 'orca terminal show': ALIVE })
+  assert.equal(polls() - polled, 1, 'a finished review is returned at once')
+})
+
+test('review-stop says when no review is on record', t => {
+  const { run } = setup(t)
+  assert.match(run(['review-stop'], {}).stderr, /no review is on record/)
 })

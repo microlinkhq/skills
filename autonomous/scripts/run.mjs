@@ -1205,7 +1205,7 @@ const pollReviewer = (context, review) => {
   return adoptOrphan(context, review)
 }
 
-const reviewStatus = (context, review) => ({ url: review.url, ...pollReviewer(context, review), terminal: readState(context.stateFile).running[review.url]?.terminal ?? null })
+const reviewStatus = (context, review) => ({ url: review.url, ...pollReviewer(context, review), terminal: readState(context.stateFile).running[review.url].terminal ?? null })
 
 const VERDICTLESS_STATES = new Set(['unreachable', 'ambiguous', 'launching'])
 
