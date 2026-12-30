@@ -70,6 +70,12 @@ test('every place that documents a sitemap answer says that errors mean missing 
   }
 })
 
+test('both MCP texts report a cut answer that cannot be read whole', () => {
+  for (const text of [sections()[2].text, skillLine('call `microlink_sitemap`')]) {
+    assert.match(text, /If you can do neither, say that pages are missing/)
+  }
+})
+
 test('the MCP skill lists microlink_sitemap among its tools', () => {
   assert.match(section('microlink-mcp/SKILL.md', '## Tools'), /^\| `microlink_sitemap` \|/m)
   assert.match(read('microlink-mcp/SKILL.md'), /`microlink_sitemap` and the site tools take only `force`/)
