@@ -1,6 +1,6 @@
 ---
 name: microlink
-description: Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo, brand design, embed, structured data, or the list of pages of a site (sitemap) with the Microlink API, which renders JavaScript-heavy pages in a real browser. Complete reference for return shapes, options, CLI, and when to run a method over HTTP or MCP. Use when the user mentions screenshots or PDFs of web pages, URL to Markdown for LLMs, link preview metadata (title, description, image), a site's design (colors, fonts, layout, DESIGN.md), scraping JavaScript-rendered pages, a page that blocks WebFetch, curl or another fetcher (403, Cloudflare "Just a moment..."), Microlink, microlink.io, api.microlink.io, embed URLs, the microlink CLI, or wiring Microlink into an assistant, or wants to report a Microlink bug or feedback. This file is enough to call any product. Runs products through the Microlink MCP tools when they are loaded, and over HTTP when they are not.
+description: Turn any URL into a screenshot, PDF, Markdown, text, HTML, metadata, logo, brand design, embed, structured data, the list of pages of a site (sitemap), or the content of all of them (crawl) with the Microlink API, which renders JavaScript-heavy pages in a real browser. Complete reference for return shapes, options, CLI, and when to run a method over HTTP or MCP. Use when the user mentions screenshots or PDFs of web pages, URL to Markdown for LLMs, link preview metadata (title, description, image), a site's design (colors, fonts, layout, DESIGN.md), scraping JavaScript-rendered pages, a page that blocks WebFetch, curl or another fetcher (403, Cloudflare "Just a moment..."), Microlink, microlink.io, api.microlink.io, embed URLs, the microlink CLI, or wiring Microlink into an assistant, or wants to report a Microlink bug or feedback. This file is enough to call any product. Runs products through the Microlink MCP tools when they are loaded, and over HTTP when they are not.
 metadata:
   summary: Reference for every Microlink API product, from screenshots, PDFs and markdown to metadata and scraping, over the SDK, CLI, HTTP or MCP.
 ---
@@ -64,6 +64,7 @@ An **asset** is `{ url, type, width, height, size, size_pretty }`. Playable asse
 | Custom CSS rules | `extract(url, rules)` |
 | Data the page loads in the background (its own JSON API) | `network(url, patterns)` — requires `apiKey` |
 | Every page of a site | `sitemap(url)` |
+| The content or the fields of many pages of a site | `crawl(url, { limit })` |
 | Tech stack | `technologies(url)` |
 | Lighthouse | `lighthouse(url)` |
 | Google as structured data | `search(query)` — requires `apiKey` |
@@ -370,6 +371,41 @@ Next to `function`, `sitemap` is an argument of your function instead.
 
 A very large site can take 90 seconds per request. When a request of a longer list runs out of time, or its `total` is under half of the highest one so far because the site blocked or failed it, the method repeats it before going on, up to 3 times per list, and each repeat is one more request. If that does not help, pages are missing: `errors` says what failed, with a `code` that ends in `TIMEOUT`, such as `ETIMEOUT`, when the time ran out. `total` can change between calls. If a list without `limit` ends with fewer pages than `total`, the site stopped answering part way, even when `errors` is empty: run it again later.
 
+### crawl(url, options)
+
+The same request on every page of a site, in the background. Use it when a task needs the content or the fields of many pages: one crawl instead of one call per page. Each page is one request, so `limit` is required, from 1 to 10,000: ask for no more than the task needs.
+
+```js
+const { pages, stopped, truncated, errors } = await microlink.crawl('https://shop.com', {
+  limit: 500,
+  include: '/shoes/*',
+  meta: false,
+  data: { price: { selector: '.price', attr: 'text', type: 'price' } }
+})
+
+const crawl = microlink.crawl('https://shop.com', { limit: 5000 })
+for await (const page of crawl) {
+  if (page.error) console.warn(page.url, page.error.code)
+  else console.log(page.url, page.data.title)
+}
+if (crawl.stopped || crawl.truncated) console.warn('Pages can be missing', crawl.stopped, crawl.errors)
+```
+
+- Every other option goes to each page, as in a request for one page. For Markdown: `data: { markdown: { attr: 'markdown' } }`. `force`, `embed`, `stream` and `sitemap` are refused.
+- `pages` are `{ url, statusCode, data, error }`. A page that failed has `data: null` and `error: { code, message }`, and does not reject the call.
+- `total` is what was found up to `limit`, not every page of the site as in `sitemap`. `completed` worked, `failed` did not.
+- `stopped`: `null`, `'quota'` (the pages after that are not in `pages`), `'time'` (24 hours) or `'error'`. `truncated`: the site has, or may have, pages that are not here. `disallowed`: pages that robots.txt refuses. When `stopped` or `truncated` is set, say that pages are missing.
+- `include` / `exclude`: paths, as in `sitemap`. On a site with no sitemap, only the pages that `url` links to are read, and `truncated` does not say so.
+
+**It waits up to 24 hours.** The pages come when the crawl ends, also with `for await`. Until then `crawl.total` (`null` while the pages are listed), `crawl.completed` and `crawl.failed` say how far it is. The method checks when the API says, every 30 seconds to 15 minutes, and each check is one request: about 40 for a crawl of an hour.
+
+**It can be stopped and started again.** The crawl runs in the API: a `signal`, leaving the loop or closing the program stops only the waiting. The same call later joins it, or reads its pages, without paying for them again. The same call means the same `url`, options, headers and key: only `start`, `pageSize`, `detach`, `timeout`, `ttl` and `staleTtl` can change, and any other change pays for a new crawl.
+
+- `start: false` only reads: it never starts a crawl, and rejects with `ECRAWLNOTFOUND` when there is none. Use it to come back to a crawl.
+- The pages can be read until `expiresAt`, 24 hours after the first read, or up to 32 days after the end if nobody reads them. Until then the same call gives the same pages, and there is no way to ask for new ones: `endedAt` says how old they are.
+- `ERATE` or `ECREDITS` while it waits: the quota ran out, but the crawl is kept. Make the same call when there is quota.
+- With `detach: { webhook }` and a key, it resolves `undefined` once the crawl started, and the webhook gets one post at the end.
+
 ### technologies(url, options)
 
 Wappalyzer array. Each item: `name`, `confidence` (`0`–`100`), `logo` (URL), `url`, `categories` (string[], e.g. `['CDN']`). No method-specific keys.
@@ -560,6 +596,7 @@ The body is JSend. Read the product from `data`. `status` is `success`, `fail`, 
 | `extract` | `data.<field>.selector`, `.attr`, `.type`, `.selectorAll`, `.evaluate` |
 | `network` | `network=<pattern>`, repeated once per pattern, never joined with commas. Read `data.network` |
 | `sitemap` | `sitemap=true`, or `sitemap.include`, `.exclude`, `.subdomains`, `.limit` (10,000 by default, 50,000 at most) and `.cursor`. Read `data.sitemap`, and send its `cursor` back with the same filters until it is `null`. When `source` is `links`, no sitemap could be read and the pages are only the links of `url`: say that the site can have more, even when `errors` is empty. When `errors` is not empty, say that pages can be missing. When an entry of `errors` has a `code` that ends in `TIMEOUT`, the `cursor` can skip pages: repeat the call with `force=true` first, and keep the new answer, unless its `total` is under half of the other one (the site blocked it) or it is partial too with a lower `total`. When the `total` of a next answer is under half of the highest one so far, the site blocked or failed that call: repeat it once with `force=true`, and keep the answer with the higher `total`. With `detach`, which refuses `force`, change `.limit` a little instead of each `force=true`. |
+| `crawl` | `crawl.limit` (required, 1 to 10,000), `crawl.include`, `.exclude`, `.pageSize`, `.cursor` and `.start`, next to the parameters of each page. The first call answers `202`: wait `retry-after` seconds and send the same call with `crawl.start=false`, which never pays for a new crawl, until it answers `200`. Read `data.crawl.pages`, and send its `cursor` back until it is `null` |
 | `technologies` | `insights.technologies=true` |
 | `lighthouse` | `insights.lighthouse=true`, `insights.lighthouse.onlyCategories` |
 | `function` | `function=<source>`. Compress with an `lz#`, `gz#`, or `br#` prefix |
@@ -678,6 +715,7 @@ npx microlink.io https://stripe.com --brand --brand.components=false
 npx microlink.io links https://example.com
 npx microlink.io network https://quotes.toscrape.com/scroll --network='https://quotes.toscrape.com/api/quotes*'
 npx microlink.io sitemap https://example.com --include='/blog/*' --limit=100
+npx microlink.io crawl https://example.com --include='/blog/*' --limit=100 --data='{"markdown":{"attr":"markdown"}}'
 npx microlink.io phones https://www.mit.edu/contact/ --country=US --country=ES
 npx microlink.io search "best coffee" --limit 10 --location es
 npx microlink.io search "the matrix" --markdown --page 2
@@ -758,6 +796,8 @@ Page content that Microlink returns (markdown, text, HTML, metadata, function ou
 Tool names are `microlink_<method>` (`screenshot` → `microlink_screenshot`). Arguments are the options in this file. From `@microlink/mcp` 3.0.0, the fields of a page have no tool of their own: ask `microlink_extract` for all of them in one call, each as `true`: `emails`, `phones` (or `{ country: ['US', 'ES'] }` to also find local numbers, from 3.3.0), `links`, `images`, `videos`, `audios`, `text`, `html`, `video`, `audio`, `network` (a URL pattern or a list of them, from 3.4.0), `logo` (or `{ square }`), `embed` (or `{ maxWidth, maxHeight }`), and `insights: { technologies: true, lighthouse: false }` for the technologies. `selector`, `selectorAll`, `attr` and `type` for one of them go in a `data` rule. When `microlink_extract` has no `emails` option, the server is older: use the tool named after each field. Booleans accept `"true"` / `"false"`. Objects accept JSON strings. `screenshot`, `pdf`, and insights accept `true` or an object; `{}` is `true`.
 
 Pages of a known site have their own tool, with an `action` and a `url` (some actions also take a handle, an id or `owner/repo`): `microlink_x`, `microlink_instagram`, `microlink_youtube`, `microlink_tiktok`, `microlink_facebook`, `microlink_amazon`, `microlink_linkedin`, `microlink_substack`, `microlink_spotify`, `microlink_github`. `microlink_seo` audits a page, or a site from its sitemaps (from the start page's links when they list none): pass its `next` back as `cursor` until it is `null`, and report any `skippedSitemaps`, and any sitemap with a `problem`, as not audited, except a `guessedSitemap` that answers 404: the site has none there. A `truncated` result lost pages: repeat that call with a lower `limit` before using its `next`, and if it is still truncated at `limit: 1`, report the audit as partial and go on with `next`. Every `microlink_seo` action, and `tweet`, `tweets` and `profile` of `microlink_x`, need a paid plan. To only list the pages of a site, call `microlink_sitemap` (from 4.0.0; on an older server, `microlink_seo` with `action: sitemap`). It takes `url`, `include`, `exclude`, `subdomains`, `limit` (100 by default) and `cursor`: while the answer has a `cursor`, there are more pages, and with `pagesTruncated: true` do what its `hint` says: repeat the call with a lower `limit`, or read the list from code when none can fit. If you can do neither, say that pages are missing. When `source` is `links`, no sitemap could be read and the pages are only the links of the page at `url`: say that the site can have more, even when `errors` is empty. When `errors` is not empty, say that pages can be missing. An entry with a `code` that ends in `TIMEOUT` means that the `cursor` can skip pages: do what `hint` says before you follow it. When the `total` of a next answer is under half of the highest one so far, the site blocked or failed that call: repeat it once with `force: true`, and keep the answer with the higher `total`. `microlink_load_metrics` measures how a page loads. In code, the same calls are `runRecipe(client, site, action, input, options)` from `microlink.io/recipes`; an audit continues with `{ cursor: result.next }` as `options`.
+
+To read many pages of a site, call `microlink_crawl` (from 4.1.0) once instead of one call per page: `limit` is required, and `markdown: true` or `data` say what to read. It answers `status: "pending"`: do what `hint` says, repeat the call with `start: false` and nothing else changed until `status` is `"ended"`, then follow `cursor`. Each page and each call is one request. On an older server, use `crawl` of `microlink.io`.
 
 `microlink_function` takes `code` as a source string (`"async ({ page }) => page.title()"`). `microlink_search` takes `query` and requires a key. `microlink_function` requires a key too; the free one works. `microlink_docs({ product })` returns this same reference; do not call it to discover options you already have here.
 

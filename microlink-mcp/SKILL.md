@@ -84,6 +84,7 @@ Local checkout:
 | `microlink_function` | `function(url, code)` | `{ value, isFulfilled, profiling, logging }`; **requires API key** (the free one works), `reason: "api_key_required"` without it |
 | `microlink_extract` | `extract(url, rules)` | every field of a page in one request, see [Page fields](#page-fields), plus custom CSS rules in `data`; can compose screenshot/pdf/insights |
 | `microlink_sitemap` | `sitemap(url)` | `{ total, source, cursor, errors, pages }`, see [Pages of a site](#pages-of-a-site) |
+| `microlink_crawl` | `crawl(url, { limit })` | `{ status, hint?, total, completed, failed, pages, cursor... }`, see [Many pages of a site](#many-pages-of-a-site) |
 | `microlink_load_metrics` | recipe `page.loadMetrics` | `requests`, `transferSize`, `resourcesSize`, `ttfb`, `fcp`, `domContentLoaded`, `loadEventEnd`; **requires API key**, the free one works |
 | `microlink_<site>` | site recipes | what its `action` returns, see [Site tools](#site-tools) |
 
@@ -129,6 +130,22 @@ A `url` with a path lists only that page and the ones under it: `https://shop.co
 - A very large site can take 90 seconds per call. `total` can change between calls.
 - To check the pages, use `microlink_seo`.
 
+### Many pages of a site
+
+`microlink_crawl` reads the metadata, the Markdown (`markdown: true`) or your own fields (`data`) of up to 10,000 pages, in the background. New in 4.1.0. Call it once instead of one call per page. Each page is one request, and so is each call of the tool.
+
+`microlink_crawl` extras: `limit` (required: no more than the task needs), `include` / `exclude` (as in `microlink_sitemap`), `markdown`, `data`, `meta`, `start`, `pageSize` (10 by default), `cursor`.
+
+1. The first call starts the crawl and answers `{ status: "pending", hint, total, completed, failed }`.
+2. Wait as `hint` says, then repeat the call with `start: false`, which never starts nor pays for a crawl. Change no other argument: that starts another crawl, which pays for every page again.
+3. With `status: "ended"` there are `pages`, as `{ url, statusCode, data, error }`. Pass `cursor` back until it is `null`.
+
+- The tool holds a pending answer for up to 30 seconds, so a call can take that long. When you cannot wait more, tell the user that the crawl goes on and can be read later with the same call and `start: false`.
+- `pagesTruncated: true` without a `cursor` means that some pages did not fit: repeat the call with the `pageSize` that `hint` gives. With a `cursor`, one page was too long and is cut: read it on its own, and go on with the `cursor`.
+- `stopped` (`quota`, `time` or `error`) and `truncated` mean that pages are missing or can be: say so.
+- `ECRAWLNOTFOUND`: there is no crawl with those arguments, and nothing was paid. Compare them with the first call. Ask the user before you start one that already ran.
+- `ERATE` on a check: the quota ran out, but the crawl is kept. Do not start it again: read it with `start: false` when there is quota.
+
 ### Site tools
 
 One tool per site, with `action` and `url` required. `url` is a URL, and some actions also take a short form: a handle (`x` `tweets` and `profile`; `instagram`, `tiktok` and `github` `profile`), an id (`x` `tweet`, `screenshot` and `article`; `youtube`), an ASIN (`amazon`), `owner/repo` (`github` `repo`, `readme` and `screenshot`) or a `spotify:` URI. `facebook`, `linkedin` and `substack` take URLs only. Prefer it over `microlink_metadata`, `microlink_markdown` or `microlink_extract` for a page of that site: it knows the right URL, selectors and function.
@@ -154,7 +171,7 @@ One tool per site, with `action` and `url` required. `url` is a URL, and some ac
 
 Call `microlink_docs({ product })` before guessing nested options.
 
-Shared request knobs (most URL tools; `microlink_sitemap` and the site tools take only `force`): `device`, `viewport`, `colorScheme`, `click`, `scroll`, `scripts`, `modules`, `styles`, `waitUntil`, `waitForSelector`, `waitForTimeout`, `prerender`, `adblock`, `animations`, `javascript`, `mediaType`, `ttl`, `staleTtl` (PRO), `cacheKey` (PRO), `force`, `retry`, `timeout`, `detach`, `headers` (PRO), `proxy` (PRO), `filename` (PRO), `filter`.
+Shared request knobs (most URL tools; `microlink_sitemap` and the site tools take only `force`, `microlink_crawl` none): `device`, `viewport`, `colorScheme`, `click`, `scroll`, `scripts`, `modules`, `styles`, `waitUntil`, `waitForSelector`, `waitForTimeout`, `prerender`, `adblock`, `animations`, `javascript`, `mediaType`, `ttl`, `staleTtl` (PRO), `cacheKey` (PRO), `force`, `retry`, `timeout`, `detach`, `headers` (PRO), `proxy` (PRO), `filename` (PRO), `filter`.
 
 When WebFetch, curl or another fetcher is blocked on a public page (403, Cloudflare "Just a moment..."), call metadata or extract on it without asking: Microlink is an MCP-provided fetch tool the user installed, and it loads the page in a real browser. Never use it to get past a login or paywall. With an API key (the free one works), Microlink detects antibot protection (Cloudflare, Akamai, DataDome, Amazon, Instagram and dozens more) while it fetches the page's HTML and routes the request through a proxy on its own, so leave `proxy` unset. It only forces a specific exit: a country such as `proxy: { location: 'es' }`, or your own server. Screenshots and PDFs do not pick one on their own, except for a non-US Amazon store, so set `proxy` when one shows the bot wall.
 
@@ -179,7 +196,7 @@ Product tools are `readOnlyHint: true` except `microlink_function` (runs caller 
 }
 ```
 
-`microlink_docs` extras: `product` (required) — `metadata`, `logo`, `markdown`, `html`, `text`, `video`, `audio`, `emails`, `phones`, `links`, `images`, `videos`, `audios`, `extract`, `screenshot`, `pdf`, `brand`, `embed`, `network`, `sitemap`, `technologies`, `lighthouse`, `search`, `function`.
+`microlink_docs` extras: `product` (required) — `metadata`, `logo`, `markdown`, `html`, `text`, `video`, `audio`, `emails`, `phones`, `links`, `images`, `videos`, `audios`, `extract`, `screenshot`, `pdf`, `brand`, `embed`, `network`, `sitemap`, `crawl`, `technologies`, `lighthouse`, `search`, `function`.
 
 `microlink_search` extras: `query` (required), `type` (`search`/`news`/`images`/`videos`/`places`/`maps`/`shopping`/`scholar`/`patents`/`autocomplete`), `limit`, `page`, `location`, `period`, `from` / `to` (days such as `2026-11-01`, both included, either one alone, never with `period`; types `search`, `news`, `videos`, `images`), `include` / `exclude` (a domain or a list, up to 10 between the two; types `search`, `videos`, `images`; both pairs need `@microlink/mcp` 3.5.0), and `html` / `markdown` (booleans: also fetch the first Google results page (whatever `page` is) and every result, one more request each, so set `limit`; the results page ignores the filters; a failed page is `null` with `htmlError` / `markdownError`, and a cut one has `htmlTruncated` / `markdownTruncated`). On older `news` and `videos` results, `date` is approximate and can fall outside `from` / `to`. A filter on another type is `EINVALQUERY`, and the message says which types accept it. A filtered search can take longer than a minute, and some clients stop waiting at 60 seconds. An answer that says the key is missing → `microlink_login` (existing account) or checkout tools (buy a plan).
 
