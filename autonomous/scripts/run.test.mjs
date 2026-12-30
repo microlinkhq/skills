@@ -153,9 +153,10 @@ const setup = (t, { remote = 'git@gitlab.com:acme/api.git' } = {}) => {
   }
   const calls = () => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
   const state = () => (existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, 'utf8')) : null)
-  const setState = value => {
+  const setState = ({ review, ...value }) => {
     mkdirSync(join(stateFile, '..'), { recursive: true })
-    writeFileSync(stateFile, JSON.stringify({ review: null, stopped: null, reviews: {}, ...value }))
+    const running = review === undefined ? {} : { running: review ? { [review.url]: review } : {} }
+    writeFileSync(stateFile, JSON.stringify({ stopped: null, reviews: {}, ...value, ...running }))
   }
   const reviewTree = join(root, 'review-5')
   const onPullRequest = ({ head = 'feature', issue = 3 } = {}) => {
@@ -168,6 +169,8 @@ const setup = (t, { remote = 'git@gitlab.com:acme/api.git' } = {}) => {
   }
   return { tree, home, bin, git, run, calls, state, setState, onPullRequest, reviewTree }
 }
+
+const onlyReview = state => Object.values(state?.running ?? {})[0] ?? null
 
 const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -240,10 +243,12 @@ test('next says when GitHub may have cut either list short', t => {
   assert.equal(run(['next'], { ...user, 'gh issue list': { stdout: [] }, 'gh pr list': { stdout: items } }).json.truncated, true)
 })
 
-test('next refuses while a review runs, while a stopped one waits, and on a dirty tree', t => {
+test('next refuses while a review runs in this checkout, while a stopped one waits, and on a dirty tree', t => {
   const { run, setState, tree } = setup(t)
   setState({ review: { ...RUNNING, startedAt: Date.now() } })
   assert.match(run(['next'], GITLAB_NEXT).stderr, /review of .*merge_requests\/5 is still running/)
+  setState({ review: { ...RUNNING, tree: realpathSync(tree), startedAt: Date.now() } })
+  assert.match(run(['next'], GITLAB_NEXT).stderr, /still running in this checkout/)
   setState({ stopped: { url: MR, forced: true } })
   assert.match(run(['next'], GITLAB_NEXT).stderr, /stopped and was not acted on yet/)
   setState({})
@@ -335,7 +340,7 @@ test('review moves the pull request branch into its own Orca workspace and launc
   const trust = calls().findIndex(call => call[0] === 'grok')
   assert.deepEqual(calls()[trust], ['grok', '--trust', '--cwd', reviewTree, 'models'])
   assert.ok(calls().findIndex(call => call[2] === 'create') < trust && trust < calls().findIndex(call => call[2] === 'launch'))
-  const { review } = state()
+  const review = onlyReview(state())
   assert.deepEqual([review.url, review.tree, review.paneKey, review.terminal, review.pending, review.delivery], [MR, reviewTree, 'tab:leaf', 'term_1', false, 'handed-to-terminal'])
   assert.deepEqual(state().reviews, { [MR]: 1 })
 })
@@ -348,7 +353,7 @@ test('a second review reuses the pull request workspace instead of creating anot
   const again = run(['review', MR], READY_TO_LAUNCH)
   assert.equal(again.status, 0, again.stderr)
   assert.equal(calls().filter(call => call[2] === 'create').length, 1)
-  assert.equal(state().review.tree, reviewTree)
+  assert.equal(onlyReview(state()).tree, reviewTree)
   assert.equal(state().reviews[MR], 2)
 })
 
@@ -364,7 +369,7 @@ test('a new workspace that cannot take the pull request branch is removed, and t
   assert.equal(git('for-each-ref', 'refs/heads/review-5'), '')
   assert.notEqual(git('for-each-ref', 'refs/heads/feature'), '')
   assert.ok(!calls().some(call => call[2] === 'launch'))
-  assert.equal(state().review, null)
+  assert.equal(onlyReview(state()), null)
 })
 
 test('a branch left out of every checkout is put in a new workspace once it matches the pull request', t => {
@@ -373,7 +378,7 @@ test('a branch left out of every checkout is put in a new workspace once it matc
   git('switch', '-q', '--detach')
   const result = run(['review', MR], READY_TO_LAUNCH)
   assert.equal(result.status, 0, result.stderr)
-  assert.equal(state().review.tree, reviewTree)
+  assert.equal(onlyReview(state()).tree, reviewTree)
 })
 
 test('a pull request branch missing locally is restored from the forge before its workspace is made', t => {
@@ -386,7 +391,7 @@ test('a pull request branch missing locally is restored from the forge before it
   assert.equal(execFileSync('git', ['-C', reviewTree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), git('rev-parse', 'origin/feature'))
   assert.notEqual(git('rev-parse', 'origin/feature'), git('rev-parse', 'HEAD'), 'the branch starts from the forge, not from the run checkout')
   assert.equal(upstreamOf(reviewTree), 'origin/feature')
-  assert.equal(state().review.tree, reviewTree)
+  assert.equal(onlyReview(state()).tree, reviewTree)
 })
 
 test('review refuses a pull request check-pr never recorded', t => {
@@ -414,7 +419,7 @@ test('a grok reviewer that cannot trust the checkout is never launched, and noth
   assert.equal(result.status, 1)
   assert.match(result.stderr, /grok cannot trust .+ folder-trust question/)
   assert.ok(!calls().some(call => call[2] === 'launch'))
-  assert.equal(state()?.review ?? null, null)
+  assert.equal(onlyReview(state()), null)
 })
 
 test('a grok reviewer missing from the PATH is named as missing, not as untrusted', t => {
@@ -445,26 +450,26 @@ test('a launch whose reply is lost stays on record, and only a retry by operatio
     'orca agent launch': { stdout: { ok: false, error: { message: 'reply lost', data: { operationId: 'op-7' } } }, code: 1 }
   })
   assert.match(lost.stderr, /retry with --retry-launch op-7, never as a fresh launch/)
-  assert.deepEqual([state().review.pending, state().review.operationId], [true, 'op-7'])
-  assert.match(run(['next'], GITLAB_NEXT).stderr, /still running/)
+  assert.deepEqual([onlyReview(state()).pending, onlyReview(state()).operationId], [true, 'op-7'])
+  assert.match(run(['next'], GITLAB_NEXT).stderr, /launch of the review of .+ is not confirmed/)
   assert.match(run(['review', MR], READY_TO_LAUNCH).stderr, /still running/)
   assert.equal(run(['review-state'], {}).json.state, 'launching')
   const waited = run(['review-wait'], {}).json
   assert.deepEqual([waited.state, waited.next], ['launching', 'run review --retry-launch op-7 with the same url'])
   assert.match(run(['review-stop'], {}).stderr, /may have started a reviewer: run review --retry-launch op-7/)
-  const startedAt = state().review.startedAt
+  const startedAt = onlyReview(state()).startedAt
   const busy = { ...READY_TO_LAUNCH, 'orca agent list': ok({ agents: [{ paneKey: 'x', state: 'working' }] }) }
   const retried = run(['review', MR, '--retry-launch', 'op-7'], busy)
   assert.equal(retried.status, 0, retried.stderr)
   assert.deepEqual(calls().at(-1).slice(-3), ['--retry-launch', 'op-7', '--json'])
   assert.deepEqual(state().reviews, { [MR]: 1 })
-  assert.equal(state().review.startedAt, startedAt)
+  assert.equal(onlyReview(state()).startedAt, startedAt)
 })
 
 test('a retry only resumes the pending launch of the same pull request', t => {
   const { run, setState } = setup(t)
   setState({ review: { url: MR, agent: 'claude', prompt: 'p', startedAt: Date.now(), pending: true, operationId: 'op-7' } })
-  assert.match(run(['review', `${MR.slice(0, -1)}6`, '--retry-launch', 'op-7'], READY_TO_LAUNCH).stderr, /still running/)
+  assert.match(run(['review', `${MR.slice(0, -1)}6`, '--retry-launch', 'op-7'], READY_TO_LAUNCH).stderr, /merge_requests\/6 has no lost launch to retry/)
   assert.match(run(['review', MR, '--retry-launch', 'op-1'], READY_TO_LAUNCH).stderr, /the lost launch of .* is op-7, not op-1: retry with --retry-launch op-7/)
   setState({ review: { ...RUNNING, startedAt: Date.now() } })
   assert.match(run(['review', MR, '--retry-launch', 'op-7'], READY_TO_LAUNCH).stderr, /still running/)
@@ -475,10 +480,10 @@ test('review-stop can abandon a launch Orca no longer knows', t => {
   setState({ review: { url: MR, agent: 'claude', prompt: 'p', startedAt: Date.now(), pending: true, operationId: 'op-7' } })
   const busy = ok({ agents: [{ paneKey: 'tab:leaf', state: 'working', title: 'loop-review' }] })
   assert.match(run(['review-stop', '--abandon-launch'], { 'orca agent list': busy }).stderr, /an agent is working in .* \(loop-review\) and may be the reviewer this launch started/)
-  assert.equal(state().review.pending, true)
+  assert.equal(onlyReview(state()).pending, true)
   const { json } = run(['review-stop', '--abandon-launch'], { 'orca agent list': ok({ agents: [] }) })
   assert.deepEqual([json.forced, json.reviewer], [true, 'launching'])
-  assert.equal(state().review, null)
+  assert.equal(onlyReview(state()), null)
 })
 
 const ORPHAN = { url: MR, agent: 'claude', prompt: 'p', pending: true }
@@ -488,12 +493,12 @@ test('a launch without a pane stays on record and is never relaunched while a re
   onPullRequest()
   const noPane = run(['review', MR], { ...READY_TO_LAUNCH, 'orca agent launch': ok({ outcome: { kind: 'terminal' }, prompt: { outcome: 'handed-to-terminal' } }) })
   assert.match(noPane.stderr, /did not return the reviewer pane and terminal/)
-  assert.equal(state().review.pending, true)
+  assert.equal(onlyReview(state()).pending, true)
   const nobody = { 'orca agent list': ok({ agents: [] }) }
   const waiting = run(['review-wait', '--max-seconds', '0'], nobody).json
   assert.deepEqual([waiting.state, waiting.final], ['launching', false])
   const lookedIn = calls().filter(call => call[2] === 'list' && call[3] === '--worktree').at(-1)
-  assert.equal(lookedIn[4], `path:${state().review.tree}`, 'an orphan is looked for in the pull request workspace')
+  assert.equal(lookedIn[4], `path:${onlyReview(state()).tree}`, 'an orphan is looked for in the pull request workspace')
   assert.match(run(['review-stop'], nobody).stderr, /may still be starting: run review-wait/)
   setState({ review: { ...ORPHAN, startedAt: Date.now() - 6 * 60 * 1000 } })
   const failed = run(['review-wait'], nobody).json
@@ -513,7 +518,7 @@ test('a launch without a pane, recorded before reviews had their own workspace, 
   }
   const adopted = run(['review-wait', '--max-seconds', '0'], replies).json
   assert.deepEqual([adopted.state, adopted.terminal], ['working', 'term_9'])
-  assert.deepEqual([state().review.pending, state().review.paneKey, state().review.terminal, state().review.adopted], [false, 'tab:leaf', 'term_9', true])
+  assert.deepEqual([onlyReview(state()).pending, onlyReview(state()).paneKey, onlyReview(state()).terminal, onlyReview(state()).adopted], [false, 'tab:leaf', 'term_9', true])
 })
 
 test('a launch without a pane stops the run when several agents turn up', t => {
@@ -531,7 +536,7 @@ test('a prompt Orca did not deliver closes the tab and does not count as a revie
   const result = run(['review', MR], { ...READY_TO_LAUNCH, 'orca agent launch': launched('not-delivered'), 'orca terminal close': ok({}) })
   assert.match(result.stderr, /prompt was not delivered \(not-delivered\); its tab was closed/)
   assert.deepEqual(calls().at(-1), ['orca', 'terminal', 'close', '--terminal', 'term_1', '--tab', '--json'])
-  assert.deepEqual([state().review, state().reviews[MR]], [null, 0])
+  assert.deepEqual([onlyReview(state()), state().reviews[MR]], [null, 0])
 })
 
 test('an unconfirmed prompt is recorded and watched like any other', t => {
@@ -539,7 +544,7 @@ test('an unconfirmed prompt is recorded and watched like any other', t => {
   onPullRequest()
   const result = run(['review', MR], { ...READY_TO_LAUNCH, 'orca agent launch': launched('unconfirmed') })
   assert.equal(result.status, 0, result.stderr)
-  assert.equal(state().review.delivery, 'unconfirmed')
+  assert.equal(onlyReview(state()).delivery, 'unconfirmed')
 })
 
 test('review refuses while another agent is busy where the branch is checked out, before moving it, but not because of itself', t => {
@@ -601,15 +606,15 @@ test('review-wait rides out a short Orca outage across calls, and remembers when
   const blip = run(['review-wait', '--max-seconds', '0'], ORCA_DOWN).json
   assert.deepEqual([blip.state, blip.final], ['unreachable', false])
   assert.match(blip.error, /did not reply with JSON: Orca is restarting/)
-  const since = state().review.failingSince
+  const since = onlyReview(state()).failingSince
   assert.ok(since > 0)
   run(['review-wait', '--max-seconds', '0'], ORCA_DOWN)
-  assert.equal(state().review.failingSince, since)
+  assert.equal(onlyReview(state()).failingSince, since)
 })
 
 test('review-wait gives up once Orca has failed for five minutes, or past the time limit', t => {
   const { run, setState } = setup(t)
-  setState({ review: { ...RUNNING, startedAt: Date.now(), failingSince: Date.now() - 5 * 60 * 1000 } })
+  setState({ review: { ...RUNNING, startedAt: Date.now(), failingSince: Date.now() - 5 * 60 * 1000, failedAt: Date.now() - 60 * 1000 } })
   assert.deepEqual(run(['review-wait'], ORCA_DOWN).json.final, true)
   setState({ review: { ...RUNNING, startedAt: Date.now() - 8 * 60 * 60 * 1000 - 1000 } })
   assert.deepEqual(run(['review-wait'], ORCA_DOWN).json.final, true)
@@ -620,7 +625,7 @@ test('review-wait clears the outage once Orca answers again', t => {
   setState({ review: { ...RUNNING, startedAt: Date.now(), failingSince: Date.now() - 60 * 1000 } })
   const back = run(['review-wait', '--max-seconds', '0'], { 'orca agent list': reviewer('working'), 'orca terminal show': ALIVE }).json
   assert.equal(back.state, 'working')
-  assert.equal(state().review.failingSince, undefined)
+  assert.equal(onlyReview(state()).failingSince, undefined)
 })
 
 test('review-wait and review-state say when no review is on record', t => {
@@ -653,14 +658,14 @@ test('review-stop reads the pane before closing it and keeps the verdict until r
   assert.ok(orcaCalls.indexOf('read') < orcaCalls.indexOf('close'), orcaCalls.join(' '))
   const close = calls().find(call => call[0] === 'orca' && call[2] === 'close')
   assert.equal(close[close.indexOf('--terminal') + 1], 'term_after_restart')
-  assert.equal(state().review, null)
+  assert.equal(onlyReview(state()), null)
   assert.equal(state().stopped.url, MR)
   assert.equal(run(['review-state'], {}).json.state, 'stopped')
   writeFileSync(join(tree, 'leftover.js'), 'x')
   assert.match(run(['review-done'], {}).stderr, /has uncommitted changes/)
   rmSync(join(tree, 'leftover.js'))
   assert.deepEqual(doneSummary(run(['review-done'], {}).json), { url: MR, done: true, reviewed: false })
-  assert.deepEqual([state().review, state().stopped, state().reviews], [null, null, { [MR]: 1 }])
+  assert.deepEqual([onlyReview(state()), state().stopped, state().reviews], [null, null, { [MR]: 1 }])
 })
 
 test('review-stop counts a finished review as not forced, and a vanished reviewer as forced', t => {
@@ -739,7 +744,7 @@ test('a pull request workspace deleted by hand is never confused with the run ch
   rmSync(join(tree, 'next-issue.js'))
   const again = run(['review', MR], READY_TO_LAUNCH)
   assert.equal(again.status, 0, again.stderr)
-  assert.equal(state().review.tree, reviewTree)
+  assert.equal(onlyReview(state()).tree, reviewTree)
   assert.ok(existsSync(reviewTree), 'a pruned workspace is made again')
 })
 
@@ -786,7 +791,7 @@ test('a branch checked out in a worktree this run did not make is never reviewed
   assert.ok(!calls().some(call => call[2] === 'create' || call[2] === 'launch'))
   assert.equal(existsSync(join(git('rev-parse', '--git-common-dir'), 'worktrees', 'person', 'autonomous')), false, 'no marker is left in a checkout the run does not own')
   assert.equal(run(['review-state'], {}, {}, own).status, 0)
-  assert.equal(state().review, null)
+  assert.equal(onlyReview(state()), null)
 })
 
 test('a review workspace moved off the pull request branch is named, never made a second time', t => {
@@ -804,7 +809,7 @@ test('a review workspace the state lost track of is found again by its marker', 
   setState({ ...state(), review: null, pullRequests: { [MR]: record } })
   assert.equal(run(['review', MR], READY_TO_LAUNCH).status, 0)
   assert.equal(calls().filter(call => call[2] === 'create').length, 1)
-  assert.equal(state().review.tree, reviewTree)
+  assert.equal(onlyReview(state()).tree, reviewTree)
 })
 
 test('a git operation in progress in the run checkout stops review before anything moves, even on a detached HEAD', t => {
@@ -849,7 +854,7 @@ test('a workspace Orca made though its reply was lost is taken up by the next re
   const again = run(['review', MR], READY_TO_LAUNCH)
   assert.equal(again.status, 0, again.stderr)
   assert.equal(calls().filter(call => call[2] === 'create').length, 1)
-  assert.deepEqual([state().review.tree, state().pullRequests[MR].workspace, state().pullRequests[MR].creating], [reviewTree, reviewTree, undefined])
+  assert.deepEqual([onlyReview(state()).tree, state().pullRequests[MR].workspace, state().pullRequests[MR].creating], [reviewTree, reviewTree, undefined])
   assert.equal(upstreamOf(reviewTree), 'origin/feature')
   assert.equal(git('for-each-ref', 'refs/heads/review-5'), '', 'Orca\'s own branch is deleted once the workspace is on the pull request branch')
 })
@@ -863,7 +868,7 @@ test('check-pr between a lost create and the next review keeps what the run know
   const again = run(['review', MR], READY_TO_LAUNCH)
   assert.equal(again.status, 0, again.stderr)
   assert.equal(calls().filter(call => call[2] === 'create').length, 1)
-  assert.equal(state().review.tree, reviewTree)
+  assert.equal(onlyReview(state()).tree, reviewTree)
   setState({ ...state(), review: null })
   assert.equal(run(['check-pr', MR, '3'], checkPrReplies({ sha: git('rev-parse', 'fix') })).status, 0)
   assert.equal(state().pullRequests[MR].workspace, reviewTree)
@@ -1251,7 +1256,7 @@ test('an unfinished workspace already switched onto the pull request branch is f
   sub('switch', '-q', 'feature')
   const again = run(['review', MR], READY_TO_LAUNCH)
   assert.equal(again.status, 0, again.stderr)
-  assert.equal(state().review.tree, reviewTree)
+  assert.equal(onlyReview(state()).tree, reviewTree)
   assert.equal(calls().filter(call => call[2] === 'create').length, 1)
   assert.notEqual(git('for-each-ref', 'refs/heads/review-5'), '', 'a branch the run cannot prove is Orca\'s is left alone')
 })
@@ -1283,7 +1288,7 @@ test('without the record of an asked-for workspace, an unmarked one under the sa
   const again = run(['review', MR], READY_TO_LAUNCH)
   assert.equal(again.status, 0, again.stderr)
   assert.equal(calls().filter(call => call[2] === 'create').length, 2)
-  assert.notEqual(state().review.tree, reviewTree)
+  assert.notEqual(onlyReview(state()).tree, reviewTree)
 })
 
 test('a locked worktree whose folder is gone does not block a first review', t => {
@@ -1319,8 +1324,8 @@ test('a recorded workspace that is locked and whose folder is gone is not used, 
   git('worktree', 'unlock', reviewTree)
   const again = run(['review', MR], READY_TO_LAUNCH)
   assert.equal(again.status, 0, again.stderr)
-  assert.equal(state().pullRequests[MR].workspace, state().review.tree)
-  assert.ok(existsSync(state().review.tree))
+  assert.equal(state().pullRequests[MR].workspace, onlyReview(state()).tree)
+  assert.ok(existsSync(onlyReview(state()).tree))
   assert.equal(launches(), launched + 1)
 })
 
@@ -1340,7 +1345,7 @@ test('an unfinished workspace deleted by hand is made again, not used', t => {
   const again = run(['review', MR], READY_TO_LAUNCH)
   assert.equal(again.status, 0, again.stderr)
   assert.equal(calls().filter(call => call[2] === 'create').length, 2)
-  assert.ok(existsSync(state().review.tree))
+  assert.ok(existsSync(onlyReview(state()).tree))
 })
 
 test('several unfinished workspaces under one name are refused, not guessed between', t => {
@@ -1404,9 +1409,9 @@ test('a create reply without the new workspace is reported in one line', t => {
 
 test('a retried launch goes to the pull request workspace on record', t => {
   const { run, calls, state, reviewTree } = lostLaunch(t, { agents: [{ paneKey: 'earlier:reviewer', state: 'done' }] })
-  assert.equal(state().review.tree, reviewTree)
+  assert.equal(onlyReview(state()).tree, reviewTree)
   assert.equal(run(['review', MR, '--retry-launch', 'op-7'], READY_TO_LAUNCH).status, 0)
-  assert.deepEqual(state().review.knownPanes, ['earlier:reviewer'], 'a retry keeps the panes that were there before the first launch')
+  assert.deepEqual(onlyReview(state()).knownPanes, ['earlier:reviewer'], 'a retry keeps the panes that were there before the first launch')
   const launches = calls().filter(call => call[2] === 'launch')
   assert.deepEqual(launches.map(call => call[6]), [`path:${reviewTree}`, `path:${reviewTree}`])
 })
@@ -1414,12 +1419,12 @@ test('a retried launch goes to the pull request workspace on record', t => {
 test('a lost launch never adopts or waits on an agent that was in the pull request workspace before it', t => {
   const earlier = { paneKey: 'earlier:reviewer', state: 'done', title: 'Grok' }
   const { run, tree, reviewTree, state } = lostLaunch(t, { agents: [earlier], launch: NO_PANE, error: /did not return the reviewer pane/ })
-  assert.deepEqual(state().review.knownPanes, ['earlier:reviewer'])
+  assert.deepEqual(onlyReview(state()).knownPanes, ['earlier:reviewer'])
   const talking = ok({ agents: [{ ...earlier, state: 'working' }] })
   const replies = { [`orca agent list --worktree path:${reviewTree}`]: talking, [`orca agent list --worktree path:${tree}`]: ok({ agents: [] }) }
   const waited = run(['review-wait', '--max-seconds', '0'], replies).json
   assert.deepEqual([waited.state, waited.final], ['launching', false])
-  assert.equal(state().review.adopted, undefined)
+  assert.equal(onlyReview(state()).adopted, undefined)
   const abandoned = run(['review-stop', '--abandon-launch'], replies)
   assert.equal(abandoned.status, 0, abandoned.stderr)
 })
@@ -1501,7 +1506,7 @@ test('save-leftovers refuses while the reviewer may still be writing', t => {
   const { run, setState, tree } = setup(t)
   setState({ review: { ...RUNNING, startedAt: Date.now() } })
   writeFileSync(join(tree, 'x.js'), 'x')
-  assert.match(run(['save-leftovers'], {}).stderr, /still running: stop it first/)
+  assert.match(run(['save-leftovers'], {}).stderr, /still running in this checkout/)
 })
 
 const GITLAB_WITH_OPEN = (mrs, closes = {}, branch = 'main') => ({
@@ -1552,7 +1557,7 @@ test('check-pr records the pull request, review-done marks a clean DONE reviewed
   assert.equal(state().pullRequests[MR].reviewed, true)
   setState({ ...state(), review: RUNNING })
   assert.match(run(['settle', MR], {}).stderr, /still running/)
-  assert.match(run(['check-pr', MR, '3'], replies).stderr, /still running: wait for it before checking/)
+  assert.match(run(['check-pr', MR, '3'], replies).stderr, /still running: run review-wait/)
   setState({ ...state(), review: null, pullRequests: { [MR]: { issue: 3, reviewed: false } }, stopped: { url: MR, forced: false, status: 'BLOCKED' } })
   assert.equal(run(['review-done'], {}).json.reviewed, false)
   assert.deepEqual(run(['settle', `${MR}/`], {}).json, { url: MR, settled: true })
@@ -1623,7 +1628,7 @@ test('scope replaces the list it stored and keeps the rest of the run', t => {
   const { run, setState, state } = setup(t)
   const kept = {
     current: { issue: 4, pickedAt: 1 },
-    review: { url: MR },
+    running: { [MR]: { url: MR } },
     stopped: { url: MR, forced: true },
     reviews: { [MR]: 1 },
     pullRequests: { [MR]: { issue: 4, reviewed: false } },
@@ -1698,7 +1703,7 @@ test('state a resolve-issues run left behind carries over, in the checkout and i
 
 test('setting a goal over a run keeps its records, and only the same goal keeps its units', t => {
   const { run, setState, state } = setup(t)
-  const kept = { review: { url: MR }, stopped: { url: MR }, reviews: { [MR]: 1 }, pullRequests: { [MR]: { issue: 4, reviewed: false } } }
+  const kept = { running: { [MR]: { url: MR } }, stopped: { url: MR }, reviews: { [MR]: 1 }, pullRequests: { [MR]: { issue: 4, reviewed: false } } }
   setState({ ...kept, scope: [4], goal: { text: 'old', doneWhen: 'd', refills: 3 } })
   assert.deepEqual(run(['goal', 'old', '--done-when', 'd'], GITLAB_NEXT).json.scope, [4])
   assert.equal(state().goal.refills, undefined)
@@ -1936,7 +1941,7 @@ test('a launch without a pane keeps waiting when the busy agent has no terminal 
     'orca terminal list': ok({ terminals: [{ handle: 'term_other', tabId: 'tab', leafId: 'other' }] })
   }).json
   assert.deepEqual([result.state, result.final], ['launching', false])
-  assert.equal(state().review.pending, true)
+  assert.equal(onlyReview(state()).pending, true)
 })
 
 test('save-leftovers keeps a staged version that the working tree changed again', t => {
@@ -1997,7 +2002,7 @@ test('review invokes loop-review with the sigil of the reviewer it launches', t 
   const { run, state, onPullRequest } = setup(t)
   onPullRequest()
   run(['review', MR, '--agent', 'codex'], { ...READY_TO_LAUNCH, 'orca agent installed': ok({ agents: [{ id: 'codex' }] }) })
-  assert.match(state().review.prompt, /^\$acme-loop-review /)
+  assert.match(onlyReview(state()).prompt, /^\$acme-loop-review /)
 })
 
 test('check-pr and review refuse a pull request of another repository', t => {
@@ -2046,9 +2051,9 @@ test('a retried launch keeps the operation id until Orca answers', t => {
   setState({ ...state(), review: { url: MR, agent: 'claude', prompt: 'p', startedAt: 1, pending: true, operationId: 'op-7' }, reviews: { [MR]: 1 } })
   const failed = run(['review', MR, '--retry-launch', 'op-7'], { ...READY_TO_LAUNCH, 'orca agent launch': { stdout: 'Orca crashed', code: 1 } })
   assert.equal(failed.status, 1)
-  assert.equal(state().review.operationId, 'op-7')
+  assert.equal(onlyReview(state()).operationId, 'op-7')
   run(['review', MR, '--retry-launch', 'op-7'], READY_TO_LAUNCH)
-  assert.deepEqual([state().review.pending, state().review.operationId], [false, undefined])
+  assert.deepEqual([onlyReview(state()).pending, onlyReview(state()).operationId], [false, undefined])
 })
 
 test('a successful launch resets the count of failed launches', t => {
@@ -2071,7 +2076,7 @@ test('a prompt Orca did not deliver keeps the reviewer on record when its tab wi
   onPullRequest()
   const result = run(['review', MR], { ...READY_TO_LAUNCH, 'orca agent launch': launched('not-delivered'), 'orca terminal close': { stdout: { ok: false, error: { message: 'busy' } }, code: 1 } })
   assert.match(result.stderr, /terminal close failed: busy/)
-  assert.deepEqual([state().review.terminal, state().review.pending, state().reviews[MR]], ['term_1', false, 1])
+  assert.deepEqual([onlyReview(state()).terminal, onlyReview(state()).pending, state().reviews[MR]], ['term_1', false, 1])
 })
 
 test('review-stop records a reviewer stopped at the time limit as timedOut', t => {
@@ -2539,7 +2544,7 @@ test('a git hook that leaves files after the switch stops the review, and the wo
   rmSync(join(reviewTree, 'hooked.txt'))
   const again = run(['review', MR], READY_TO_LAUNCH)
   assert.equal(again.status, 0, again.stderr)
-  assert.equal(state().review.tree, reviewTree)
+  assert.equal(onlyReview(state()).tree, reviewTree)
   assert.equal(calls().filter(call => call[2] === 'create').length, 1)
 })
 
@@ -2563,7 +2568,7 @@ test('an Orca workspace that had the review name before the create is never take
   assert.deepEqual(state().pullRequests[MR].preexisting, [theirs])
   const again = run(['review', MR], READY_TO_LAUNCH)
   assert.equal(again.status, 0, again.stderr)
-  assert.notEqual(state().review.tree, theirs)
+  assert.notEqual(onlyReview(state()).tree, theirs)
   assert.equal(execFileSync('git', ['-C', theirs, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim(), 'review-5')
   assert.equal(calls().filter(call => call[2] === 'create').length, 2)
   assert.equal(state().pullRequests[MR].preexisting, undefined)
@@ -2632,7 +2637,7 @@ test('a broken checkout elsewhere in the repository never blocks finding the rev
   writeFileSync(join(broken, '.git'), 'gitdir: /nowhere\n')
   const again = run(['review', MR], READY_TO_LAUNCH)
   assert.equal(again.status, 0, again.stderr)
-  assert.equal(state().review.tree, reviewTree)
+  assert.equal(onlyReview(state()).tree, reviewTree)
   assert.equal(calls().filter(call => call[2] === 'create').length, 1)
 })
 
@@ -2646,7 +2651,7 @@ test('a review workspace git records by a relative path is still found by its ma
   setState({ ...state(), review: null, pullRequests: { [MR]: { ...state().pullRequests[MR], workspace: undefined } } })
   const again = run(['review', MR], READY_TO_LAUNCH)
   assert.equal(again.status, 0, again.stderr)
-  assert.equal(state().review.tree, reviewTree)
+  assert.equal(onlyReview(state()).tree, reviewTree)
   assert.equal(calls().filter(call => call[2] === 'create').length, 1)
 })
 
@@ -2674,7 +2679,7 @@ test('a reused review workspace is nested under the run checkout, and a failed n
   const refused = { stdout: { ok: false, error: { code: 'not_found', message: 'not_found' } }, code: 1 }
   const third = run(['review', MR], { ...READY_TO_LAUNCH, 'orca worktree set': refused })
   assert.equal(third.status, 0, third.stderr)
-  assert.equal(state().review.tree, reviewTree)
+  assert.equal(onlyReview(state()).tree, reviewTree)
 })
 
 test('a workspace taken up after a lost create is nested under the run checkout', t => {
@@ -2743,7 +2748,7 @@ test('review-upstream launches loop-review in the workspace of another repositor
   assert.deepEqual(calls().find(call => call[1] === 'worktree' && call[2] === 'show').slice(3), ['--worktree', `path:${workspace}`, '--json'])
   assert.ok(!calls().some(call => call[2] === 'create'), 'the fix workspace is the review workspace')
   const saved = state()
-  assert.equal(saved.review, null, 'an upstream review never holds the run')
+  assert.equal(onlyReview(saved), null, 'an upstream review never holds the run')
   assert.deepEqual([saved.upstream[UPSTREAM].workspace, saved.upstream[UPSTREAM].paneKey, saved.upstream[UPSTREAM].terminal], [workspace, 'tab:leaf', 'term_1'])
   assert.deepEqual(run(['upstream'], UPSTREAM_READY).json, { upstream: [{ url: UPSTREAM, ...saved.upstream[UPSTREAM], state: 'OPEN' }] })
 })
@@ -2991,4 +2996,230 @@ test('upstream keeps a lost launch of a merged pull request on record, so it can
   assert.equal(retried.status, 0, retried.stderr)
   run(['upstream'], merged)
   assert.equal(state().upstream[UPSTREAM], undefined)
+})
+
+const OTHER_MR = 'https://gitlab.com/acme/api/-/merge_requests/6'
+const THIRD_MR = 'https://gitlab.com/acme/api/-/merge_requests/7'
+const reviewOf = (url, pane, fields = {}) => ({ ...RUNNING, url, paneKey: pane, terminal: `term_${pane}`, tree: `/reviews/${pane}`, startedAt: Date.now(), ...fields })
+const twoRunning = (a = {}, b = {}) => ({ [MR]: reviewOf(MR, 'a', a), [OTHER_MR]: reviewOf(OTHER_MR, 'b', b) })
+const agentsIn = states => ok({ agents: Object.entries(states).map(([paneKey, state]) => ({ paneKey, state, lastAssistantMessage: null, updatedAt: Date.now() })) })
+const recorded = (issue, fields = {}) => ({ issue, head: `fix-${issue}`, reviewed: false, ...fields })
+
+test('next hands out another issue while a review runs, and never the one under review', t => {
+  const { run, state, setState } = setup(t)
+  setState({ running: { [MR]: reviewOf(MR, 'a') }, pullRequests: { [MR]: recorded(2) } })
+  const { status, json, stderr } = run(['next'], GITLAB_NEXT)
+  assert.equal(status, 0, stderr)
+  assert.equal(json.next.number, 4)
+  assert.deepEqual(json.reviewing, [MR])
+  assert.deepEqual(state().pullRequests[MR], recorded(2), 'a pull request its reviewer just merged stays on record until review-done')
+})
+
+test('next still refuses a pull request nobody reviews while another review runs', t => {
+  const { run, setState } = setup(t)
+  setState({ running: { [MR]: reviewOf(MR, 'a') }, pullRequests: { [MR]: recorded(2), [OTHER_MR]: recorded(4) } })
+  const replies = { ...GITLAB_NEXT, 'glab api --paginate projects/acme%2Fapi/merge_requests': { stdout: [{ iid: 6, web_url: OTHER_MR }] }, 'glab api projects/acme%2Fapi/merge_requests/6/closes_issues': { stdout: [{ iid: 4, project_id: 42 }] } }
+  assert.match(run(['next'], replies).stderr, /merge_requests\/6 \(closes #4\) was opened by this run and is not reviewed yet/)
+})
+
+test('a goal has not run out of units while one is still in review', t => {
+  const { run, state, setState } = setup(t)
+  setState({ scope: [2], goal: { text: 'g', doneWhen: 'd' }, running: { [MR]: reviewOf(MR, 'a') }, pullRequests: { [MR]: recorded(2) } })
+  const { json } = run(['next'], GITLAB_NEXT)
+  assert.deepEqual([json.next, json.reviewing], [null, [MR]])
+  assert.equal(state().goal.drained, undefined)
+})
+
+test('a second review starts beside the first, and a third is refused', t => {
+  const { run, state, setState, onPullRequest } = setup(t)
+  onPullRequest()
+  setState({ ...state(), running: { [OTHER_MR]: reviewOf(OTHER_MR, 'b') } })
+  const second = run(['review', MR], READY_TO_LAUNCH)
+  assert.equal(second.status, 0, second.stderr)
+  assert.deepEqual(Object.keys(state().running).sort(), [MR, OTHER_MR])
+  assert.equal(state().running[OTHER_MR].terminal, 'term_b')
+  assert.match(run(['review', MR], READY_TO_LAUNCH).stderr, /merge_requests\/5 is still running/)
+  setState({ ...state(), running: { [OTHER_MR]: reviewOf(OTHER_MR, 'b'), [THIRD_MR]: reviewOf(THIRD_MR, 'c') } })
+  assert.match(run(['review', MR], READY_TO_LAUNCH).stderr, /2 reviews are running .+ the most a run keeps at once/)
+})
+
+test('review-wait returns the review that finished, whichever it is, and names the ones left', t => {
+  const { run, setState } = setup(t)
+  setState({ running: twoRunning() })
+  const wait = states => run(['review-wait', '--max-seconds', '0'], { 'orca agent list': agentsIn(states), 'orca terminal show': ALIVE }).json
+  assert.deepEqual(wait({ a: 'working', b: 'working' }), { state: 'working', final: false, reviewing: [MR, OTHER_MR] })
+  for (const [states, url, left] of [[{ a: 'waiting', b: 'working' }, MR, OTHER_MR], [{ a: 'working', b: 'waiting' }, OTHER_MR, MR]]) {
+    const finished = wait(states)
+    assert.deepEqual([finished.url, finished.state, finished.final, finished.reviewing], [url, 'waiting', true, [left]])
+  }
+})
+
+test('review-wait keeps an Orca outage on every review it could not read', t => {
+  const { run, state, setState } = setup(t)
+  setState({ running: twoRunning() })
+  run(['review-wait', '--max-seconds', '0'], ORCA_DOWN)
+  assert.deepEqual(Object.values(state().running).map(({ failingSince }) => typeof failingSince), ['number', 'number'])
+  run(['review-wait', '--max-seconds', '0'], { 'orca agent list': agentsIn({ a: 'working', b: 'working' }), 'orca terminal show': ALIVE })
+  assert.deepEqual(Object.values(state().running).map(({ failingSince }) => failingSince), [undefined, undefined])
+})
+
+test('review-stop stops the review it is given, keeps the other, and never drops a verdict', t => {
+  const { run, calls, state, setState } = setup(t)
+  setState({ running: twoRunning() })
+  const replies = { 'orca agent list': agentsIn({ a: 'working', b: 'waiting' }), 'orca terminal show': ALIVE, 'orca terminal list': ok({ terminals: [] }), 'orca terminal read': ok({ terminal: { tail: [] } }), 'orca terminal close': ok({}) }
+  assert.match(run(['review-stop'], replies).stderr, /2 reviews are running: name the one to stop/)
+  assert.match(run(['review-stop', THIRD_MR], replies).stderr, /no review of .+7 is on record/)
+  assert.equal(run(['review-stop', `${OTHER_MR}/`], replies).json.url, OTHER_MR)
+  assert.deepEqual(calls().filter(call => call[2] === 'close').map(call => call[4]), ['term_b'])
+  assert.deepEqual([Object.keys(state().running), state().stopped.url], [[MR], OTHER_MR])
+  assert.match(run(['review-stop', MR], replies).stderr, /merge_requests\/6 is already stopped: act on it/)
+  assert.equal(state().stopped.url, OTHER_MR)
+  const shown = run(['review-state'], replies).json
+  assert.deepEqual([shown.url, shown.state, shown.reviewing], [OTHER_MR, 'stopped', [MR]])
+})
+
+test('settle refuses the pull request under review and settles another', t => {
+  const { run, state, setState } = setup(t)
+  setState({ running: { [MR]: reviewOf(MR, 'a') }, pullRequests: { [MR]: recorded(2), [OTHER_MR]: recorded(4) } })
+  assert.match(run(['settle', MR], {}).stderr, /merge_requests\/5 is still running/)
+  assert.equal(run(['settle', OTHER_MR], {}).status, 0)
+  assert.equal(state().pullRequests[OTHER_MR].reviewed, true)
+})
+
+test('a run saved with its one review in the old format goes on with it', t => {
+  const { tree, run, state } = setup(t)
+  mkdirSync(join(tree, '.git', 'autonomous'))
+  writeFileSync(join(tree, '.git', 'autonomous', 'state.json'), JSON.stringify({ review: reviewOf(MR, 'a'), reviews: { [MR]: 1 }, pullRequests: { [MR]: recorded(2) } }))
+  assert.equal(run(['next'], GITLAB_NEXT).json.next.number, 4)
+  assert.deepEqual([state().review, Object.keys(state().running)], [undefined, [MR]])
+})
+
+test('two short Orca failures far apart are not one long outage', t => {
+  const { run, state, setState } = setup(t)
+  const minutesAgo = minutes => Date.now() - minutes * 60 * 1000
+  const failing = fields => setState({ running: twoRunning({}, fields) })
+  const wait = () => run(['review-wait', '--max-seconds', '0'], ORCA_DOWN).json
+  failing({ failingSince: minutesAgo(30), failedAt: minutesAgo(30) })
+  assert.equal(wait().final, false)
+  assert.ok(state().running[OTHER_MR].failingSince > minutesAgo(1))
+  failing({ failingSince: minutesAgo(6), failedAt: minutesAgo(1) })
+  const outage = wait()
+  assert.deepEqual([outage.url, outage.state, outage.final], [OTHER_MR, 'unreachable', false], 'a blip on one review is waited out before the other ends the wait')
+  setState({ running: twoRunning({ failingSince: minutesAgo(6), failedAt: minutesAgo(1) }, { failingSince: minutesAgo(30), failedAt: minutesAgo(30) }) })
+  const own = wait()
+  assert.deepEqual([own.url, own.final], [MR, false], 'each review keeps its own outage')
+})
+
+test('each review has its own 8 hour cap', t => {
+  const { run, setState } = setup(t)
+  setState({ running: twoRunning({}, { startedAt: Date.now() - 8 * 60 * 60 * 1000 - 5000 }) })
+  const { url, timedOut } = run(['review-wait', '--max-seconds', '0'], { 'orca agent list': agentsIn({ a: 'working', b: 'working' }), 'orca terminal show': ALIVE }).json
+  assert.deepEqual([url, timedOut], [OTHER_MR, true])
+})
+
+test('a finished review is returned before one Orca cannot read', t => {
+  const { run, setState } = setup(t)
+  setState({ running: twoRunning({ failingSince: Date.now() - 6 * 60 * 1000, failedAt: Date.now() - 1000 }) })
+  const replies = { 'orca agent list': agentsIn({ b: 'waiting' }), 'orca terminal show': ALIVE, 'orca terminal show --terminal term_a': ORCA_DOWN['orca agent list'] }
+  const { url, state, reviewing } = run(['review-wait', '--max-seconds', '0'], replies).json
+  assert.deepEqual([url, state, reviewing], [OTHER_MR, 'waiting', [MR]])
+})
+
+test('a lost launch is never retried for another pull request', t => {
+  const { run, calls, state, setState, onPullRequest } = setup(t)
+  onPullRequest()
+  setState({ ...state(), running: { [OTHER_MR]: reviewOf(OTHER_MR, 'b', { pending: true, operationId: 'op-7' }) } })
+  assert.match(run(['review', MR, '--retry-launch', 'op-7'], READY_TO_LAUNCH).stderr, /merge_requests\/5 has no lost launch to retry/)
+  assert.ok(!calls().some(call => call[2] === 'launch'))
+})
+
+test('what happens to one review leaves the other on record', t => {
+  const { run, state, setState, onPullRequest, reviewTree } = setup(t)
+  onPullRequest()
+  const other = reviewOf(OTHER_MR, 'b')
+  setState({ ...state(), running: { [OTHER_MR]: other } })
+  assert.match(run(['review', MR], { ...READY_TO_LAUNCH, 'orca agent launch': launched('not-delivered'), 'orca terminal close': ok({}) }).stderr, /prompt was not delivered/)
+  assert.deepEqual(state().running, { [OTHER_MR]: other })
+  setState({ running: { [MR]: { ...ORPHAN, tree: reviewTree, startedAt: Date.now() }, [OTHER_MR]: other } })
+  const replies = { 'orca agent list': agentsIn({ 'tab:leaf': 'working', b: 'working' }), [`orca agent list --worktree path:${reviewTree}`]: agentsIn({ 'tab:leaf': 'working' }), 'orca terminal list': ok({ terminals: [{ handle: 'term_9', tabId: 'tab', leafId: 'leaf' }] }), 'orca terminal show': ALIVE }
+  run(['review-wait', '--max-seconds', '0'], replies)
+  assert.deepEqual([state().running[MR].terminal, state().running[OTHER_MR]], ['term_9', other])
+})
+
+test('a new review waits until the stopped one is acted on', t => {
+  const { run, state, setState, onPullRequest } = setup(t)
+  onPullRequest()
+  setState({ ...state(), stopped: { url: OTHER_MR } })
+  assert.match(run(['review', MR], READY_TO_LAUNCH).stderr, /merge_requests\/6 stopped and was not acted on yet/)
+})
+
+test('adding a unit while a review runs spends no refill', t => {
+  const { run, state, setState } = setup(t)
+  setState({ scope: [2], goal: { text: 'g', doneWhen: 'd', drained: true }, running: { [MR]: reviewOf(MR, 'a') } })
+  assert.equal(run(['scope', '--add', '3'], GITLAB_NEXT).status, 0)
+  assert.equal(state().goal.refills, undefined)
+})
+
+test('a review Orca cannot read does not end the wait for the other one', t => {
+  const { run, calls, setState } = setup(t)
+  const down = ORCA_DOWN['orca agent list']
+  const unreadable = () => ({ failingSince: Date.now() - 6 * 60 * 1000, failedAt: Date.now() - 1000 })
+  const polls = pane => calls().filter(call => call[2] === 'show' && call[4] === `term_${pane}`).length
+  setState({ running: twoRunning(unreadable()) })
+  const replies = { 'orca agent list': agentsIn({ b: 'working' }), 'orca terminal show': ALIVE, 'orca terminal show --terminal term_a': down }
+  const waited = run(['review-wait', '--max-seconds', '5'], replies).json
+  assert.deepEqual([waited.url, waited.state, waited.final, waited.reviewing], [MR, 'unreachable', false, [OTHER_MR]])
+  assert.ok(polls('b') > 1, 'the healthy review is polled until the wait ends')
+  setState({ running: twoRunning({ pending: true, operationId: 'op-7' }) })
+  const polled = polls('b')
+  const lost = run(['review-wait', '--max-seconds', '5'], replies).json
+  assert.deepEqual([lost.url, lost.state, lost.final], [MR, 'launching', false])
+  assert.ok(polls('b') - polled > 1, 'a lost launch does not end the wait either')
+  setState({ running: twoRunning({ pending: true }) })
+  const beforeAmbiguous = polls('b')
+  const crowd = { ...replies, 'orca agent list --worktree path:/reviews/a': agentsIn({ x: 'working', y: 'working' }) }
+  const ambiguous = run(['review-wait', '--max-seconds', '5'], crowd).json
+  assert.deepEqual([ambiguous.url, ambiguous.state, ambiguous.final], [MR, 'ambiguous', false])
+  assert.ok(polls('b') - beforeAmbiguous > 1, 'an ambiguous launch does not end the wait either')
+  setState({ running: twoRunning(unreadable(), unreadable()) })
+  const before = calls().length
+  assert.equal(run(['review-wait', '--max-seconds', '10'], ORCA_DOWN).json.final, true)
+  assert.equal(calls().length - before, 2, 'with nothing left to wait for, one poll is enough')
+})
+
+test('review-wait polls until one review is final, and not after', t => {
+  const { run, calls, setState } = setup(t)
+  const polls = () => calls().filter(call => call[2] === 'show' && call[4] === 'term_b').length
+  setState({ running: twoRunning() })
+  run(['review-wait', '--max-seconds', '5'], { 'orca agent list': agentsIn({ a: 'working', b: 'working' }), 'orca terminal show': ALIVE })
+  assert.ok(polls() > 1, 'working reviews are polled until the wait ends')
+  const polled = polls()
+  run(['review-wait'], { 'orca agent list': agentsIn({ a: 'waiting', b: 'working' }), 'orca terminal show': ALIVE })
+  assert.equal(polls() - polled, 1, 'a finished review is returned at once')
+})
+
+test('review-stop says when no review is on record', t => {
+  const { run } = setup(t)
+  assert.match(run(['review-stop'], {}).stderr, /no review is on record/)
+})
+
+test('a lost launch is returned before a review Orca cannot read', t => {
+  const { run, setState } = setup(t)
+  const unreadable = { failingSince: Date.now() - 6 * 60 * 1000, failedAt: Date.now() - 1000 }
+  setState({ running: twoRunning(unreadable, { pending: true, operationId: 'op-7' }) })
+  const { url, state, final } = run(['review-wait', '--max-seconds', '10'], ORCA_DOWN).json
+  assert.deepEqual([url, state, final], [OTHER_MR, 'launching', true])
+  setState({ running: twoRunning(unreadable, { pending: true }) })
+  const replies = { 'orca agent list': agentsIn({}), 'orca terminal show': ORCA_DOWN['orca agent list'] }
+  const starting = run(['review-wait', '--max-seconds', '0'], replies).json
+  assert.deepEqual([starting.url, starting.state, starting.final], [MR, 'unreachable', false], 'a launch still starting is waited for')
+})
+
+test('review-state reports the healthy review while Orca cannot read the other', t => {
+  const { run, setState } = setup(t)
+  setState({ running: twoRunning() })
+  const replies = { 'orca agent list': agentsIn({ b: 'waiting' }), 'orca terminal show': ALIVE, 'orca terminal show --terminal term_a': ORCA_DOWN['orca agent list'] }
+  const shown = run(['review-state'], replies)
+  assert.equal(shown.status, 0, shown.stderr)
+  assert.deepEqual([shown.json.url, shown.json.state, shown.json.reviewing], [OTHER_MR, 'waiting', [MR]])
 })
