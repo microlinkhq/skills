@@ -194,7 +194,7 @@ Every other parameter runs on each page, such as `data.markdown.attr=markdown`. 
 - `total` is what was found up to `limit`. `completed` worked, `failed` did not
 - `stopped`: `null`, `quota` (the pages after that are not in `pages`), `time` (24 hours) or `error` (with these two, the pages without a result are in `pages` with `ECRAWLFAILED`)
 - `truncated`: the site has, or may have, pages that are not in the crawl. `errors`: what could not be listed. With `EROBOTS`, the robots.txt of that host failed, so none of its pages is read. `disallowed`: pages that robots.txt refuses, not in `total`
-- On a site with no sitemap, only the pages that `url` links to are read, and `truncated` does not say so
+- When no sitemap could be read, only the pages that `url` links to are read, and `truncated` is `true`: the site may have more pages
 - The pages can be read until `expiresAt`: 24 hours after the first read, or up to 32 days after the end if nobody reads them. A crawl where no page worked is kept 24 hours after its end. There is no fresh run while one is kept
 - `detach.webhook` gets one post when it ends, with a `cursor` when the pages do not fit. It needs a key. A running crawl keeps the webhook it started with: another one is `EINVALQUERY`
 - `ECRAWLNOTFOUND` (404): with `crawl.start=false` or a `cursor`, there is no crawl to read. `ECRAWLQUEUE` (503): send the same call again after `retry-after`

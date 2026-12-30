@@ -395,7 +395,7 @@ if (crawl.stopped || crawl.truncated) console.warn('Pages can be missing', crawl
 - `pages` are `{ url, statusCode, data, error }`. A page that failed has `data: null` and `error: { code, message }`, and does not reject the call.
 - `total` is what was found up to `limit`, not every page of the site as in `sitemap`. `completed` worked, `failed` did not.
 - `stopped`: `null`, `'quota'` (the pages after that are not in `pages`), `'time'` (24 hours) or `'error'`. `truncated`: the site has, or may have, pages that are not here. `disallowed`: pages that robots.txt refuses. When `stopped` or `truncated` is set, say that pages are missing.
-- `include` / `exclude`: paths, as in `sitemap`. On a site with no sitemap, only the pages that `url` links to are read, and `truncated` does not say so.
+- `include` / `exclude`: paths, as in `sitemap`. When no sitemap could be read, only the pages that `url` links to are read, and `truncated` is `true`.
 
 **It waits up to 24 hours.** The pages come when the crawl ends, also with `for await`. Until then `crawl.total` (`null` while the pages are listed), `crawl.completed` and `crawl.failed` say how far it is. The method checks when the API says, every 30 seconds to 15 minutes (every 5 seconds at first when there are 10 pages or fewer), and each check is one request: about 40 for a crawl of an hour.
 
