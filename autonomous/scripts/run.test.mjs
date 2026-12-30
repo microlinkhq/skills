@@ -3165,6 +3165,11 @@ test('a review Orca cannot read does not end the wait for the other one', t => {
   const waited = run(['review-wait', '--max-seconds', '5'], replies).json
   assert.deepEqual([waited.url, waited.state, waited.final, waited.reviewing], [MR, 'unreachable', true, [OTHER_MR]])
   assert.ok(polls('b') > 1, 'the healthy review is polled until the wait ends')
+  setState({ running: twoRunning({ pending: true, operationId: 'op-7' }) })
+  const polled = polls('b')
+  const lost = run(['review-wait', '--max-seconds', '5'], replies).json
+  assert.deepEqual([lost.url, lost.state, lost.final], [MR, 'launching', true])
+  assert.ok(polls('b') - polled > 1, 'a lost launch does not end the wait either')
   setState({ running: twoRunning(unreadable(), unreadable()) })
   const before = calls().length
   assert.equal(run(['review-wait'], ORCA_DOWN).json.final, true)

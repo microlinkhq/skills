@@ -1207,17 +1207,17 @@ const pollReviewer = (context, review) => {
 
 const reviewStatus = (context, review) => ({ url: review.url, ...pollReviewer(context, review), terminal: readState(context.stateFile).running[review.url]?.terminal ?? null })
 
-const UNREADABLE_STATES = new Set(['unreachable', 'ambiguous'])
+const VERDICTLESS_STATES = new Set(['unreachable', 'ambiguous', 'launching'])
 
 const summarizeReviews = statuses => {
   const finals = statuses.filter(status => status.final)
-  const final = finals.find(({ state }) => !UNREADABLE_STATES.has(state)) ?? finals[0]
+  const final = finals.find(({ state }) => !VERDICTLESS_STATES.has(state)) ?? finals[0]
   if (statuses.length === 1) return statuses[0]
   const reviewing = statuses.filter(status => status !== final).map(({ url }) => url)
   return final ? { ...final, reviewing } : { state: 'working', final: false, reviewing }
 }
 
-const waitIsOver = (summary, statuses) => summary.final && (!UNREADABLE_STATES.has(summary.state) || statuses.every(({ final }) => final))
+const waitIsOver = (summary, statuses) => summary.final && (!VERDICTLESS_STATES.has(summary.state) || statuses.every(({ final }) => final))
 
 const reviewState = () => {
   const context = checkout()
