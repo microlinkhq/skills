@@ -167,7 +167,7 @@ The same request on every page of a site, returned as `data.crawl`. It runs in t
 
 Every other parameter runs on each page, such as `data.markdown.attr=markdown`. `force`, `embed`, `stream`, `sitemap` and `detach=false` are `EINVALQUERY`.
 
-1. The first call answers `202` with `retry-after`: `{ "status": "pending", "data": { "crawl": { "started": true, "total": 120, "completed": 0, "failed": 0 } } }`. `total` is `null` until every page is listed.
+1. When the crawl is already kept and ended, the first call answers `200` with its pages: go to step 3. Else it answers `202` with `retry-after`: `{ "status": "pending", "data": { "crawl": { "started": true, "total": 120, "completed": 0, "failed": 0 } } }`. `total` is `null` until every page is listed.
 2. Wait `retry-after` seconds, from 5 to 900, then send the same call with `crawl.start=false`. When `started` was `false`, send it without `crawl.start`: the crawl is not there yet.
 3. When it ends, the call answers `200`. Send `cursor` back as `crawl.cursor` until it is `null`.
 
@@ -190,7 +190,7 @@ Every other parameter runs on each page, such as `data.markdown.attr=markdown`. 
 }
 ```
 
-- The same call is the same crawl: the same `url`, parameters, forwarded headers and key. Only `crawl.start`, `crawl.pageSize`, `crawl.cursor`, `detach`, `timeout`, `retry`, `ttl` and `staleTtl` can change. Any other change starts another crawl, which pays for every page
+- The same call is the same crawl: the same `url`, parameters, forwarded headers and key. Only `crawl.start`, `crawl.pageSize`, `crawl.cursor`, `detach`, `timeout`, `retry`, `ttl` and `staleTtl` can change. Any other change names another crawl: a call without `crawl.start=false` starts it, and pays for every page
 - `total` is what was found up to `limit`. `completed` worked, `failed` did not
 - `stopped`: `null`, `quota` (the pages after that are not in `pages`), `time` (24 hours) or `error` (with these two, the pages without a result are in `pages` with `ECRAWLFAILED`)
 - `truncated`: the site has, or may have, pages that are not in the crawl. `errors`: what could not be listed. With `EROBOTS`, the robots.txt of that host failed, so none of its pages is read. `disallowed`: pages that robots.txt refuses, not in `total`

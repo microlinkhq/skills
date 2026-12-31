@@ -136,8 +136,8 @@ A `url` with a path lists only that page and the ones under it: `https://shop.co
 
 `microlink_crawl` extras: `limit` (required: no more than the task needs), `include` / `exclude` (as in `microlink_sitemap`), `markdown`, `data`, `meta`, `start`, `pageSize` (10 by default), `cursor`.
 
-1. The first call starts the crawl and answers `{ status: "pending", hint, total, completed, failed }`.
-2. Wait as `hint` says, then repeat the call with `start: false`, which never starts nor pays for a crawl. When `hint` says that the crawl is not started yet, repeat the same call without `start: false`. Change no other argument: that starts another crawl, which pays for every page again.
+1. The first call starts the crawl and answers `{ status: "pending", hint, total, completed, failed }`. On a crawl that already ended it answers `status: "ended"` at once: go to step 3.
+2. Wait as `hint` says, then repeat the call with `start: false`, which never starts nor pays for a crawl. When `hint` says that the crawl is not started yet, repeat the same call without `start: false`. Only `start`, `pageSize` and `cursor` can change: any other change names another crawl, which a call without `start: false` starts and pays for.
 3. With `status: "ended"` there are `pages`, as `{ url, statusCode, data, error }`. Pass `cursor` back until it is `null`.
 
 - The tool holds a pending answer for up to 30 seconds, so a call can take that long. When you cannot wait more, tell the user that the crawl goes on and can be read later with the same call and `start: false`.

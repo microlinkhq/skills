@@ -25,19 +25,53 @@ test('each section stops at the next heading of its level', () => {
   assert.equal(mcp.match(/^### /gm).length, 1)
 })
 
-test('every text on crawl says that limit is required and that start=false never pays', () => {
-  for (const [name, text] of Object.entries(texts())) {
-    assert.match(text, /required/, name)
-    assert.match(text, /start(: |=)false/, name)
-    assert.match(text, /never (starts|pays)/, name)
+const assertPhrases = phrases => {
+  const all = texts()
+  for (const [name, expected] of Object.entries(phrases)) {
+    for (const phrase of expected) assert.ok(all[name].includes(phrase), `${name}: ${phrase}`)
   }
+}
+
+test('every text on crawl says that limit is required', () => {
+  assertPhrases({
+    sdk: ['so `limit` is required'],
+    http: ['`crawl.limit` (number, required'],
+    mcp: ['`limit` (required'],
+    httpRow: ['`crawl.limit` (required'],
+    mcpLine: ['`limit` is required']
+  })
 })
 
-test('every section says that a changed option pays for another crawl', () => {
-  const { sdk, http, mcp } = texts()
-  assert.match(sdk, /any other change pays for a new crawl/)
-  assert.match(http, /Any other change starts another crawl, which pays for every page/)
-  assert.match(mcp, /Change no other argument: that starts another crawl/)
+test('every text on crawl says that reading with start=false never pays', () => {
+  assertPhrases({
+    sdk: ['`start: false` only reads: it never starts a crawl'],
+    http: ['`false` only checks or reads, so it never starts nor pays for a crawl', 'send the same call with `crawl.start=false`'],
+    mcp: ['repeat the call with `start: false`, which never starts nor pays for a crawl'],
+    httpRow: ['send the same call with `crawl.start=false`, which never pays for a new crawl'],
+    mcpLine: ['repeat the call with `start: false`, which never pays for a new crawl']
+  })
+})
+
+test('every section says that a changed option names another crawl, which only a starting call pays', () => {
+  assertPhrases({
+    sdk: ['any other change names another crawl, which a call without `start: false` starts and pays for'],
+    http: ['Any other change names another crawl: a call without `crawl.start=false` starts it, and pays for every page'],
+    mcp: ['Only `start`, `pageSize` and `cursor` can change: any other change names another crawl, which a call without `start: false` starts and pays for']
+  })
+})
+
+test('every polling text says that a first call can answer an ended crawl', () => {
+  assertPhrases({
+    http: ['the first call answers `200` with its pages'],
+    mcp: ['On a crawl that already ended it answers `status: "ended"` at once'],
+    httpRow: ['A first call on a crawl that already ended answers `200`'],
+    mcpLine: ['On a crawl that already ended it answers `status: "ended"` at once']
+  })
+  assert.match(read('microlink-api/SKILL.md'), /after a `202` while it runs/)
+})
+
+test('the MCP line follows the hint on cut pages before the cursor', () => {
+  assertPhrases({ mcpLine: ['When an ended answer has `pagesTruncated: true`, do what `hint` says before you follow `cursor`'] })
 })
 
 test('no section promises that a crawl waits until the quota resets', () => {
@@ -56,12 +90,11 @@ test('the SDK and HTTP sections give the same number of days that a crawl is kep
 })
 
 test('every section says what can be missing from an ended crawl', () => {
-  const { sdk, http, mcp } = texts()
-  for (const text of [sdk, http, mcp]) {
-    assert.match(text, /`stopped`/)
-    assert.match(text, /`truncated`/)
-    assert.match(text, /ECRAWLNOTFOUND/)
-  }
+  assertPhrases({
+    sdk: ['When `stopped` or `truncated` is set, say that pages are missing', 'rejects with `ECRAWLNOTFOUND`'],
+    http: ['`stopped`: `null`, `quota`', '`truncated`: the site has, or may have, pages that are not in the crawl', '`ECRAWLNOTFOUND` (404)'],
+    mcp: ['and `truncated` mean that pages are missing or can be: say so', '`ECRAWLNOTFOUND`: there is no crawl']
+  })
 })
 
 test('no text sends start=false before the crawl started', () => {

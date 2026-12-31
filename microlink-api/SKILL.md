@@ -70,7 +70,7 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 | Video / audio source | `video=true` / `audio=true` | `data.video` / `data.audio` (asset or `null`) |
 | oEmbed player | `iframe=true` | `data.iframe` (`html`, `scripts`) |
 | Pages of a site | `sitemap=true` | `data.sitemap` (`source`, `total`, `pages`, `cursor`, `errors`) |
-| The same request on many pages of a site | `crawl.limit=<pages>` | `data.crawl` (`total`, `completed`, `failed`, `pages`, `cursor`...), after a `202` |
+| The same request on many pages of a site | `crawl.limit=<pages>` | `data.crawl` (`total`, `completed`, `failed`, `pages`, `cursor`...), after a `202` while it runs |
 | Data the page loads in the background (`xhr` and `fetch`) | `network=<URL pattern>`, repeated for several; needs an API key | `data.network` (list of `url`, `status`, `headers`, `body`) |
 | Tech stack | `insights.technologies=true` and `insights.lighthouse=false` | `data.insights.technologies` |
 | Lighthouse | `insights.lighthouse=true` and `insights.technologies=false` | `data.insights.lighthouse` |
