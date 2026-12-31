@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { test } from 'node:test'
+
+import { section } from './skill-docs.mjs'
+
+const root = path.join(import.meta.dirname, '..')
+const read = file => fs.readFileSync(path.join(root, file), 'utf8')
+
+const lineWith = marker => read('microlink/SKILL.md').split('\n').find(line => line.includes(marker))
+
+const texts = () => ({
+  sdk: section('microlink/SKILL.md', '### crawl(url, options)'),
+  http: section('microlink-api/api-reference.md', '## crawl'),
+  mcp: section('microlink-mcp/SKILL.md', '### Many pages of a site'),
+  httpRow: lineWith('| `crawl` | `crawl.limit`'),
+  mcpLine: lineWith('call `microlink_crawl`')
+})
+
+test('each section stops at the next heading of its level', () => {
+  const { sdk, http, mcp } = texts()
+  assert.equal(sdk.match(/^### /gm).length, 1)
+  assert.equal(http.match(/^## /gm).length, 1)
+  assert.equal(mcp.match(/^### /gm).length, 1)
+})
+
+const assertPhrases = phrases => {
+  const all = texts()
+  for (const [name, expected] of Object.entries(phrases)) {
+    for (const phrase of expected) assert.ok(all[name].includes(phrase), `${name}: ${phrase}`)
+  }
+}
+
+test('every text on crawl says that limit is required', () => {
+  assertPhrases({
+    sdk: ['so `limit` is required'],
+    http: ['`crawl.limit` (number, required'],
+    mcp: ['`limit` (required'],
+    httpRow: ['`crawl.limit` (required'],
+    mcpLine: ['`limit` is required']
+  })
+})
+
+test('every text on crawl says that reading with start=false never pays', () => {
+  assertPhrases({
+    sdk: ['`start: false` only reads: it never starts a crawl'],
+    http: ['`false` only checks or reads, so it never starts nor pays for a crawl', 'send the same call with `crawl.start=false`'],
+    mcp: ['repeat the call with `start: false`, which never starts nor pays for a crawl'],
+    httpRow: ['send the same call with `crawl.start=false`, which never pays for a new crawl'],
+    mcpLine: ['repeat the call with `start: false`, which never pays for a new crawl']
+  })
+})
+
+test('every section says that a changed option names another crawl, which only a starting call pays', () => {
+  assertPhrases({
+    sdk: ['any other change names another crawl, which a call without `start: false` starts and pays for'],
+    http: ['Any other change names another crawl: a call without `crawl.start=false` starts it, and pays for every page'],
+    mcp: ['Only `start`, `pageSize` and `cursor` can change: any other change names another crawl, which a call without `start: false` starts and pays for']
+  })
+})
+
+test('every polling text says that a first call can answer an ended crawl', () => {
+  assertPhrases({
+    http: ['the first call answers `200` with its pages'],
+    mcp: ['On a crawl that already ended it answers `status: "ended"` at once'],
+    httpRow: ['A first call on a crawl that already ended answers `200`'],
+    mcpLine: ['On a crawl that already ended it answers `status: "ended"` at once']
+  })
+  assert.match(read('microlink-api/SKILL.md'), /after a `202` while it runs/)
+})
+
+test('the MCP line follows the hint on cut pages before the cursor', () => {
+  assertPhrases({ mcpLine: ['When an ended answer has `pagesTruncated: true`, do what `hint` says before you follow `cursor`'] })
+})
+
+test('no section promises that a crawl waits until the quota resets', () => {
+  const { sdk, http, mcp } = texts()
+  for (const text of [sdk, http, mcp]) {
+    const line = text.split('\n').find(line => /can expire before the quota resets/.test(line))
+    assert.match(line, /start(: |=)false/)
+    assert.match(line, /pays for every page/)
+  }
+})
+
+test('the SDK and HTTP sections give the same number of days that a crawl is kept', () => {
+  const { sdk, http } = texts()
+  const daysIn = text => text.match(/up to (\d+) days after the end/)[1]
+  assert.equal(daysIn(sdk), daysIn(http))
+})
+
+test('every section says what can be missing from an ended crawl', () => {
+  assertPhrases({
+    sdk: ['When `stopped` or `truncated` is set, say that pages are missing', 'rejects with `ECRAWLNOTFOUND`'],
+    http: ['`stopped`: `null`, `quota`', '`truncated`: the site has, or may have, pages that are not in the crawl', '`ECRAWLNOTFOUND` (404)'],
+    mcp: ['`stopped` (`quota`, `time` or `error`) and `truncated` mean that pages are missing or can be: say so', '`ECRAWLNOTFOUND`: there is no crawl']
+  })
+})
+
+test('no text sends start=false before the crawl started', () => {
+  const { http, httpRow, mcp, mcpLine } = texts()
+  assert.match(http, /When `started` was `false`, send it without `crawl\.start`/)
+  assert.match(httpRow, /When `data\.crawl\.started` was `false`, send it without `crawl\.start`/)
+  assert.match(mcp, /the crawl is not started yet, repeat the same call without `start: false`/)
+  assert.match(mcpLine, /While `hint` says that the crawl is not started yet, repeat it as it was/)
+})
+
+test('every text on the cost of a page excepts the edge cache', () => {
+  const { sdk, http, mcp, mcpLine } = texts()
+  for (const text of [sdk, http, mcp, mcpLine]) assert.match(text, /except pages served from the edge cache/)
+})
+
+test('the SDK and MCP sections name both codes of a spent quota', () => {
+  const { sdk, mcp } = texts()
+  for (const text of [sdk, mcp]) assert.match(text, /`ERATE` or `ECREDITS`/)
+})
+
+test('the SDK and HTTP sections say that a crawl with no page that worked is kept 24 hours', () => {
+  const { sdk, http } = texts()
+  for (const text of [sdk, http]) assert.match(text, /A crawl where no page worked is kept 24 hours after its end/)
+})
+
+test('the SDK section says what await and a loop do on a crawl with a webhook', () => {
+  assert.match(texts().sdk, /A crawl that already ended resolves its pages/)
+  assert.match(texts().sdk, /a loop over a crawl that has not ended throws `EDETACHED`/)
+})
+
+test('the SDK section does not date a running crawl with expiresAt', () => {
+  assert.match(texts().sdk, /the crawl is kept, at least 24 hours after its end/)
+})
+
+test('the MCP section tells a cut page from cut pages by the cursor field', () => {
+  const { mcp } = texts()
+  assert.match(mcp, /`pagesTruncated: true` with no `cursor` field/)
+  assert.match(mcp, /With a `cursor` field, `null` too, one page was too long/)
+})
+
+test('the microlink skill is found when the task is to read all the pages of a site', () => {
+  assert.match(read('microlink/SKILL.md'), /^description: .*all of them \(crawl\)/m)
+})

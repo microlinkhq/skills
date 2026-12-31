@@ -70,6 +70,7 @@ JSON, JSend-shaped. Read fields from `data`. A fetched page also includes the ta
 | Video / audio source | `video=true` / `audio=true` | `data.video` / `data.audio` (asset or `null`) |
 | oEmbed player | `iframe=true` | `data.iframe` (`html`, `scripts`) |
 | Pages of a site | `sitemap=true` | `data.sitemap` (`source`, `total`, `pages`, `cursor`, `errors`) |
+| The same request on many pages of a site | `crawl.limit=<pages>` | `data.crawl` (`total`, `completed`, `failed`, `pages`, `cursor`...), after a `202` while it runs |
 | Data the page loads in the background (`xhr` and `fetch`) | `network=<URL pattern>`, repeated for several; needs an API key | `data.network` (list of `url`, `status`, `headers`, `body`) |
 | Tech stack | `insights.technologies=true` and `insights.lighthouse=false` | `data.insights.technologies` |
 | Lighthouse | `insights.lighthouse=true` and `insights.technologies=false` | `data.insights.lighthouse` |
@@ -100,6 +101,7 @@ Copy-paste requests: [common-workflows](common-workflows/README.md).
 - `pdf` / `pdf.*`: PDF under `data.pdf`
 - `brand` / `brand.<group>`: design under `data.brand` (`colorScheme`, `logo`, `colors`, `typography`, `layout`, `components`). A group set to `false` is left out. `prerender=false` is `EINVALQUERY` when any group but `logo` is on
 - `sitemap`: the pages of a site under `data.sitemap`, on every plan. Options: `sitemap.include`, `sitemap.exclude`, `sitemap.subdomains`, `sitemap.limit`, `sitemap.cursor`
+- `crawl`: the same request on up to `crawl.limit` pages of a site, in the background, under `data.crawl`. Options: `crawl.limit` (required), `crawl.include`, `crawl.exclude`, `crawl.start`, `crawl.pageSize`, `crawl.cursor`. See [api-reference](api-reference.md#crawl)
 - `network`: `xhr` and `fetch` responses under `data.network`. 1 to 10 full URL patterns, `*` matches anything, one parameter per pattern. `ENETWORK` without an API key. `prerender=false` is `EINVALQUERY`
 - `video`, `audio`: playable source under `data.video` / `data.audio`
 - `iframe`: oEmbed under `data.iframe`. Limits: `iframe.maxWidth`, `iframe.maxHeight`.
