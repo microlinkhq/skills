@@ -3,17 +3,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 
+import { section } from './skill-docs.mjs'
+
 const root = path.join(import.meta.dirname, '..')
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
-
-const section = (file, heading) => {
-  const text = read(file)
-  const start = text.indexOf(`\n${heading}`)
-  assert.notEqual(start, -1, `${file} has no ${heading}`)
-  const level = heading.split(' ')[0]
-  const end = text.indexOf(`\n${level} `, start + 1)
-  return text.slice(start, end === -1 ? undefined : end)
-}
 
 const lineWith = marker => read('microlink/SKILL.md').split('\n').find(line => line.includes(marker))
 
@@ -23,6 +16,13 @@ const texts = () => ({
   mcp: section('microlink-mcp/SKILL.md', '### Many pages of a site'),
   httpRow: lineWith('| `crawl` | `crawl.limit`'),
   mcpLine: lineWith('call `microlink_crawl`')
+})
+
+test('each section stops at the next heading of its level', () => {
+  const { sdk, http, mcp } = texts()
+  assert.equal(sdk.match(/^### /gm).length, 1)
+  assert.equal(http.match(/^## /gm).length, 1)
+  assert.equal(mcp.match(/^### /gm).length, 1)
 })
 
 test('every text on crawl says that limit is required and that start=false never pays', () => {

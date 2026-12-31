@@ -3,17 +3,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 
+import { section } from './skill-docs.mjs'
+
 const root = path.join(import.meta.dirname, '..')
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
-
-const section = (file, heading) => {
-  const text = read(file)
-  const start = text.indexOf(`\n${heading}`)
-  assert.notEqual(start, -1, `${file} has no ${heading}`)
-  const level = heading.split(' ')[0]
-  const end = text.indexOf(`\n${level} `, start + 1)
-  return text.slice(start, end === -1 ? undefined : end)
-}
 
 const SECTIONS = [
   ['microlink-api/api-reference.md', '## sitemap'],
