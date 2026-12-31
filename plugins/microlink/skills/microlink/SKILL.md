@@ -399,7 +399,7 @@ if (crawl.stopped || crawl.truncated) console.warn('Pages can be missing', crawl
 
 **It waits up to 24 hours.** The pages come when the crawl ends, also with `for await`. Until then `crawl.total` (`null` while the pages are listed), `crawl.completed` and `crawl.failed` say how far it is. The method checks when the API says, every 30 seconds to 15 minutes (every 5 seconds at first when there are 10 pages or fewer), and each check is one request: about 40 for a crawl of an hour.
 
-**It can be stopped and started again.** The crawl runs in the API: a `signal`, leaving the loop or closing the program stops only the waiting. The same call later joins it, or reads its pages, without paying for them again. The same call means the same `url`, options, headers and key: only `start`, `pageSize`, `detach`, `timeout`, `ttl` and `staleTtl` can change, and any other change pays for a new crawl.
+**It can be stopped and started again.** The crawl runs in the API: a `signal`, leaving the loop or closing the program stops only the waiting. The same call later joins it, or reads its pages, without paying for them again. The same call means the same `url`, options, headers and key: only `start`, `pageSize`, `detach`, `timeout`, `retry`, `ttl` and `staleTtl` can change, and any other change pays for a new crawl.
 
 - `start: false` only reads: it never starts a crawl, and rejects with `ECRAWLNOTFOUND` when there is none. Use it to come back to a crawl.
 - The pages can be read until `expiresAt`, 24 hours after the first read, or up to 28 days after the end if nobody reads them. Until then the same call gives the same pages, and there is no way to ask for new ones: `endedAt` says how old they are.

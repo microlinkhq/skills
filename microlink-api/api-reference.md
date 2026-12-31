@@ -190,7 +190,7 @@ Every other parameter runs on each page, such as `data.markdown.attr=markdown`. 
 }
 ```
 
-- The same call is the same crawl: the same `url`, parameters, forwarded headers and key. Only `crawl.start`, `crawl.pageSize`, `crawl.cursor`, `detach`, `timeout`, `ttl` and `staleTtl` can change. Any other change starts another crawl, which pays for every page
+- The same call is the same crawl: the same `url`, parameters, forwarded headers and key. Only `crawl.start`, `crawl.pageSize`, `crawl.cursor`, `detach`, `timeout`, `retry`, `ttl` and `staleTtl` can change. Any other change starts another crawl, which pays for every page
 - `total` is what was found up to `limit`. `completed` worked, `failed` did not
 - `stopped`: `null`, `quota` (the pages after that are not in `pages`), `time` (24 hours) or `error` (with these two, the pages without a result are in `pages` with `ECRAWLFAILED`)
 - `truncated`: the site has, or may have, pages that are not in the crawl. `errors`: what could not be listed. With `EROBOTS`, the robots.txt of that host failed, so none of its pages is read. `disallowed`: pages that robots.txt refuses, not in `total`
