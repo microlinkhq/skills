@@ -93,7 +93,7 @@ test('every section says what can be missing from an ended crawl', () => {
   assertPhrases({
     sdk: ['When `stopped` or `truncated` is set, say that pages are missing', 'rejects with `ECRAWLNOTFOUND`'],
     http: ['`stopped`: `null`, `quota`', '`truncated`: the site has, or may have, pages that are not in the crawl', '`ECRAWLNOTFOUND` (404)'],
-    mcp: ['and `truncated` mean that pages are missing or can be: say so', '`ECRAWLNOTFOUND`: there is no crawl']
+    mcp: ['`stopped` (`quota`, `time` or `error`) and `truncated` mean that pages are missing or can be: say so', '`ECRAWLNOTFOUND`: there is no crawl']
   })
 })
 
