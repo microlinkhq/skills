@@ -87,6 +87,10 @@ test('the SDK and HTTP sections say that a crawl with no page that worked is kep
   for (const text of [sdk, http]) assert.match(text, /A crawl where no page worked is kept 24 hours after its end/)
 })
 
+test('the SDK section says that a webhook on an ended crawl resolves its pages', () => {
+  assert.match(texts().sdk, /A crawl that already ended resolves its pages/)
+})
+
 test('the MCP section tells a cut page from cut pages by the cursor field', () => {
   const { mcp } = texts()
   assert.match(mcp, /`pagesTruncated: true` with no `cursor` field/)
