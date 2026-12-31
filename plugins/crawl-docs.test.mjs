@@ -92,6 +92,10 @@ test('the SDK section says that a webhook on an ended crawl resolves its pages',
   assert.match(texts().sdk, /a loop over a crawl that has not ended throws `EDETACHED`/)
 })
 
+test('the SDK section does not date a running crawl with expiresAt', () => {
+  assert.match(texts().sdk, /the crawl is kept, at least 24 hours after its end/)
+})
+
 test('the MCP section tells a cut page from cut pages by the cursor field', () => {
   const { mcp } = texts()
   assert.match(mcp, /`pagesTruncated: true` with no `cursor` field/)
