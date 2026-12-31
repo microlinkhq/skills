@@ -87,7 +87,7 @@ test('the SDK and HTTP sections say that a crawl with no page that worked is kep
   for (const text of [sdk, http]) assert.match(text, /A crawl where no page worked is kept 24 hours after its end/)
 })
 
-test('the SDK section says that a webhook on an ended crawl resolves its pages', () => {
+test('the SDK section says what await and a loop do on a crawl with a webhook', () => {
   assert.match(texts().sdk, /A crawl that already ended resolves its pages/)
   assert.match(texts().sdk, /a loop over a crawl that has not ended throws `EDETACHED`/)
 })
