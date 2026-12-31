@@ -89,6 +89,7 @@ test('the SDK and HTTP sections say that a crawl with no page that worked is kep
 
 test('the SDK section says that a webhook on an ended crawl resolves its pages', () => {
   assert.match(texts().sdk, /A crawl that already ended resolves its pages/)
+  assert.match(texts().sdk, /a loop over a crawl that has not ended throws `EDETACHED`/)
 })
 
 test('the MCP section tells a cut page from cut pages by the cursor field', () => {
