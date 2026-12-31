@@ -10,11 +10,17 @@ const SCRIPTS = dirname(fileURLToPath(import.meta.url))
 const BOTS = join(SCRIPTS, 'bots.py')
 const FIXTURES = join(SCRIPTS, 'fixtures', 'bots')
 const PR = 'https://github.com/microlinkhq/skills/pull/39'
+const HUNG_AFTER_MS = 120000
+const AN_HOUR = '3600'
+const WAIT_PAST_HUNG = '7200'
+const VIRTUAL_CLOCK = join(SCRIPTS, 'fixtures', 'virtual_clock.py')
+const POLL_EVERY_FORTY_MINUTES = { LOOP_REVIEW_POLL_SECONDS: '2400' }
+const READS_IN_AN_HOUR = 3
 
 const FAKE_GH = `#!/usr/bin/env bash
 echo "$*" >> "$FAKE/calls"
 [ -n "\${FAKE_FAIL:-}" ] && { echo "HTTP 502" >&2; exit 1; }
-[[ " \${FAKE_HANG:-} " == *" $(wc -l < "$FAKE/calls" | tr -d ' ') "* ]] && exec sleep 30
+[[ " \${FAKE_HANG:-} " == *" $(wc -l < "$FAKE/calls" | tr -d ' ') "* ]] && exec sleep 300
 case "$*" in
   "api graphql "*userContentEdits*) [ -n "\${FAKE_FAIL_EDITS:-}" ] && { echo "HTTP 502" >&2; exit 1; }; cat "$FAKE/edits.json" ;;
   "api graphql "*) cat "$FAKE/pr.json" ;;
@@ -53,7 +59,7 @@ const EVERY_BOT = 'coderabbitai[bot],cursor[bot]'
 const DEFAULT_ASK_BOTS = { LOOP_REVIEW_ASK_BOTS: undefined }
 const checkPages = checks => (checks.pages ?? [checks]).map(runs => ({ check_runs: runs }))
 
-const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev000', headDate = '2026-12-06T15:33:57Z', pushedAt = '', reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], edits = [], current = {}, args = [PR], now = RUN_ENDED, env = {} } = {}) => {
+const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev000', headDate = '2026-12-06T15:33:57Z', pushedAt = '', reviews = REVIEWS, comments = commentsBefore(RUN_ENDED), checks = [checksOf('b46d471')], edits = [], current = {}, args = [PR], now = RUN_ENDED, env = {}, virtualClock = false } = {}) => {
   const root = tempDir('loop-review-bots-')
   const bin = join(root, 'bin')
   const fake = join(root, 'fake')
@@ -71,13 +77,13 @@ const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev0
   const node = { body: notice.body, updatedAt: notice.updated_at, userContentEdits: { nodes: edits }, ...current }
   writeFileSync(join(fake, 'edits.json'), JSON.stringify({ data: { node } }))
   checks.forEach((runs, index) => writeFileSync(join(fake, `checks.${index + 1}.json`), JSON.stringify(checkPages(runs))))
-  const proc = spawnSync('python3', [BOTS, ...args], {
+  const proc = spawnSync('python3', [...(virtualClock ? [VIRTUAL_CLOCK] : []), BOTS, ...args], {
     encoding: 'utf8',
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE: fake, LOOP_REVIEW_POLL_SECONDS: '0.05', LOOP_REVIEW_NOW: now, LOOP_REVIEW_ASK_BOTS: EVERY_BOT, ...env },
-    timeout: 20000
+    timeout: HUNG_AFTER_MS
   })
   const calls = existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8').trim().split('\n') : []
-  return { code: proc.status, out: proc.stdout, calls, checkReads: calls.filter(call => call.includes(`/commits/${head}/check-runs`)).length }
+  return { code: proc.status, out: proc.stdout, err: proc.stderr, calls, checkReads: calls.filter(call => call.includes(`/commits/${head}/check-runs`)).length }
 }
 
 const lines = out => out.trim().split('\n')
@@ -126,7 +132,7 @@ test('--wait polls an asked bot until its new check lands, then the head is revi
     checks: [checksOf('b46d471-when-the-run-ended'), checksOf('b46d471-when-the-run-ended'), checksOf('b46d471')],
     comments: commentsBefore(SECOND_ASK_REPLIED),
     now: SECOND_ASK_REPLIED,
-    args: [PR, '--wait', '30']
+    args: [PR, '--wait', WAIT_PAST_HUNG]
   })
   assert.equal(code, 0, out)
   assert.equal(checkReads, 3)
@@ -166,10 +172,11 @@ test('a rate limit reply from another bot does not hold the ask', () => {
 
 test('--wait stops when its time runs out, though a check is still running', () => {
   const running = [bugbot(), coderabbit({ status: 'in_progress', conclusion: null })]
-  const { code, out, checkReads } = bots({ reviews: [], checks: [running], args: [PR, '--wait', '1'] })
+  const { code, out, err, checkReads } = bots({ reviews: [], checks: [running], args: [PR, '--wait', AN_HOUR], env: POLL_EVERY_FORTY_MINUTES, virtualClock: true })
   assert.equal(code, 3)
   assert.equal(stateOf(out, 'coderabbitai[bot]'), 'running')
-  assert.ok(checkReads >= 2, String(checkReads))
+  assert.equal(checkReads, READS_IN_AN_HOUR)
+  assert.equal(err, `SLEPT=${AN_HOUR}\n`)
 })
 
 test('a rate limit reply to an earlier ask does not hold a newer ask', () => {
@@ -270,12 +277,12 @@ test('a queued check that has not started is newer than any finished one', () =>
 
 test('--wait rides out a failed read, and gives up after three in a row', () => {
   const running = [bugbot(), coderabbit({ status: 'in_progress', conclusion: null })]
-  const once = bots({ reviews: [], checks: [running, running, [bugbot(), coderabbit()]], args: [PR, '--wait', '30'], env: { FAKE_FAIL_CHECKS_AT: '2' } })
+  const once = bots({ reviews: [], checks: [running, running, [bugbot(), coderabbit()]], args: [PR, '--wait', WAIT_PAST_HUNG], env: { FAKE_FAIL_CHECKS_AT: '2' } })
   assert.equal(once.code, 0, once.out)
-  const apart = bots({ reviews: [], checks: [running, running, running, running, running, [bugbot(), coderabbit()]], args: [PR, '--wait', '30'], env: { FAKE_FAIL_CHECKS_AT: '2 4 5' } })
+  const apart = bots({ reviews: [], checks: [running, running, running, running, running, [bugbot(), coderabbit()]], args: [PR, '--wait', WAIT_PAST_HUNG], env: { FAKE_FAIL_CHECKS_AT: '2 4 5' } })
   assert.equal(apart.code, 0, apart.out)
   assert.equal(apart.checkReads, 6)
-  const always = bots({ reviews: [], checks: [running], args: [PR, '--wait', '30'], env: { FAKE_FAIL_CHECKS_FROM: '2' } })
+  const always = bots({ reviews: [], checks: [running], args: [PR, '--wait', WAIT_PAST_HUNG], env: { FAKE_FAIL_CHECKS_FROM: '2' } })
   assert.equal(always.code, 2)
   assert.match(always.out, /^STATUS=blocked/m)
   assert.equal(always.checkReads, 4)
@@ -302,13 +309,13 @@ test('a bot that commented but posted no check on the head is missing and is ask
 })
 
 test('--wait gives a missing check its grace after a push before asking, and polls a running one', () => {
-  const pushed = bots({ reviews: [], checks: [[bugbot()], [bugbot(), coderabbit({ status: 'in_progress', conclusion: null })], [bugbot(), coderabbit()]], args: [PR, '--wait', '30'] })
+  const pushed = bots({ reviews: [], checks: [[bugbot()], [bugbot(), coderabbit({ status: 'in_progress', conclusion: null })], [bugbot(), coderabbit()]], args: [PR, '--wait', WAIT_PAST_HUNG] })
   assert.equal(pushed.code, 0, pushed.out)
   assert.equal(pushed.checkReads, 3)
-  const neverCame = bots({ reviews: [], checks: [[bugbot()]], args: [PR, '--wait', '30'], env: { LOOP_REVIEW_MISSING_GRACE_SECONDS: '0.2' } })
+  const neverCame = bots({ reviews: [], checks: [[bugbot()]], args: [PR, '--wait', WAIT_PAST_HUNG], env: { ...POLL_EVERY_FORTY_MINUTES, LOOP_REVIEW_MISSING_GRACE_SECONDS: AN_HOUR }, virtualClock: true })
   assert.equal(neverCame.code, 3)
+  assert.equal(neverCame.checkReads, READS_IN_AN_HOUR)
   assert.match(neverCame.out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
-  assert.ok(neverCame.checkReads >= 2 && neverCame.checkReads < 20, String(neverCame.checkReads))
 })
 
 test('without --wait, or when the wait runs out, a running check is pending with nothing to post', () => {
@@ -408,8 +415,9 @@ test('it reads the pull request it is given, its head commit, and every page', (
 
 test('--wait polls an approve until the bot approves', () => {
   const comments = [...commentsBefore(RUN_ENDED), person('@coderabbitai approve', '2026-12-06T17:20:00Z')]
-  const { code, out } = bots({ checks: [checksOf('b46d471')], comments, now: '2026-12-06T17:20:05Z', args: [PR, '--wait', '1'] })
+  const { code, out, checkReads } = bots({ checks: [checksOf('b46d471')], comments, now: '2026-12-06T17:20:05Z', args: [PR, '--wait', AN_HOUR], env: POLL_EVERY_FORTY_MINUTES, virtualClock: true })
   assert.equal(code, 3)
+  assert.equal(checkReads, READS_IN_AN_HOUR)
   assert.equal(stateOf(out, 'coderabbitai[bot]'), 'approving')
 })
 
@@ -599,7 +607,7 @@ test('a bot with a check on the previous commit is waited for before its check o
   const { code, out } = bots({ reviews: [], comments: [], checks: [[]], previous: [bugbot()] })
   assert.equal(code, 3)
   assert.match(out, /^BOT=cursor\[bot\] STATE=missing$/m)
-  const waited = bots({ reviews: [], comments: [], checks: [[], [bugbot({ status: 'queued', conclusion: null })], [bugbot()]], previous: [bugbot()], args: [PR, '--wait', '30'] })
+  const waited = bots({ reviews: [], comments: [], checks: [[], [bugbot({ status: 'queued', conclusion: null })], [bugbot()]], previous: [bugbot()], args: [PR, '--wait', WAIT_PAST_HUNG] })
   assert.equal(waited.code, 0, waited.out)
   assert.equal(stateOf(waited.out, 'cursor[bot]'), 'reviewed')
 })
@@ -657,18 +665,18 @@ test('another check from a bot app is not its review check', () => {
 })
 
 test('a read that hangs is cut off, retried while polling, and blocked when it never answers', () => {
-  const started = Date.now()
   const hung = bots({ env: { FAKE_HANG: '1', LOOP_REVIEW_READ_TIMEOUT_SECONDS: '1' } })
   assert.equal(hung.code, 2, hung.out)
   assert.match(hung.out, /^STATUS=blocked\nREASON=`gh api graphql .*` timed out after 1 seconds$/m)
-  assert.ok(Date.now() - started < 10000, 'a hung read held the run')
   const recovered = bots({
-    args: [PR, '--wait', '5'],
-    checks: [checksOf('b46d471-when-the-run-ended'), checksOf('b46d471-when-the-run-ended'), checksOf('b46d471')],
+    args: [PR, '--wait', WAIT_PAST_HUNG],
+    checks: [[bugbot(), coderabbit({ status: 'in_progress', conclusion: null })], [bugbot(), coderabbit()]],
     reviews: [],
-    env: { FAKE_HANG: '8', LOOP_REVIEW_READ_TIMEOUT_SECONDS: '1' }
+    env: { FAKE_HANG: '8', LOOP_REVIEW_READ_TIMEOUT_SECONDS: '5' }
   })
-  assert.notEqual(recovered.code, 2, recovered.out)
+  assert.equal(recovered.code, 0, recovered.out)
+  assert.equal(recovered.checkReads, 2)
+  assert.equal(recovered.calls.filter(call => call.includes('/issues/39/comments')).length, 3)
 })
 
 test('a closed pull request, a GitLab merge request and bad input', () => {
@@ -758,7 +766,7 @@ test('by default a CodeRabbit that skipped or missed the head is optional: not a
     'BOT=cursor[bot] STATE=reviewed CHECK=Cursor Bugbot: Bugbot Review',
     'STATUS=reviewed'
   ])
-  const missing = bots({ reviews: [], comments: [], checks: [[bugbot()]], previous: [coderabbit()], args: [PR, '--wait', '30'], env: DEFAULT_ASK_BOTS })
+  const missing = bots({ reviews: [], comments: [], checks: [[bugbot()]], previous: [coderabbit()], args: [PR, '--wait', WAIT_PAST_HUNG], env: DEFAULT_ASK_BOTS })
   assert.equal(missing.code, 0, missing.out)
   assert.equal(stateOf(missing.out, 'coderabbitai[bot]'), 'optional')
   assert.equal(missing.checkReads, 1)
@@ -857,7 +865,7 @@ test('by default a rate limited CodeRabbit that still requests changes is dismis
   assert.equal(limited.code, 3, limited.out)
   assert.match(limited.out, /^DISMISS=coderabbitai\[bot\] 7$/m)
   assert.doesNotMatch(limited.out, /^(ASK|RETRY)=/m)
-  const missing = run({ checks: [[bugbot()]], args: [PR, '--wait', '30'] })
+  const missing = run({ checks: [[bugbot()]], args: [PR, '--wait', WAIT_PAST_HUNG] })
   assert.match(missing.out, /^DISMISS=coderabbitai\[bot\] 7$/m)
   assert.equal(missing.checkReads, 1)
   const limitOver = run({ now: '2026-12-06T15:55:30Z' })
