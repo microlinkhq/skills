@@ -137,14 +137,14 @@ A `url` with a path lists only that page and the ones under it: `https://shop.co
 `microlink_crawl` extras: `limit` (required: no more than the task needs), `include` / `exclude` (as in `microlink_sitemap`), `markdown`, `data`, `meta`, `start`, `pageSize` (10 by default), `cursor`.
 
 1. The first call starts the crawl and answers `{ status: "pending", hint, total, completed, failed }`.
-2. Wait as `hint` says, then repeat the call with `start: false`, which never starts nor pays for a crawl. Change no other argument: that starts another crawl, which pays for every page again.
+2. Wait as `hint` says, then repeat the call with `start: false`, which never starts nor pays for a crawl. When `hint` says that the crawl is not started yet, repeat the same call without `start: false`. Change no other argument: that starts another crawl, which pays for every page again.
 3. With `status: "ended"` there are `pages`, as `{ url, statusCode, data, error }`. Pass `cursor` back until it is `null`.
 
 - The tool holds a pending answer for up to 30 seconds, so a call can take that long. When you cannot wait more, tell the user that the crawl goes on and can be read later with the same call and `start: false`.
-- `pagesTruncated: true` without a `cursor` means that some pages did not fit: repeat the call with the `pageSize` that `hint` gives. With a `cursor`, one page was too long, so it is cut or has no `data`: `hint` names it. Read it on its own, and go on with the `cursor`.
+- `pagesTruncated: true` with no `cursor` field means that some pages did not fit: repeat the call with the `pageSize` that `hint` gives. With a `cursor` field, `null` too, one page was too long, so it is cut or has no `data`: `hint` names it. Read it on its own, and go on with the `cursor` unless it is `null`.
 - `stopped` (`quota`, `time` or `error`) and `truncated` mean that pages are missing or can be: say so.
 - `ECRAWLNOTFOUND`: there is no crawl with those arguments, and nothing was paid. Compare them with the first call. Ask the user before you start one that already ran.
-- `ERATE` on a check: the quota ran out, but the crawl is kept for a time. Do not start it again: read it with `start: false` and the same key when there is quota. It can expire before the quota resets: `ECRAWLNOTFOUND` then, and a new crawl pays for every page, so ask the user first. Without a key the daily quota is too small for most crawls, and a key added later cannot read the crawl, so set the key before the first call.
+- `ERATE` or `ECREDITS` on a check: the quota ran out, but the crawl is kept for a time. Do not start it again: read it with `start: false` and the same key when there is quota. It can expire before the quota resets: `ECRAWLNOTFOUND` then, and a new crawl pays for every page, so ask the user first. Without a key the daily quota is too small for most crawls, and a key added later cannot read the crawl, so set the key before the first call.
 
 ### Site tools
 

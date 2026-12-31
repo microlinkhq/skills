@@ -29,6 +29,7 @@ test('every text on crawl says that limit is required and that start=false never
   for (const [name, text] of Object.entries(texts())) {
     assert.match(text, /required/, name)
     assert.match(text, /start(: |=)false/, name)
+    assert.match(text, /never (starts|pays)/, name)
   }
 })
 
@@ -63,8 +64,33 @@ test('every section says what can be missing from an ended crawl', () => {
   }
 })
 
-test('the HTTP reference does not send start=false before the crawl started', () => {
-  assert.match(texts().http, /When `started` was `false`, send it without `crawl\.start`/)
+test('no text sends start=false before the crawl started', () => {
+  const { http, httpRow, mcp, mcpLine } = texts()
+  assert.match(http, /When `started` was `false`, send it without `crawl\.start`/)
+  assert.match(httpRow, /When `data\.crawl\.started` was `false`, send it without `crawl\.start`/)
+  assert.match(mcp, /the crawl is not started yet, repeat the same call without `start: false`/)
+  assert.match(mcpLine, /While `hint` says that the crawl is not started yet, repeat it as it was/)
+})
+
+test('every text on the cost of a page excepts the edge cache', () => {
+  const { sdk, http, mcp, mcpLine } = texts()
+  for (const text of [sdk, http, mcp, mcpLine]) assert.match(text, /except pages served from the edge cache/)
+})
+
+test('the SDK and MCP sections name both codes of a spent quota', () => {
+  const { sdk, mcp } = texts()
+  for (const text of [sdk, mcp]) assert.match(text, /`ERATE` or `ECREDITS`/)
+})
+
+test('the SDK and HTTP sections say that a crawl with no page that worked is kept 24 hours', () => {
+  const { sdk, http } = texts()
+  for (const text of [sdk, http]) assert.match(text, /A crawl where no page worked is kept 24 hours after its end/)
+})
+
+test('the MCP section tells a cut page from cut pages by the cursor field', () => {
+  const { mcp } = texts()
+  assert.match(mcp, /`pagesTruncated: true` with no `cursor` field/)
+  assert.match(mcp, /With a `cursor` field, `null` too, one page was too long/)
 })
 
 test('the microlink skill is found when the task is to read all the pages of a site', () => {
