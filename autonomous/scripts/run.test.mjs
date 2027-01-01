@@ -1418,6 +1418,14 @@ test('a retried launch goes to the pull request workspace on record', t => {
   assert.deepEqual(launches.map(call => call[6]), [`path:${reviewTree}`, `path:${reviewTree}`])
 })
 
+test('a lost launch of the last review is retried, not refused as a review too many', t => {
+  const { run, state, setState } = lostLaunch(t)
+  setState({ ...state(), reviews: { [MR]: 3 } })
+  const retried = run(['review', MR, '--retry-launch', 'op-7'], READY_TO_LAUNCH)
+  assert.equal(retried.status, 0, retried.stderr)
+  assert.deepEqual([retried.json.review, state().reviews[MR]], [3, 3])
+})
+
 test('a lost launch never adopts or waits on an agent that was in the pull request workspace before it', t => {
   const earlier = { paneKey: 'earlier:reviewer', state: 'done', title: 'Grok' }
   const { run, tree, reviewTree, state } = lostLaunch(t, { agents: [earlier], launch: NO_PANE, error: /did not return the reviewer pane/ })
