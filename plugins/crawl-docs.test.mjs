@@ -144,6 +144,21 @@ test('the SDK and HTTP sections say what `depth` does to `total` and `truncated`
   assert.match(read('microlink-api/SKILL.md'), /`crawl\.depth` \(1 to 5/)
 })
 
+test('the SDK and HTTP sections say which pages `depth` starts from and which links it follows', () => {
+  assertPhrases({
+    sdk: ['the page at `url`, which `include` and `exclude` do not leave out', 'under the path of `url`', 'A sitemap file as `url` is not a page to read, and sets no path'],
+    http: ['the page at `url`, which `crawl.include` and `crawl.exclude` do not leave out', 'under the path of `url`', 'A sitemap file as `url` is not a page to read, and sets no path']
+  })
+})
+
+test('the SDK and HTTP sections say what `depth` costs and the order of its pages', () => {
+  assertPhrases({
+    sdk: ['its links cost nothing more', 'a page already cached by an ordinary request is read again', '`pages` come in order of the round of links that found them, then depth, then address', 'Any other value rejects with `EINVALQUERY`'],
+    http: ['A page\'s links cost nothing more than the page', 'a page already cached by an ordinary request is read again', '`pages` come in order of the round of links that found them, then depth, then address', '`detach=false` are `EINVALQUERY`']
+  })
+  assert.match(read('microlink/SKILL.md'), /^npx microlink\.io crawl .* --depth=2$/m)
+})
+
 test('the microlink skill is found when the task is to read all the pages of a site', () => {
   assert.match(read('microlink/SKILL.md'), /^description: .*all of them \(crawl\)/m)
 })
