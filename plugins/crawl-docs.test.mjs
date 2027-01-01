@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { section } from './skill-docs.mjs'
+import { section, skillDocs } from './skill-docs.mjs'
 
 const root = path.join(import.meta.dirname, '..')
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
@@ -151,7 +151,7 @@ test('the SDK and HTTP sections keep the one-page limit of a site without a site
   assertPhrases({
     sdk: ['Without `depth`, when no sitemap could be read', 'use `depth` 2 or more', 'Without a sitemap, the pages that `url` links to are the first level'],
     http: ['Without `crawl.depth`, when no sitemap could be read', 'send `crawl.depth` of `2` or more'],
-    mcp: ['Set it, 2 or more, in the first call when the site has no sitemap', 'Without a sitemap, the pages that `url` links to are the first level']
+    mcp: ['Set it in the first call when the site has no sitemap (2 or more)', 'Without a sitemap, the pages that `url` links to are the first level']
   })
 })
 
@@ -162,10 +162,17 @@ test('every text that lists the options of a crawl has `depth`', () => {
     mcp: ['`depth` (1 to 5'],
     httpRow: ['`crawl.depth` (1 to 5']
   })
-  assert.match(lineWith('| The content or the fields of many pages'), /`crawl\(url, \{ limit, depth \}\)`/)
-  assert.match(read('microlink-mcp/SKILL.md'), /^\| `microlink_crawl` \| `crawl\(url, \{ limit, depth \}\)`/m)
   assert.match(read('microlink/SKILL.md'), /^npx microlink\.io crawl .*--depth=2$/m)
-  assert.match(read('microlink-api/SKILL.md'), /`crawl\.depth` \(follow links\)/)
+})
+
+const listsCrawlOptions = line =>
+  /`microlink_crawl` extras|crawl\(url, \{/.test(line) ||
+  [/crawl/, /`(crawl\.)?limit\b/, /`(crawl\.|\.)?include\b/].every(pattern => pattern.test(line))
+
+test('every line of a skill that lists the options of a crawl names `depth`', () => {
+  const lines = skillDocs().flatMap(file => read(file).split('\n').filter(listsCrawlOptions))
+  assert.ok(lines.length)
+  for (const line of lines) assert.match(line, /\bdepth\b/)
 })
 
 test('every section says what `depth` does with the page at `url`', () => {
