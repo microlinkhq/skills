@@ -3098,7 +3098,7 @@ test('review-wait names the pull requests a free slot can take', t => {
   const { run, setState } = setup(t)
   const tree = waitingTree(t, process.pid)
   const polled = { 'orca agent list': agentsIn({ a: 'working', b: 'working' }), 'orca terminal show': ALIVE }
-  const onForge = state => ({ ...polled, 'glab api projects/acme%2Fapi/merge_requests/7': { stdout: JSON.stringify({ source_branch: 'fix', sha: 'abc', state, source_project_id: 1, target_project_id: 1 }) } })
+  const onForge = state => ({ ...polled, 'glab api': { stdout: JSON.stringify({ source_branch: 'fix', sha: 'abc', state, source_project_id: 1, target_project_id: 1 }) } })
   const working = onForge('opened')
   const wait = (value, replies = working) => {
     setState(value)
@@ -3116,7 +3116,7 @@ test('review-wait names the pull requests a free slot can take', t => {
   assert.equal(wait({ running: twoRunning({ tree }), pullRequests }, { ...working, 'orca agent list': agentsIn({ a: 'waiting', b: 'working' }) }), undefined, 'a finished review comes first')
   const lostLaunch = reviewOf(OTHER_MR, 'a', { tree, pending: true, operationId: 'op-7' })
   assert.equal(wait({ running: { ...twoRunning({ tree }), [OTHER_MR]: lostLaunch }, pullRequests }), undefined, 'a lost launch is retried first')
-  assert.equal(wait({ running: twoRunning({ tree }), pullRequests }, ORCA_DOWN), undefined, 'an Orca blip is waited out first')
+  assert.equal(wait({ running: twoRunning({ tree }), pullRequests }, { ...working, ...ORCA_DOWN }), undefined, 'an Orca blip is waited out first')
   assert.equal(wait({ running: twoRunning({ tree }), pullRequests }, polled), undefined, 'the forge cannot be read')
   for (const state of ['closed', 'merged']) assert.equal(wait({ running: twoRunning({ tree }), pullRequests }, onForge(state)), undefined, state)
 })
