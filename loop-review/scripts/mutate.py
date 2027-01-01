@@ -194,24 +194,29 @@ def show(tree, commit, file):
 def block_starts(lines):
     """The first line of each top-level block. In doubt, it makes a block larger, which only repeats a mutation.
 
-    A block starts after a blank line, where no bracket or multiline string is open, when the first
-    line that is not a comment has no indentation.
+    A block starts after a blank line, where no bracket or multiline string is open and no decorator
+    waits for its function, when the first line that is not a comment has no indentation.
     """
     after_blank = True
+    previous = ''
     depth = 0
     quote = None
     for number, line in enumerate(lines):
         if not line.strip():
-            after_blank = depth == 0 and not quote
-        elif after_blank and not line.lstrip().startswith(COMMENT_STARTS):
+            after_blank = depth == 0 and not quote and not previous.startswith('@')
+            continue
+        previous = line
+        if after_blank and not line.lstrip().startswith(COMMENT_STARTS):
             if not line[0].isspace():
                 yield number
             after_blank = False
         for token in TOKEN.findall(line):
             if token in MULTILINE_QUOTES and quote in (None, token):
                 quote = None if quote else token
-            elif not quote:
-                depth = max(0, depth + (token in '([{') - (token in ')]}'))
+            elif not quote and not token.startswith(('"', "'")):
+                opened = sum(map(token.count, '([{')) - sum(map(token.count, ')]}'))
+                is_comment = len(token) > 1
+                depth = depth + max(0, opened) if is_comment else max(0, depth + opened)
 
 
 def block_around(text, old):
@@ -227,10 +232,18 @@ def block_around(text, old):
     return '\n'.join(lines[start:end]).rstrip()
 
 
-def only_gained_lines(tree, commit, files):
-    proc = subprocess.run(['git', 'diff', '--no-ext-diff', '--no-renames', '--numstat', commit, 'HEAD', '--', *files],
-                          cwd=tree, capture_output=True, text=True)
-    return proc.returncode == 0 and all(line.split('\t')[1] == '0' for line in proc.stdout.splitlines())
+def tests_only_gained_lines(tree, commit, mutation):
+    """Whether the files in `reads` lost no line since `commit`, and no file changed its mode."""
+    file, reads = mutation['file'], mutation['reads']
+    changes = git(tree, 'diff', '--no-ext-diff', '--no-renames', '--numstat', '--summary', commit, 'HEAD', '--', file, *reads)
+    for line in changes.splitlines():
+        is_mode_change = '\t' not in line
+        if is_mode_change:
+            return False
+        _, lost, changed = line.split('\t')
+        if lost != '0' and (changed != file or file in reads):
+            return False
+    return True
 
 
 def still_caught(tree, mutation, record):
@@ -239,7 +252,7 @@ def still_caught(tree, mutation, record):
     commit = record['commit']
     before = block_around(show(tree, commit, mutation['file']), mutation['old'])
     now = block_around(show(tree, 'HEAD', mutation['file']), mutation['old'])
-    return before == now and only_gained_lines(tree, commit, mutation['reads'])
+    return before == now and tests_only_gained_lines(tree, commit, mutation)
 
 
 def read_records(path):
@@ -286,6 +299,26 @@ def module_links(tree):
     return links
 
 
+def dependencies(package):
+    try:
+        with open(os.path.join(package, 'package.json'), encoding='utf-8') as source:
+            manifest = json.load(source)
+        return [*manifest.get('dependencies', {}), *manifest.get('peerDependencies', {})]
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+
+
+def unmutated_imports(links):
+    """The folder of each package of the tree that an installed package imports, with that package's name.
+
+    An installed package finds its imports from where it really is, so it gets the tree's own file.
+    """
+    names = {link: link.split('node_modules' + os.sep)[-1] for link in links}
+    own = {names[link]: target for link, target in links.items() if not os.path.isabs(target)}
+    installed = [(names[link], target) for link, target in links.items() if os.path.isabs(target)]
+    return {own[name]: importer for importer, target in installed for name in dependencies(target) if name in own}
+
+
 def link_modules(links, copy):
     for name, target in links.items():
         link = os.path.join(copy, name)
@@ -320,6 +353,7 @@ class Sweep:
         self.root = root
         self.copies = []
         self.links = module_links(tree)
+        self.unmutated = unmutated_imports(self.links)
         self.seconds = {}
         self.lock = threading.Lock()
 
@@ -335,10 +369,16 @@ class Sweep:
         try:
             return work(copy)
         finally:
-            git(copy, 'checkout', '--quiet', '--force', 'HEAD', '--', '.')
+            git(copy, 'checkout', '--quiet', '--force', '--detach', self.head)
             git(copy, 'clean', '-ffdxq')
             with self.lock:
                 self.copies.append(copy)
+
+    def doubt(self, file):
+        for folder, importer in self.unmutated.items():
+            if file.startswith(folder + os.sep):
+                return f' (the installed {importer} imports {folder} unmutated: mutate by hand)'
+        return ''
 
     def check_unchanged(self, command):
         def work(copy):
@@ -364,7 +404,7 @@ class Sweep:
         code, seconds = self.in_copy(work)
         with self.lock:
             if code == 0:
-                print(f"GREEN {mutation['name']}", flush=True)
+                print(f"GREEN {mutation['name']}{self.doubt(mutation['file'])}", flush=True)
             else:
                 self.records[mutation['name']] = {'mutation': mutation, 'commit': self.head}
                 print(f"caught {mutation['name']} ({'timed out after ' if code is None else ''}{seconds:.0f}s)", flush=True)
@@ -380,9 +420,14 @@ def attempt(work, item):
 
 
 def unchanged_checks(commands, jobs):
-    """Each command as many times side by side as the mutations will run it."""
-    uses = Counter(map(test_key, commands))
-    return [json.loads(key) for key, count in uses.items() for _ in range(min(jobs, count))]
+    """The commands in the order of the mutations, so the same ones run side by side; each at most `jobs` times."""
+    uses = Counter()
+    checks = []
+    for command in commands:
+        uses[test_key(command)] += 1
+        if uses[test_key(command)] <= jobs:
+            checks.append(command)
+    return checks
 
 
 def sweep_plan(plan, sweep, full, jobs):

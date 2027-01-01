@@ -124,6 +124,33 @@ test('a caught mutation runs again when its test has a name that git reads as a 
   assert.match(mutate(plan).stdout, /^caught adult/m)
 })
 
+test('a caught mutation carries over when a comment with brackets comes before its block', () => {
+  const source = `// (one) two\n\nexports.first = 0\n\n${SOURCE}`
+  const { commit, mutate } = repository({ 'age.js': source, 'age.test.js': TESTS })
+  mutate([ADULT])
+  commit({ 'age.js': source.replace('first = 0', 'first = 1') })
+  assert.match(mutate([ADULT]).stdout, /^carried adult/m)
+})
+
+for (const file of ['age.js', 'age.test.js']) {
+  test(`a caught mutation runs again when the mode of ${file} changed`, () => {
+    const { tree, git, mutate } = repository()
+    mutate([ADULT])
+    chmodSync(join(tree, file), 0o755)
+    git('commit', '-qam', 'mode')
+    assert.match(mutate([ADULT]).stdout, /^caught adult/m)
+  })
+}
+
+test('a caught mutation runs again when another line of its own file changed and that file holds the test', () => {
+  const source = `${SOURCE}\nif (require.main === module) require('node:assert').equal(exports.isAdult(18), true)\n`
+  const { commit, mutate } = repository({ 'age.js': source })
+  const plan = [{ ...ADULT, test: 'node age.js', reads: ['age.js'] }]
+  assert.equal(mutate(plan).status, 0)
+  commit({ 'age.js': source.replace('isAdult(18), true', 'isAdult(19), true') })
+  assert.match(mutate(plan).stdout, /^GREEN adult$/m)
+})
+
 const DOCUMENTED = `exports.first = 0\n  \n/**\n * Whether a person is of age.\n */\n${SOURCE}`
 const CARRIED = {
   'another function of its file changed': { 'age.js': SOURCE.replace('age < 12', 'age < 13') },
@@ -161,6 +188,8 @@ const INSIDE = {
   'a call': ['age.js', 'exports.isAdult = Boolean(\nfirst,\n\nage >= 18\n)\n', 'first', 'other'],
   'an array': ['age.js', 'exports.isAdult = [\nfirst,\n\nage >= 18\n]\n', 'first', 'other'],
   'a function with a # comment': ['age.py', 'def is_adult(age):\n    first = 0\n\n# note\n    return age >= 18\n', 'first', 'other'],
+  'a function with a blank line after its decorator': ['age.py', '@first\n\ndef is_adult(age):\n    return age >= 18\n', 'first', 'other'],
+  'an expression with a floor division': ['age.py', 'is_adult = (1 // (first +\n2)\n\n+ age >= 18\n)\n', 'first', 'other'],
   'a function with a // comment': ['age.ts', 'const isAdult = age =>\n  first ||\n\n// note\n  age >= 18\n', 'first', 'other'],
   'a function with a /* comment': ['age.ts', 'const isAdult = age =>\n  first ||\n\n/* note */\n  age >= 18\n', 'first', 'other'],
   'a function with a comment of many lines': ['age.ts', 'const isAdult = age =>\n  first ||\n\n/* note\n* more\n*/\n  age >= 18\n', 'first', 'other'],
@@ -380,6 +409,15 @@ test('a test that cannot run beside itself stops the run, and runs with --jobs 1
   assert.match(repository().mutate(plan, '--jobs', '1').stdout, /caught=0 carried=0 green=2 left=0/)
 })
 
+test('two tests that cannot run beside each other stop the run', () => {
+  const beside = (mine, other) => `touch "$ROOT/${mine}.$$"; sleep 1; if ls "$ROOT" | grep -q "^${other}[.]"; then exit 9; fi; rm "$ROOT/${mine}.$$"`
+  const one = { ...CHILD, test: beside('one', 'two') }
+  const two = { ...CHILD, test: beside('two', 'one') }
+  const { status, stdout } = repository().mutate([one, { ...two, name: 'b' }, { ...one, name: 'c' }, { ...two, name: 'd' }], '--jobs', '2')
+  assert.equal(status, 2)
+  assert.match(stdout, /\(exit=9\)/)
+})
+
 test('a test is checked beside itself only when mutations will run it at the same time', () => {
   assert.equal(repository().mutate([ADULT, CHILD], '--jobs', '1').runs, 3)
   assert.equal(repository().mutate([ADULT, CHILD, { ...CHILD, name: 'third' }], '--jobs', '3').runs, 6)
@@ -400,6 +438,15 @@ test('a file one test leaves behind does not fail the next one', () => {
   const { stdout } = mutate([{ ...ADULT, test: leaves }, { ...CHILD, test: leaves }], '--jobs', '1')
   assert.match(stdout, /^caught adult/m)
   assert.match(stdout, /^GREEN child$/m)
+})
+
+test('a commit one test makes in its copy does not reach the next one', () => {
+  const { mutate } = repository()
+  const commits = 'node age.test.js; code=$?; git commit -qam made; exit $code'
+  const other = { ...ADULT, name: 'other', file: 'age.test.js', old: 'isAdult(17)', new: 'isAdult(16)', test: commits }
+  const { stdout } = mutate([{ ...ADULT, test: commits }, other], '--jobs', '1')
+  assert.match(stdout, /^caught adult/m)
+  assert.match(stdout, /^GREEN other$/m)
 })
 
 test('a repository one test leaves behind does not fail the next one', () => {
@@ -623,6 +670,35 @@ test('a committed package stays the copy’s own', () => {
   const { status, stdout } = mutate([{ ...LIMITED, file: 'node_modules/limit/index.js', old: '18', new: '19' }])
   assert.equal(status, 0, stdout)
 })
+
+for (const field of ['dependencies', 'peerDependencies']) {
+  test(`a green mutation says when an installed package has the mutated one in its ${field}`, () => {
+    const { tree, write, mutate } = repository({
+      '.gitignore': 'node_modules\n',
+      'rule/index.js': 'module.exports = value => value > 1\n',
+      'other.js': 'module.exports = 1\n',
+      'age.test.js': "require('assert').equal(require('adapter')(1), false)\n"
+    })
+    write({
+      'node_modules/adapter/package.json': JSON.stringify({ [field]: { rule: '*' } }),
+      'node_modules/adapter/index.js': "module.exports = require('rule')\n"
+    })
+    symlinkSync('../rule', join(tree, 'node_modules/rule'))
+    const rule = { name: 'rule', file: 'rule/index.js', old: 'value > 1', new: 'value >= 1', test: 'node age.test.js', reads: ['age.test.js'] }
+    const { stdout } = mutate([rule, { ...rule, name: 'other', file: 'other.js', old: '1', new: '2' }])
+    assert.match(stdout, /^GREEN rule \(the installed adapter imports rule unmutated: mutate by hand\)$/m)
+    assert.match(stdout, /^GREEN other$/m)
+  })
+}
+
+for (const manifest of ['{', '[]', '{"dependencies":null}', '{"dependencies":{"other":"*"}}']) {
+  test(`installed packages with the package.json ${manifest} are linked like any other`, () => {
+    const { write, mutate } = repository(LIMIT)
+    write({ 'node_modules/limit/index.js': 'module.exports = 18\n', 'node_modules/limit/package.json': manifest })
+    const { status, stdout } = mutate([{ ...LIMITED, test: '! grep -q "age > require" age.js' }])
+    assert.equal(status, 0, stdout)
+  })
+}
 
 test('the program of a package that lives in the tree is the copy’s own', () => {
   const { tree, git, mutate } = repository({
