@@ -77,7 +77,7 @@ import os
 import re
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -381,17 +381,17 @@ def worth_waiting(states, waited):
 @contextmanager
 def marked_as_waiting():
     """Holds this process's pid in <git dir>/loop-review/waiting, as run.sh does, while the run only waits."""
-    try:
+    marker = None
+    with suppress(Blocked, OSError):
         marker = Path(run(['git', 'rev-parse', '--path-format=absolute', '--git-path', 'loop-review/waiting']))
-    except Blocked:
-        yield
-        return
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(str(os.getpid()))
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(str(os.getpid()))
     try:
         yield
     finally:
-        marker.unlink(missing_ok=True)
+        if marker:
+            with suppress(OSError):
+                marker.unlink(missing_ok=True)
 
 
 def poll(pr, pull, wait_seconds):

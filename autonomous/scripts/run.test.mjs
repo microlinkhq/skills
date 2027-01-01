@@ -3096,6 +3096,9 @@ test('review-wait names the pull requests a free slot can take', t => {
   const pullRequests = { [MR]: recorded(2), [OTHER_MR]: recorded(4), [THIRD_MR]: recorded(5) }
   assert.deepEqual(wait({ running: twoRunning({ tree }), pullRequests }), [THIRD_MR])
   assert.equal(wait({ running: twoRunning(), pullRequests }), undefined, 'both work')
+  const reviewedTimes = count => ({ running: twoRunning({ tree }), pullRequests, reviews: { [THIRD_MR]: count } })
+  assert.deepEqual(wait(reviewedTimes(2)), [THIRD_MR])
+  assert.equal(wait(reviewedTimes(3)), undefined, 'no review left')
   assert.equal(wait({ running: twoRunning({ tree }), pullRequests: { ...pullRequests, [THIRD_MR]: recorded(5, { reviewed: true }) } }), undefined, 'reviewed')
   assert.equal(wait({ running: twoRunning({ tree }), pullRequests: { ...pullRequests, [THIRD_MR]: recorded(5, { waitingOn: 'CI' }) } }), undefined, 'waits for CI by itself')
   assert.equal(wait({ running: twoRunning({ tree }), pullRequests, stopped: { url: THIRD_MR } }), undefined, 'a stopped review comes first')

@@ -26,8 +26,8 @@ start=$(date +%s)
 exec 2>/dev/null
 case $label in
   ci|wait)
-    waiting=$(git rev-parse --path-format=absolute --git-path loop-review/waiting)
-    [ -n "$waiting" ] && mkdir -p "${waiting%/*}" && echo $$ >"$waiting" && trap 'rm -f "$waiting"' EXIT ;;
+    waiting=$(git rev-parse --path-format=absolute --git-path loop-review/waiting) &&
+      mkdir -p "${waiting%/*}" && echo $$ >"$waiting" && trap 'rm -f "$waiting"' EXIT ;;
 esac
 set -m
 "$@" >"$log" 2>&1 </dev/null &

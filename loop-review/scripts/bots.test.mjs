@@ -19,7 +19,7 @@ const READS_IN_AN_HOUR = 3
 
 const FAKE_GH = `#!/usr/bin/env bash
 echo "$*" >> "$FAKE/calls"
-[ -n "\${FAKE_MARKER:-}" ] && { cat "$FAKE_MARKER" 2>/dev/null || echo none; } | sed "s/^$PPID$/caller/" >> "$FAKE_MARKER.seen"
+[ -n "\${FAKE_MARKER:-}" ] && { cat "$FAKE_MARKER" 2>/dev/null || echo none; } | sed "s/^$PPID$/caller/" >> "$FAKE/seen"
 [ -n "\${FAKE_FAIL:-}" ] && { echo "HTTP 502" >&2; exit 1; }
 [[ " \${FAKE_HANG:-} " == *" $(wc -l < "$FAKE/calls" | tr -d ' ') "* ]] && exec sleep 300
 case "$*" in
@@ -79,12 +79,14 @@ const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev0
   writeFileSync(join(fake, 'edits.json'), JSON.stringify({ data: { node } }))
   checks.forEach((runs, index) => writeFileSync(join(fake, `checks.${index + 1}.json`), JSON.stringify(checkPages(runs))))
   const proc = spawnSync('python3', [...(virtualClock ? [VIRTUAL_CLOCK] : []), BOTS, ...args], {
+    cwd: root,
     encoding: 'utf8',
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE: fake, LOOP_REVIEW_POLL_SECONDS: '0.05', LOOP_REVIEW_NOW: now, LOOP_REVIEW_ASK_BOTS: EVERY_BOT, ...env },
     timeout: HUNG_AFTER_MS
   })
   const calls = existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8').trim().split('\n') : []
-  return { code: proc.status, out: proc.stdout, err: proc.stderr, calls, checkReads: calls.filter(call => call.includes(`/commits/${head}/check-runs`)).length }
+  const seen = existsSync(join(fake, 'seen')) ? readFileSync(join(fake, 'seen'), 'utf8') : ''
+  return { seen, code: proc.status, out: proc.stdout, err: proc.stderr, calls, checkReads: calls.filter(call => call.includes(`/commits/${head}/check-runs`)).length }
 }
 
 const lines = out => out.trim().split('\n')
@@ -171,18 +173,28 @@ test('a rate limit reply from another bot does not hold the ask', () => {
   assert.doesNotMatch(out, /^RETRY=coderabbitai/m)
 })
 
-test('the tree is marked as waiting while the bots are polled, and not after', () => {
+const pollingBotsIn = prepare => {
   const gitDir = join(tempDir('loop-review-marker-'), '.git')
   spawnSync('git', ['init', '-q', '--bare', gitDir])
   const marker = join(gitDir, 'loop-review', 'waiting')
-  mkdirSync(dirname(marker))
+  prepare(marker)
   const running = [check('cursor', 'Cursor Bugbot', { status: 'in_progress', conclusion: null }), coderabbit()]
-  const { code, err } = bots({ reviews: [], checks: [running, [bugbot(), coderabbit()]], args: [PR, '--wait', WAIT_PAST_HUNG], env: { GIT_DIR: gitDir, FAKE_MARKER: marker } })
+  const result = bots({ reviews: [], checks: [running, [bugbot(), coderabbit()]], args: [PR, '--wait', WAIT_PAST_HUNG], env: { GIT_DIR: gitDir, FAKE_MARKER: marker } })
+  return { ...result, marker }
+}
+
+test('the tree is marked as waiting while the bots are polled, and not after', () => {
+  const { code, err, seen, marker } = pollingBotsIn(() => {})
   assert.equal(code, 0, err)
-  const seen = readFileSync(`${marker}.seen`, 'utf8')
   assert.match(seen, /^none\n/, 'the pull request is read before the wait')
   assert.match(seen, /caller$/, 'each poll is marked with the pid of bots.py')
   assert.equal(existsSync(marker), false)
+})
+
+test('a marker that cannot be written does not stop the bots from being judged', () => {
+  const { code, out, err } = pollingBotsIn(marker => mkdirSync(marker, { recursive: true }))
+  assert.equal(code, 0, err)
+  assert.match(out, /^STATUS=reviewed$/m)
 })
 
 test('--wait stops when its time runs out, though a check is still running', () => {

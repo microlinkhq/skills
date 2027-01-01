@@ -12,6 +12,6 @@ test('the commits a stopped reviewer did not push are kept, since loop-review pu
 })
 
 test('a pull request left without a reviewer gets one as soon as another reviewer only waits', () => {
-  assert.match(skill, /up to two that work, and up to four with the ones that only wait for CI or a review bot/)
+  assert.match(skill, /A new one starts only while fewer than two reviewers work and fewer than four run: one that only waits for CI or a review bot does not count as working/)
   assert.match(skill, /run `review-wait` until one is final, or until it lists pull requests under `reviewNext`/)
 })

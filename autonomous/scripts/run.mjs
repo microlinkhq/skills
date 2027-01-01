@@ -990,6 +990,8 @@ const isOnlyWaiting = ({ tree }) => {
 const hasReviewSlot = reviews =>
   reviews.length < MAX_PARALLEL_REVIEWS && reviews.filter(review => !isOnlyWaiting(review)).length < MAX_WORKING_REVIEWS
 
+const hasReviewLeft = (state, url) => (state.reviews[url] ?? 0) < MAX_REVIEWS_PER_PULL_REQUEST
+
 const refuseFullReviews = state => {
   const reviews = runningReviews(state)
   if (hasReviewSlot(reviews)) return
@@ -1017,10 +1019,10 @@ const startReview = ({ url, agent: named, command, retry }) => {
     writeState(stateFile, { ...state, launchFailures: 0 })
     throw new Failure(`Orca failed to start a reviewer ${MAX_LAUNCH_FAILURES} times in a row: stop the run and report it (the count starts again for the next run)`)
   }
-  const reviews = (state.reviews[key] ?? 0) + (lost ? 0 : 1)
-  if (reviews > MAX_REVIEWS_PER_PULL_REQUEST) {
+  if (!lost && !hasReviewLeft(state, key)) {
     throw new Failure(`${key} was already reviewed ${MAX_REVIEWS_PER_PULL_REQUEST} times without being ready: escalate it`)
   }
+  const reviews = (state.reviews[key] ?? 0) + (lost ? 0 : 1)
   const agent = lost?.agent ?? named ?? savedReviewer(stateFile)
   requireAgent(agent)
   const prompt = lost?.prompt ?? loopReviewPrompt({ agent, command, url })
@@ -1261,7 +1263,7 @@ const withReviewNext = (state, status) => {
   const reviews = runningReviews(state)
   if (status.final || state.stopped || !hasReviewSlot(reviews)) return status
   const reviewNext = Object.entries(state.pullRequests)
-    .filter(([url, { reviewed, waitingOn }]) => !reviewed && !waitingOn && !state.running[url])
+    .filter(([url, { reviewed, waitingOn }]) => !reviewed && !waitingOn && !state.running[url] && hasReviewLeft(state, url))
     .map(([url]) => url)
   return reviewNext.length ? { ...status, reviewNext } : status
 }
