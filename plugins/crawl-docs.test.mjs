@@ -182,3 +182,11 @@ test('every section says what `depth` does with the page at `url`', () => {
     mcp: ['`include` and `exclude` do not leave out the page at `url`', 'A sitemap file as `url` is not read as a page, and sets no path']
   })
 })
+
+test('the SDK and HTTP sections give every reason for `truncated` with `depth`', () => {
+  const reasons = ['left a page or a link out', 'when `errors` names a part that could not be listed', 'when the links of a page were lost', 'when the crawl stopped before it followed them']
+  assertPhrases({
+    sdk: [...reasons, 'never because of `depth`'],
+    http: [...reasons, 'never because of `crawl.depth`']
+  })
+})
