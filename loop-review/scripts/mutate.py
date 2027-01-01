@@ -15,7 +15,9 @@ JSON list, one object per mutation:
 
 Each mutation runs in a copy of the tree, several at a time, and never in the
 tree itself. A copy holds the committed files and links to the installed
-node_modules; no other ignored file. Every test command first runs on the code as
+node_modules; no other ignored file. Between mutations it is cleaned of what a
+test left behind, except in node_modules. Tests run on the Node.js setup.py
+chose, as under run.sh. Every test command first runs on the code as
 it is: one that fails there proves nothing, so the run stops.
 
 A mutation a test caught is not run again while nothing it depends on changed:
@@ -23,11 +25,14 @@ the mutation itself, the top-level block of code around it, and the files in
 `reads`, which may gain lines but not lose or change one. `--full` runs them all.
 
 It prints one line per mutation and a MUTATIONS line, and exits 0 when every one
-is caught, 1 when one is green, 2 when it could not run, and 3 when `--seconds`
-(default 540) ended first: run it again to go on with the ones left.
+is caught, 1 when one is green, 2 when it could not run or `--seconds` (default
+540) ended before any mutation did, and 3 when it ended before the last one: run
+it again to go on with the ones left.
 """
 
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import shutil
@@ -39,9 +44,10 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from setup import Blocked, git, run
+from setup import NODE_BIN_FILE, Blocked, git, run
 
-FIELDS = ('name', 'file', 'old', 'new', 'test', 'reads')
+TEXT_FIELDS = ('name', 'file', 'old', 'new')
+FIELDS = (*TEXT_FIELDS, 'test', 'reads')
 MAX_JOBS = 4
 CORES_PER_JOB = 3
 DEFAULT_SECONDS = 540
@@ -56,7 +62,8 @@ class TimeIsUp(Exception):
 
 
 class Runner:
-    def __init__(self, seconds):
+    def __init__(self, seconds, env):
+        self.env = env
         self.deadline = time.monotonic() + seconds
         self.lock = threading.Lock()
         self.running = set()
@@ -75,10 +82,13 @@ class Runner:
             if self.stopped or left <= 0:
                 raise TimeIsUp()
             output = tempfile.TemporaryFile()
-            proc = subprocess.Popen(
-                command if isinstance(command, list) else ['bash', '-c', command],
-                cwd=tree, env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}, stdin=subprocess.DEVNULL,
-                stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                proc = subprocess.Popen(
+                    command if isinstance(command, list) else ['bash', '-c', command],
+                    cwd=tree, env=self.env, stdin=subprocess.DEVNULL,
+                    stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+            except OSError as error:
+                raise Blocked(f'cannot start the test: {error}')
             self.running.add(proc)
         try:
             proc.wait(timeout=min(left, limit or left))
@@ -105,6 +115,30 @@ def kill_group(proc):
         pass
 
 
+def test_env(logs):
+    """The environment run.sh gives a test, without Python bytecode."""
+    env = {**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}
+    try:
+        with open(os.path.join(logs, NODE_BIN_FILE), encoding='utf-8') as saved:
+            env['PATH'] = saved.read() + os.pathsep + env.get('PATH', '')
+    except FileNotFoundError:
+        pass
+    return env
+
+
+def is_text_list(value):
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def wrong_fields(mutation):
+    wrong = [field for field in TEXT_FIELDS if not isinstance(mutation[field], str)]
+    if not (isinstance(mutation['test'], str) or is_text_list(mutation['test'])) or not mutation['test']:
+        wrong.append('test')
+    if not is_text_list(mutation['reads']):
+        wrong.append('reads')
+    return wrong
+
+
 def read_plan(path, tree):
     try:
         with open(path, encoding='utf-8') as source:
@@ -115,9 +149,14 @@ def read_plan(path, tree):
         raise Blocked('the plan is not a list of mutations')
     names = set()
     for mutation in plan:
+        if not isinstance(mutation, dict):
+            raise Blocked(f'{json.dumps(mutation)} is not a mutation')
         missing = [field for field in FIELDS if field not in mutation]
         if missing:
             raise Blocked(f"{mutation.get('name', 'a mutation')}: no {', '.join(missing)}")
+        wrong = wrong_fields(mutation)
+        if wrong:
+            raise Blocked(f"{mutation['name']}: wrong value for {', '.join(wrong)}")
         name = mutation['name']
         if name in names:
             raise Blocked(f'{name}: the name is used twice')
@@ -140,24 +179,27 @@ def show(tree, commit, file):
     return proc.stdout.decode(errors='surrogateescape') if proc.returncode == 0 else None
 
 
-def starts_block(line):
-    return bool(line.strip()) and not line[0].isspace() and not line.startswith(CLOSERS)
+def block_starts(lines):
+    """The first line of each top-level block; a decorator belongs to what it decorates."""
+    opener = ''
+    for number, line in enumerate(lines):
+        if line.strip() and not line[0].isspace() and not line.startswith(CLOSERS):
+            if not opener.startswith('@'):
+                yield number
+            opener = line
 
 
 def block_around(text, old):
     """The top-level block of `text` that holds `old`, or None when it is not there once."""
     if text is None or text.count(old) != 1:
         return None
-    at = text.index(old)
     lines = text.split('\n')
-    first = text.count('\n', 0, at)
+    first = text.count('\n', 0, text.index(old))
     last = first + old.rstrip('\n').count('\n')
-    while first > 0 and not starts_block(lines[first]):
-        first -= 1
-    last += 1
-    while last < len(lines) and not starts_block(lines[last]):
-        last += 1
-    return '\n'.join(lines[first:last]).rstrip()
+    starts = list(block_starts(lines))
+    start = max((number for number in starts if number <= first), default=0)
+    end = min((number for number in starts if number > last), default=len(lines))
+    return '\n'.join(lines[start:end]).rstrip()
 
 
 def only_gained_lines(tree, commit, files):
@@ -184,7 +226,6 @@ def read_records(path):
 
 
 def write_records(path, records):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
     with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=os.path.dirname(path), delete=False) as target:
         json.dump(records, target)
     os.replace(target.name, path)
@@ -204,8 +245,9 @@ def link_modules(tree, copy):
         if not os.path.isdir(os.path.dirname(target)):
             continue
         entries = [name for name in os.listdir(source) if name != '.cache']
-        scoped = [os.path.join(name, inner) for name in entries if name.startswith('@') for inner in os.listdir(os.path.join(source, name))]
-        for name in [name for name in entries if not name.startswith('@')] + scoped:
+        groups = [name for name in entries if name.startswith('@') or name == '.bin']
+        grouped = [os.path.join(group, name) for group in groups for name in os.listdir(os.path.join(source, group))]
+        for name in [name for name in entries if name not in groups] + grouped:
             real = os.path.realpath(os.path.join(source, name))
             inside = os.path.relpath(real, tree)
             if not inside.startswith('..') and 'node_modules' not in inside.split(os.sep):
@@ -224,10 +266,8 @@ def make_copy(tree, head, folder):
 
 
 def write_mutation(copy, mutation):
-    path = os.path.join(copy, mutation['file'])
-    with open(path, encoding='utf-8', errors='surrogateescape', newline='') as source:
-        text = source.read()
-    with open(path, 'w', encoding='utf-8', errors='surrogateescape', newline='') as target:
+    text = show(copy, 'HEAD', mutation['file'])
+    with open(os.path.join(copy, mutation['file']), 'w', encoding='utf-8', errors='surrogateescape', newline='') as target:
         target.write(text.replace(mutation['old'], mutation['new']))
 
 
@@ -255,6 +295,7 @@ class Sweep:
             return work(copy)
         finally:
             git(copy, 'checkout', '--quiet', '--force', 'HEAD', '--', '.')
+            git(copy, 'clean', '-ffdxq', '-e', 'node_modules')
             with self.lock:
                 self.copies.append(copy)
 
@@ -263,6 +304,7 @@ class Sweep:
             start = time.monotonic()
             code, output = self.runner.test(command, copy)
             if code != 0:
+                self.runner.stop()
                 tail = '\n'.join(output.strip().splitlines()[-TAIL_LINES:])
                 raise Blocked(f'the test fails on the code as it is (exit={code}): {command}', tail)
             self.seconds[json.dumps(command)] = time.monotonic() - start
@@ -307,6 +349,8 @@ def sweep_plan(plan, sweep, full, jobs):
         ready = [mutation for mutation in todo if test_key(mutation) in sweep.seconds]
         results = list(pool.map(lambda mutation: attempt(sweep.mutate, mutation), ready))
     left = len(todo) - len(ready) + results.count(None)
+    if left and left == len(todo):
+        raise Blocked('no mutation finished before the run ended: name a narrower test, or pass more --seconds')
     green = results.count(False)
     print(f'MUTATIONS caught={results.count(True)} carried={len(carried)} green={green} left={left}')
     return 1 if green else 3 if left else 0
@@ -324,26 +368,46 @@ def parse_args(argv):
     return options
 
 
-def main(argv):
-    options = parse_args(argv)
-    runner = Runner(options.seconds)
-    for name in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(name, lambda *_: threading.Thread(target=runner.stop).start())
+@contextlib.contextmanager
+def only_run(logs):
+    """Two runs in one tree would each write the record without the other's results."""
+    os.makedirs(logs, exist_ok=True)
+    with open(os.path.join(logs, 'mutations.lock'), 'w') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Blocked('another mutate.py is running in this tree: wait for it to end')
+        yield
+
+
+@contextlib.contextmanager
+def temp_root():
     root = tempfile.mkdtemp(prefix='loop-review-mutate-')
     try:
+        yield os.path.realpath(root)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def main(argv):
+    options = parse_args(argv)
+    try:
         tree = os.path.realpath(git(None, 'rev-parse', '--show-toplevel'))
+        logs = git(tree, 'rev-parse', '--path-format=absolute', '--git-path', 'loop-review')
+        runner = Runner(options.seconds, test_env(logs))
+        for name in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(name, lambda *_: threading.Thread(target=runner.stop).start())
         if git(tree, 'status', '--porcelain', '--untracked-files=no'):
             raise Blocked('the tree has uncommitted changes: commit them first')
-        records = git(tree, 'rev-parse', '--path-format=absolute', '--git-path', 'loop-review/mutations.json')
-        plan = read_plan(options.plan, tree)
-        return sweep_plan(plan, Sweep(tree, records, runner, os.path.realpath(root)), options.full, options.jobs)
+        with only_run(logs), temp_root() as root:
+            plan = read_plan(options.plan, tree)
+            sweep = Sweep(tree, os.path.join(logs, 'mutations.json'), runner, root)
+            return sweep_plan(plan, sweep, options.full, options.jobs)
     except Blocked as blocked:
         print(f'STATUS=blocked\nREASON={blocked}')
         if blocked.detail:
             print(f'--- detail\n{blocked.detail}')
         return 2
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
 
 
 if __name__ == '__main__':

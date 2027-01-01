@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempDir } from './temp-dir.cjs'
@@ -70,7 +70,7 @@ const repository = (files = { 'age.js': SOURCE, 'age.test.js': TESTS }) => {
   }
   git('init', '-q')
   commit(files)
-  return { root, tree, temp, git, write, commit, mutate }
+  return { root, tree, temp, env, git, write, commit, mutate }
 }
 
 test('says which mutations a test caught and which stayed green, and leaves the tree alone', () => {
@@ -183,6 +183,15 @@ const REFUSED = {
   'a missing field': [[{ ...ADULT, reads: undefined }], /adult: no reads/],
   'no test file': [[{ ...ADULT, reads: [] }], /adult: reads names no file/],
   'a test file that is not committed': [[{ ...ADULT, reads: ['none.js'] }], /adult: none\.js is not committed/],
+  'an item that is not an object': [[1], /1 is not a mutation/],
+  'a name that is not text': [[{ ...ADULT, name: 1 }], /1: wrong value for name/],
+  'a file that is not text': [[{ ...ADULT, file: 1 }], /adult: wrong value for file/],
+  'an old that is not text': [[{ ...ADULT, old: 1 }], /adult: wrong value for old/],
+  'a new that is not text': [[{ ...ADULT, new: 1 }], /adult: wrong value for new/],
+  'a test that is not a command': [[{ ...ADULT, test: 1 }], /adult: wrong value for test/],
+  'a test with an argument that is not text': [[{ ...ADULT, test: ['node', 1] }], /adult: wrong value for test/],
+  'an empty test': [[{ ...ADULT, test: '' }], /adult: wrong value for test/],
+  'a reads that is not a list': [[{ ...ADULT, reads: 'age.test.js' }], /adult: wrong value for reads/],
   'an empty plan': [[], /the plan is not a list of mutations/],
   'a plan that is not JSON': ['{', /cannot read the plan/]
 }
@@ -223,6 +232,82 @@ test('a copy used again starts clean', () => {
   assert.match(stdout, /^GREEN child$/m)
 })
 
+test('a file one test leaves behind does not fail the next one', () => {
+  const { mutate } = repository({ '.gitignore': 'ignored\n', 'age.js': SOURCE, 'age.test.js': TESTS })
+  const leaves = 'if [ -e ignored ] || [ -e left/over ]; then exit 1; fi; mkdir left; touch ignored left/over; node age.test.js'
+  const { stdout } = mutate([{ ...ADULT, test: leaves }, { ...CHILD, test: leaves }], '--jobs', '1')
+  assert.match(stdout, /^caught adult/m)
+  assert.match(stdout, /^GREEN child$/m)
+})
+
+test('a mutation of a file checked out with other line endings is still made', () => {
+  const { mutate } = repository({ '.gitattributes': 'age.js text eol=crlf\n', 'age.js': SOURCE, 'age.test.js': TESTS })
+  const { stdout } = mutate([{ ...ADULT, old: 'age >= 18\n}', new: 'age > 18\n}' }])
+  assert.match(stdout, /^caught adult/m)
+})
+
+test('a test program that is not installed stops the run', () => {
+  const { mutate } = repository()
+  const { status, stdout } = mutate([{ ...ADULT, test: ['no-such-program'] }])
+  assert.equal(status, 2)
+  assert.match(stdout, /^REASON=cannot start the test: .*no-such-program/m)
+})
+
+test('a run too short for any mutation is refused, not left to be repeated', () => {
+  const { mutate } = repository()
+  const { status, stdout } = mutate([{ ...ADULT, test: 'sleep 30' }], '--seconds', '1')
+  assert.equal(status, 2)
+  assert.match(stdout, /^REASON=no mutation finished before the run ended/m)
+})
+
+test('a test that fails on the code as it is does not wait for the others', () => {
+  const { mutate } = repository()
+  const start = Date.now()
+  const { status, stdout } = mutate([{ ...CHILD, test: 'sleep 40' }, { ...ADULT, test: 'sleep 1; exit 7' }], '--jobs', '2')
+  assert.equal(status, 2)
+  assert.match(stdout, /exit=7/)
+  assert.ok(Date.now() - start < 30000)
+})
+
+test('the Node.js that setup.py chose runs the tests', () => {
+  const { root, tree, mutate } = repository()
+  const bin = join(root, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'node'), '#!/bin/sh\ntouch "$ROOT/chosen"\n')
+  chmodSync(join(bin, 'node'), 0o755)
+  mkdirSync(join(tree, '.git/loop-review'))
+  writeFileSync(join(tree, '.git/loop-review/node-bin'), bin)
+  assert.match(mutate([ADULT]).stdout, /^GREEN adult$/m)
+  assert.ok(existsSync(join(root, 'chosen')))
+})
+
+test('a second run in the same tree is refused while the first one works', async () => {
+  const { root, tree, env, mutate } = repository()
+  const waits = { ...ADULT, test: 'touch "$ROOT/started"; while [ ! -e "$ROOT/go" ]; do sleep 0.05; done; node age.test.js' }
+  const firstPlan = join(root, 'first.json')
+  writeFileSync(firstPlan, JSON.stringify([waits]))
+  const first = spawn('python3', [MUTATE, firstPlan], { cwd: tree, env, stdio: 'ignore' })
+  const ended = new Promise(resolve => first.on('exit', resolve))
+  while (!existsSync(join(root, 'started')) && first.exitCode === null) await new Promise(resolve => setTimeout(resolve, 50))
+  const { status, stdout } = mutate([ADULT])
+  writeFileSync(join(root, 'go'), '')
+  assert.equal(status, 2)
+  assert.match(stdout, /another mutate\.py is running in this tree/)
+  assert.equal(await ended, 0)
+  assert.equal(mutate([ADULT]).status, 0)
+})
+
+test('a caught mutation runs again when a decorator of its function changed', () => {
+  const plan = [{ name: 'limit', file: 'age.py', old: 'age >= 18', new: 'age > 18', test: '! grep -q "age > 18" age.py', reads: ['age.test.js'] }]
+  const source = '@first\n@second\ndef is_adult(age):\n    return age >= 18\n\n\n@third\ndef other():\n    pass\n'
+  const { commit, mutate } = repository({ 'age.py': source, 'age.test.js': TESTS })
+  mutate(plan)
+  commit({ 'age.py': source.replace('@third', '@fourth') })
+  assert.match(mutate(plan).stdout, /^carried limit/m)
+  commit({ 'age.py': source.replace('@first', '@fourth') })
+  assert.match(mutate(plan).stdout, /^caught limit/m)
+})
+
 test('copies do not see each other’s mutation', () => {
   const { mutate } = repository()
   const plan = Array.from({ length: 6 }, (_, i) => (i % 2 ? { ...ADULT, name: `adult ${i}` } : { ...CHILD, name: `child ${i}` }))
@@ -234,7 +319,7 @@ test('a run that ends early says how many are left, and the next one goes on', (
   const { root, mutate } = repository()
   const quick = { ...CHILD, name: 'quick', new: 'age < 0', test: 'grep -q "age < 12" age.js' }
   const slow = { ...ADULT, test: 'if grep -q "age > 18" age.js && [ ! -e "$ROOT/fast" ]; then sleep 50; fi; node age.test.js' }
-  const first = mutate([quick, slow], '--seconds', '1.5', '--jobs', '1')
+  const first = mutate([quick, slow], '--seconds', '6', '--jobs', '1')
   assert.equal(first.status, 3, first.stdout)
   assert.match(first.stdout, /caught=1 carried=0 green=0 left=1/)
   writeFileSync(join(root, 'fast'), '')
@@ -281,6 +366,20 @@ test('installed packages are found, and one that lives in the tree is the copy�
   const { status, stdout } = mutate(plan)
   assert.equal(status, 0, stdout)
   assert.match(stdout, /^caught rule/m)
+})
+
+test('the program of a package that lives in the tree is the copy’s own', () => {
+  const { tree, git, mutate } = repository({
+    '.gitignore': 'node_modules\n',
+    'rule/cli.js': '#!/usr/bin/env node\nprocess.exit(Number(process.argv[2]) > 1 ? 1 : 0)\n',
+    'age.test.js': TESTS
+  })
+  chmodSync(join(tree, 'rule/cli.js'), 0o755)
+  git('commit', '-qam', 'mode')
+  mkdirSync(join(tree, 'node_modules/.bin'), { recursive: true })
+  symlinkSync('../../rule/cli.js', join(tree, 'node_modules/.bin/rule'))
+  const plan = [{ name: 'rule', file: 'rule/cli.js', old: '> 1 ?', new: '>= 1 ?', test: ['node_modules/.bin/rule', '1'], reads: ['age.test.js'] }]
+  assert.match(mutate(plan).stdout, /^caught rule/m)
 })
 
 test('a linked worktree keeps its own record and its index', () => {
