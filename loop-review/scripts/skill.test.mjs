@@ -165,6 +165,7 @@ test('after a push the bots are read before the CI wait, and a fix does not wait
   const autopilot = between('## Autopilot', '## Merge')
   assert.match(autopilot, /In each autopilot round, whether the loops pushed or not, run `python3 <skill-dir>\/scripts\/bots\.py <PR> --wait 540` before the CI wait, and again after it when it did not print `STATUS=reviewed`/)
   assert.match(autopilot, /Before the CI wait, act only on `ASK` and `APPROVE`: a `RETRY` wait or a `DISMISS` comes after it/)
+  assert.match(autopilot, /`bots\.py` reads each bot's own check on the pull request head and prints one `BOT=<login> STATE=<state>` line per bot/)
   assert.match(autopilot, /The bots come before CI: .* Once a bot has reviewed the head, read the threads, and when one needs a code change, start that round without waiting for CI to end/)
   assert.match(autopilot, /Right before its push, read the CI of the old head once: a job that failed by then is part of the round/)
   assert.match(autopilot, /On GitLab, where `bots\.py` prints `STATUS=unsupported`, run the CI wait with `LOOP_REVIEW_TIMEOUT=240` in place of 540, and read the threads each time it ends with exit 124/)
