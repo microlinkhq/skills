@@ -978,10 +978,17 @@ const loopReviewPrompt = ({ agent, command, url }) => {
   return `${loopReview} ${url}`
 }
 
+const isAlive = pid => {
+  try {
+    return pid > 0 && process.kill(pid, 0)
+  } catch {
+    return false
+  }
+}
+
 const isOnlyWaiting = ({ tree }) => {
   try {
-    const pid = Number(readFileSync(treeContext(tree).gitPath('loop-review/waiting'), 'utf8'))
-    return pid > 0 && process.kill(pid, 0)
+    return readdirSync(treeContext(tree).gitPath('loop-review/waiting')).some(name => isAlive(Number(name)))
   } catch {
     return false
   }
@@ -1259,12 +1266,16 @@ const summarizeReviews = statuses => {
   return { ...final, final: !deferred, reviewing }
 }
 
-const withReviewNext = (state, status) => {
-  const reviews = runningReviews(state)
-  if (status.final || state.stopped || !hasReviewSlot(reviews)) return status
-  const reviewNext = Object.entries(state.pullRequests)
+const needsTheRun = ({ final, state }) => final || VERDICTLESS_STATES.has(state)
+
+const withReviewNext = async ({ tree, state, statuses }) => {
+  const status = summarizeReviews(statuses)
+  if (statuses.some(needsTheRun) || state.stopped || !hasReviewSlot(runningReviews(state))) return status
+  const unreviewed = Object.entries(state.pullRequests)
     .filter(([url, { reviewed, waitingOn }]) => !reviewed && !waitingOn && !state.running[url] && hasReviewLeft(state, url))
     .map(([url]) => url)
+  const listed = await Promise.all(unreviewed.map(url => listedPullRequest(url, tree)))
+  const reviewNext = unreviewed.filter((_, index) => listed[index].open)
   return reviewNext.length ? { ...status, reviewNext } : status
 }
 
@@ -1307,8 +1318,8 @@ const reviewWait = async ({ 'max-seconds': maxSeconds }) => {
   while (true) {
     const reviews = runningReviews(readState(stateFile))
     if (!reviews.length) return reviewState()
-    const status = summarizeReviews(reviews.map(review => pollTolerant(context, review)))
-    if (status.final || Date.now() >= deadline) return withReviewNext(readState(stateFile), status)
+    const statuses = reviews.map(review => pollTolerant(context, review))
+    if (summarizeReviews(statuses).final || Date.now() >= deadline) return withReviewNext({ tree: context.tree, state: readState(stateFile), statuses })
     await sleep(Math.min(POLL_MS, deadline - Date.now()))
   }
 }

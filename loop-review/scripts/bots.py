@@ -382,9 +382,9 @@ def worth_waiting(states, waited):
 def marked_as_waiting():
     marker = None
     with suppress(Blocked, OSError):
-        marker = Path(run(['git', 'rev-parse', '--path-format=absolute', '--git-path', 'loop-review/waiting']))
+        marker = Path(run(['git', 'rev-parse', '--path-format=absolute', '--git-path', 'loop-review/waiting'])) / str(os.getpid())
         marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(str(os.getpid()))
+        marker.touch()
     try:
         yield
     finally:

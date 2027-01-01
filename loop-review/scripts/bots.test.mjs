@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempDir } from './temp-dir.cjs'
@@ -19,7 +19,7 @@ const READS_IN_AN_HOUR = 3
 
 const FAKE_GH = `#!/usr/bin/env bash
 echo "$*" >> "$FAKE/calls"
-[ -n "\${FAKE_MARKER:-}" ] && { cat "$FAKE_MARKER" 2>/dev/null || echo none; } | sed "s/^$PPID$/caller/" >> "$FAKE/seen"
+[ -n "\${FAKE_MARKER:-}" ] && { [ -f "$FAKE_MARKER/$PPID" ] && echo caller || echo none; } >> "$FAKE/seen"
 [ -n "\${FAKE_FAIL:-}" ] && { echo "HTTP 502" >&2; exit 1; }
 [[ " \${FAKE_HANG:-} " == *" $(wc -l < "$FAKE/calls" | tr -d ' ') "* ]] && exec sleep 300
 case "$*" in
@@ -187,12 +187,15 @@ test('the tree is marked as waiting while the bots are polled, and not after', (
   const { code, err, seen, marker } = pollingBotsIn(() => {})
   assert.equal(code, 0, err)
   assert.match(seen, /^none\n/, 'the pull request is read before the wait')
-  assert.match(seen, /caller$/, 'each poll is marked with the pid of bots.py')
-  assert.equal(existsSync(marker), false)
+  assert.match(seen, /caller\n$/, 'each poll is marked with the pid of bots.py')
+  assert.deepEqual(readdirSync(marker), [])
 })
 
 test('a marker that cannot be written does not stop the bots from being judged', () => {
-  const { code, out, err } = pollingBotsIn(marker => mkdirSync(marker, { recursive: true }))
+  const { code, out, err } = pollingBotsIn(marker => {
+    mkdirSync(dirname(marker))
+    writeFileSync(marker, '')
+  })
   assert.equal(code, 0, err)
   assert.match(out, /^STATUS=reviewed$/m)
 })

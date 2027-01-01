@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempDir } from './temp-dir.cjs'
@@ -404,13 +404,15 @@ test('run.sh marks the tree as waiting only while a ci or wait command runs', t 
   const marker = join(f.work, '.git', 'loop-review', 'waiting')
   const env = { ...f.env, LOOP_REVIEW_LOGS: join(f.root, 'logs'), LOOP_REVIEW_TAIL: '1' }
   const seenBy = label => {
-    const script = '[ -f "$1" ] && kill -0 "$(cat "$1")" && [ "$(cat "$1")" = "$PPID" ] && echo marked >&2; exit 1'
+    const script = '[ -f "$1/$PPID" ] && echo marked >&2; exit 1'
     const { stdout } = spawnSync(RUN, [label, 'bash', '-c', script, '_', marker], { cwd: f.work, env, encoding: 'utf8' })
-    assert.equal(existsSync(marker), false, `${label} leaves no marker`)
+    assert.deepEqual(existsSync(marker) ? readdirSync(marker) : [], [], `${label} leaves no marker`)
     return stdout.trim().endsWith('marked')
   }
   for (const label of ['ci', 'wait']) assert.equal(seenBy(label), true, label)
   for (const label of ['test', 'ci-hold', 'ci-release', 'push']) assert.equal(seenBy(label), false, label)
+  const nested = spawnSync(RUN, ['wait', 'bash', '-c', '"$1" ci true >/dev/null; [ -f "$2/$PPID" ] && echo marked >&2; exit 1', '_', RUN, marker], { cwd: f.work, env, encoding: 'utf8' })
+  assert.match(nested.stdout, /marked\n$/, 'a wait inside a wait leaves the outer marker')
 })
 
 const fakeNode = (dir, version) => {

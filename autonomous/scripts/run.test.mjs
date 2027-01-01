@@ -3053,12 +3053,13 @@ test('a second review starts beside the first, and a third is refused', t => {
   assert.match(run(['review', MR], READY_TO_LAUNCH).stderr, /2 reviews are running .+ the most a run keeps at once/)
 })
 
-const waitingTree = (t, pid) => {
+const waitingTree = (t, ...pids) => {
   const tree = realpathSync(tempDir('waiting-'))
   t.after(() => rmSync(tree, { recursive: true }))
   execFileSync('git', ['init', '-q', tree])
-  mkdirSync(join(tree, '.git', 'loop-review'))
-  writeFileSync(join(tree, '.git', 'loop-review', 'waiting'), `${pid}\n`)
+  const waiting = join(tree, '.git', 'loop-review', 'waiting')
+  mkdirSync(waiting, { recursive: true })
+  for (const pid of pids) writeFileSync(join(waiting, String(pid)), '')
   return tree
 }
 const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid
@@ -3072,10 +3073,10 @@ test('a reviewer that only waits leaves its slot to another review', t => {
     return run(['review', MR], READY_TO_LAUNCH)
   }
   const two = tree => ({ [OTHER_MR]: reviewOf(OTHER_MR, 'b', { tree }), [THIRD_MR]: reviewOf(THIRD_MR, 'c') })
-  for (const notWaiting of [deadPid(), 0, 'x', '']) {
+  for (const notWaiting of [deadPid(), 0, 'x']) {
     assert.match(start(two(waitingTree(t, notWaiting))).stderr, /2 reviews are running .+ the most a run keeps at once/, `pid ${notWaiting}`)
   }
-  const started = start(two(waitingTree(t, process.pid)))
+  const started = start(two(waitingTree(t, 1e9, process.pid)))
   assert.equal(started.status, 0, started.stderr)
   assert.deepEqual(Object.keys(state().running).sort(), [MR, OTHER_MR, THIRD_MR])
 })
@@ -3111,6 +3112,12 @@ test('review-wait names the pull requests a free slot can take', t => {
   assert.equal(wait({ running: twoRunning({ tree }), pullRequests: { ...pullRequests, [THIRD_MR]: recorded(5, { waitingOn: 'CI' }) } }), undefined, 'waits for CI by itself')
   assert.equal(wait({ running: twoRunning({ tree }), pullRequests, stopped: { url: THIRD_MR } }), undefined, 'a stopped review comes first')
   assert.equal(wait({ running: twoRunning({ tree }), pullRequests }, { ...working, 'orca agent list': agentsIn({ a: 'waiting', b: 'working' }) }), undefined, 'a finished review comes first')
+  const lostLaunch = reviewOf(OTHER_MR, 'a', { tree, pending: true, operationId: 'op-7' })
+  assert.equal(wait({ running: { ...twoRunning({ tree }), [OTHER_MR]: lostLaunch }, pullRequests }), undefined, 'a lost launch is retried first')
+  assert.equal(wait({ running: twoRunning({ tree }), pullRequests }, ORCA_DOWN), undefined, 'an Orca blip is waited out first')
+  const onForge = state => ({ ...working, [`glab api projects/acme%2Fapi/merge_requests/7`]: { stdout: JSON.stringify({ source_branch: 'fix', sha: 'abc', state, source_project_id: 1, target_project_id: 1 }) } })
+  assert.deepEqual(wait({ running: twoRunning({ tree }), pullRequests }, onForge('opened')), [THIRD_MR])
+  for (const state of ['closed', 'merged']) assert.equal(wait({ running: twoRunning({ tree }), pullRequests }, onForge(state)), undefined, state)
 })
 
 test('review-wait returns the review that finished, whichever it is, and names the ones left', t => {
