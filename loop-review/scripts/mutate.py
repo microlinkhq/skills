@@ -47,6 +47,7 @@ import threading
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import PurePath
 
 from setup import NODE_BIN_FILE, Blocked, git
 
@@ -356,7 +357,7 @@ class Sweep:
     def doubt(self, file):
         """An installed package finds its imports from where it really is, so it loads the tree's file, not the copy's."""
         for folder in self.links.values():
-            if file.startswith(folder + os.sep):
+            if PurePath(file).is_relative_to(folder):
                 return f' (unmutated if the test loads {folder} through an installed package: mutate by hand)'
         return ''
 

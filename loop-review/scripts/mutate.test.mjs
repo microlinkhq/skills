@@ -689,6 +689,14 @@ test('a green mutation of a package that installed ones can import says to mutat
   assert.match(stdout, /^GREEN other$/m)
 })
 
+test('a green mutation says to mutate it by hand when the package is the root of the tree', () => {
+  const { tree, write, mutate } = repository({ '.gitignore': 'node_modules\n', 'index.js': 'module.exports = value => value > 1\n', 'age.test.js': "require('assert').equal(require('adapter')(1), false)\n" })
+  write({ 'node_modules/adapter/index.js': "module.exports = require('root')\n" })
+  symlinkSync('..', join(tree, 'node_modules/root'))
+  const plan = [{ name: 'root', file: 'index.js', old: 'value > 1', new: 'value >= 1', test: 'node age.test.js', reads: ['age.test.js'] }]
+  assert.match(mutate(plan).stdout, /^GREEN root \(unmutated if the test loads \. through an installed package: mutate by hand\)$/m)
+})
+
 test('the program of a package that lives in the tree is the copy’s own', () => {
   const { tree, git, mutate } = repository({
     '.gitignore': 'node_modules\n',
