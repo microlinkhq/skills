@@ -20,7 +20,7 @@ test('a review pass is empty only after the extra checks have been run', () => {
   assert.match(terms, /extra checks have been run on it/)
   assert.match(terms, /an extra check left unrun, or run and then set aside/)
   const objective = between('## Objective', '## Extra checks')
-  assert.match(objective, /Terms, Extra checks, Sibling walk and Exit/)
+  assert.match(objective, /Terms, Extra checks, Sibling walk, Open comments and Exit/)
   assert.match(objective, /its whole sibling walk, its extra checks, and every mutation ran/)
   assert.match(between('## Review loop', '## Simplify loop'), /sibling walk, extra checks and open comments included/)
   assert.match(between('## Exit', '## Autopilot'), /DONE is false when an extra check was not run, or was run and then set aside/)
@@ -145,9 +145,14 @@ test('a review holds the CI of a head it is about to replace, and always gives i
 
 test('the open comments are read in every review pass, so the first push already fixes them', () => {
   assert.match(between('## Terms', '## Progress'), /and its open comments have been read \(Open comments\)/)
+  assert.match(between('## Token budget', '## Terms'), /do not fetch CI jobs, and fetch the pull request's comments only as Open comments says/)
+  assert.match(between('## Objective', '## Extra checks'), /and a review pass only after its open comments were read/)
+  assert.match(between('## Exit', '## Push'), /DONE is false when the last review pass did not read the open comments/)
   const comments = between('## Open comments', '## Review loop')
   assert.match(comments, /Part of every review pass, read last, so the pass first judges the diff by itself/)
-  assert.match(comments, /Read every unresolved thread and each bot's latest review body/)
+  assert.match(comments, /Read every unresolved thread and each bot's latest review body that is not empty/)
+  assert.match(comments, /select\(\.isResolved \| not\)/)
+  assert.match(comments, /select\(\.user\.type == "Bot" and \.body != ""\)/)
   assert.match(comments, /gh api graphql --paginate .*\$endCursor:String.*reviewThreads\(first:100,after:\$endCursor\)\{pageInfo\{hasNextPage endCursor\}/)
   assert.match(comments, /gh api --paginate repos\/<owner\/name>\/pulls\/<number>\/reviews/)
   assert.match(comments, /glab api --paginate projects\/<encoded project>\/merge_requests\/<number>\/discussions/)
@@ -158,7 +163,8 @@ test('the open comments are read in every review pass, so the first push already
 
 test('after a push the bots are read before the CI wait, and a fix does not wait for CI', () => {
   const autopilot = between('## Autopilot', '## Merge')
-  assert.match(autopilot, /After each push, run `python3 <skill-dir>\/scripts\/bots\.py <PR> --wait 540` before the CI wait, and again after it when it did not print `STATUS=reviewed`/)
+  assert.match(autopilot, /In each autopilot round, whether the loops pushed or not, run `python3 <skill-dir>\/scripts\/bots\.py <PR> --wait 540` before the CI wait, and again after it when it did not print `STATUS=reviewed`/)
+  assert.match(autopilot, /Before the CI wait, act only on `ASK` and `APPROVE`: a `RETRY` wait or a `DISMISS` comes after it/)
   assert.match(autopilot, /when one needs a code change, start that round without waiting for CI to end/)
   assert.match(autopilot, /Right before its push, read the CI of the old head once: a job that failed by then is part of the round/)
   assert.match(autopilot, /`LOOP_REVIEW_TIMEOUT=240` in place of 540, and read the threads each time it ends with exit 124/)
