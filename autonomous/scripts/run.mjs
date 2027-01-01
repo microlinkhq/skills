@@ -1266,6 +1266,8 @@ const summarizeReviews = statuses => {
   return { ...final, final: !deferred, reviewing }
 }
 
+const isConfirmedOpen = (url, tree) => forgePullRequest(url, tree).then(({ open }) => open, () => false)
+
 const needsTheRun = ({ final, state }) => final || VERDICTLESS_STATES.has(state)
 
 const withReviewNext = async ({ tree, state, statuses }) => {
@@ -1274,8 +1276,8 @@ const withReviewNext = async ({ tree, state, statuses }) => {
   const unreviewed = Object.entries(state.pullRequests)
     .filter(([url, { reviewed, waitingOn }]) => !reviewed && !waitingOn && !state.running[url] && hasReviewLeft(state, url))
     .map(([url]) => url)
-  const listed = await Promise.all(unreviewed.map(url => listedPullRequest(url, tree)))
-  const reviewNext = unreviewed.filter((_, index) => listed[index].open)
+  const open = await Promise.all(unreviewed.map(url => isConfirmedOpen(url, tree)))
+  const reviewNext = unreviewed.filter((_, index) => open[index])
   return reviewNext.length ? { ...status, reviewNext } : status
 }
 
