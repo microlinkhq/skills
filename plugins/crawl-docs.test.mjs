@@ -141,9 +141,9 @@ test('the microlink skill is found when the task is to read all the pages of a s
 
 test('every section says where `depth` follows links, and that `total` is final only at the end', () => {
   assertPhrases({
-    sdk: ['starting from `url` and the listed pages, on the same site and under the path of `url`', 'is final only once it ended'],
+    sdk: ['on the same site and under the path of `url`', 'follows them two levels from `url` and from the pages of the sitemap', 'is final only once it ended'],
     http: ['starts from the page at `url` and the listed pages', 'on the same site, and under the path of `url`', '`total` is final only in the `200`'],
-    mcp: ['starting from the page at `url` and the listed pages, on the same site and under the path of `url`', 'is final only with `status: "ended"`']
+    mcp: ['on the same site and under the path of `url`', 'follows them two levels from `url` and from the pages of the sitemap', 'is final only with `status: "ended"`']
   })
 })
 
