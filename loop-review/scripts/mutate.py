@@ -22,7 +22,8 @@ it is: one that fails there proves nothing, so the run stops.
 
 A mutation a test caught is not run again while nothing it depends on changed:
 the mutation itself, the top-level block of code around it, and the files in
-`reads`, which may gain lines but not lose or change one. `--full` runs them all.
+`reads`, which may gain lines but not lose or change one. `--full` forgets what was
+caught and runs them all; when it ends with 3, go on without `--full`.
 
 It prints one line per mutation and a MUTATIONS line, and exits 0 when every one
 is caught, 1 when one is green, 2 when it could not run or `--seconds` (default
@@ -44,7 +45,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from setup import NODE_BIN_FILE, Blocked, git, run
+from setup import NODE_BIN_FILE, Blocked, git
 
 TEXT_FIELDS = ('name', 'file', 'old', 'new')
 FIELDS = (*TEXT_FIELDS, 'test', 'reads')
@@ -262,8 +263,8 @@ def link_modules(tree, copy):
 
 
 def make_copy(tree, head, folder):
-    run(['git', '-c', 'core.hooksPath=/dev/null', 'clone', '--quiet', '--shared', '--no-checkout', tree, folder])
-    git(folder, '-c', 'core.hooksPath=/dev/null', 'checkout', '--quiet', '--detach', head)
+    git(None, 'clone', '--quiet', '--shared', '--no-checkout', '-c', 'core.hooksPath=/dev/null', tree, folder)
+    git(folder, 'checkout', '--quiet', '--detach', head)
     link_modules(tree, folder)
     return folder
 
@@ -274,8 +275,8 @@ def write_mutation(copy, mutation):
         target.write(text.replace(mutation['old'], mutation['new']))
 
 
-def test_key(mutation):
-    return json.dumps(mutation['test'])
+def test_key(command):
+    return json.dumps(command)
 
 
 class Sweep:
@@ -289,6 +290,10 @@ class Sweep:
         self.copies = []
         self.seconds = {}
         self.lock = threading.Lock()
+
+    def forget(self):
+        self.records = {}
+        write_records(self.records_path, self.records)
 
     def in_copy(self, work):
         with self.lock:
@@ -310,11 +315,11 @@ class Sweep:
                 self.runner.stop()
                 tail = '\n'.join(output.strip().splitlines()[-TAIL_LINES:])
                 raise Blocked(f'the test fails on the code as it is (exit={code}): {command}', tail)
-            self.seconds[json.dumps(command)] = time.monotonic() - start
+            self.seconds[test_key(command)] = time.monotonic() - start
         return self.in_copy(work)
 
     def mutate(self, mutation):
-        limit = max(MIN_TEST_SECONDS, SLOWDOWN * self.seconds[test_key(mutation)])
+        limit = max(MIN_TEST_SECONDS, SLOWDOWN * self.seconds[test_key(mutation['test'])])
 
         def work(copy):
             write_mutation(copy, mutation)
@@ -325,12 +330,11 @@ class Sweep:
         code, seconds = self.in_copy(work)
         with self.lock:
             if code == 0:
-                self.records.pop(mutation['name'], None)
                 print(f"GREEN {mutation['name']}", flush=True)
             else:
                 self.records[mutation['name']] = {'mutation': mutation, 'commit': self.head}
                 print(f"caught {mutation['name']} ({'timed out after ' if code is None else ''}{seconds:.0f}s)", flush=True)
-            write_records(self.records_path, self.records)
+                write_records(self.records_path, self.records)
         return code != 0
 
 
@@ -342,14 +346,16 @@ def attempt(work, item):
 
 
 def sweep_plan(plan, sweep, full, jobs):
-    carried = [] if full else [mutation for mutation in plan if still_caught(sweep.tree, mutation, sweep.records.get(mutation['name']))]
+    if full:
+        sweep.forget()
+    carried = [mutation for mutation in plan if still_caught(sweep.tree, mutation, sweep.records.get(mutation['name']))]
     for mutation in carried:
         print(f"carried {mutation['name']} (caught at {sweep.records[mutation['name']]['commit'][:7]})")
     todo = [mutation for mutation in plan if mutation not in carried]
-    commands = list({test_key(mutation): mutation['test'] for mutation in todo}.values())
+    commands = list({test_key(mutation['test']): mutation['test'] for mutation in todo}.values())
     with ThreadPoolExecutor(jobs) as pool:
         list(pool.map(lambda command: attempt(sweep.check_unchanged, command), commands))
-        ready = [mutation for mutation in todo if test_key(mutation) in sweep.seconds]
+        ready = [mutation for mutation in todo if test_key(mutation['test']) in sweep.seconds]
         results = list(pool.map(lambda mutation: attempt(sweep.mutate, mutation), ready))
     left = len(todo) - len(ready) + results.count(None)
     if left and left == len(todo):

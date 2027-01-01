@@ -62,7 +62,7 @@ test('a pass repeats only the mutations its changes can affect, and only a sensi
   assert.match(walk, /repeats only the ones not caught yet and those whose condition or catching test changed since they were caught/)
   assert.match(walk, /A mutation it prints as `carried` counts as run in this pass\. One that stayed green is never carried over\./)
   assert.match(walk, /A fix is no reason to run the whole plan again\./)
-  assert.match(walk, /Only a diff that touches security, privacy, auth, billing, data, migration or concurrency gets one more full sweep, with `--full`, before its last review pass can be empty/)
+  assert.match(walk, /Only a diff that touches security, privacy, auth, billing, data, migration or concurrency gets one more full sweep, with `--full` \(without it when going on after exit 3\), before its last review pass can be empty/)
   assert.match(walk, /only if a commit since the last full sweep touched a file other than a test, its helpers, or its fixtures\./)
 })
 

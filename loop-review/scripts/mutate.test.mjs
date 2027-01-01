@@ -177,6 +177,30 @@ test('--full runs the caught ones too', () => {
   assert.equal(runs, 2)
 })
 
+test('a --full run that ends early goes on without --full, and carries only what it caught itself', () => {
+  const { env, mutate } = repository()
+  env.LOOP_REVIEW_MIN_TEST_SECONDS = '60'
+  const quick = { ...CHILD, name: 'quick', new: 'age < 0', test: 'grep -q "age < 12" age.js' }
+  const plan = [quick, { ...ADULT, test: 'if grep -q "age > 18" age.js && [ -n "$SLOW" ]; then sleep 50; fi; node age.test.js' }]
+  assert.equal(mutate(plan).status, 0)
+  env.SLOW = '1'
+  assert.match(mutate(plan, '--full', '--seconds', '6', '--jobs', '1').stdout, /caught=1 carried=0 green=0 left=1/)
+  env.SLOW = ''
+  assert.match(mutate(plan).stdout, /caught=1 carried=1 green=0 left=0/)
+})
+
+test('the hooks of the user do not run in a copy', () => {
+  const { root, env, mutate } = repository()
+  const hook = join(root, 'hooks', 'post-checkout')
+  mkdirSync(dirname(hook))
+  writeFileSync(hook, '#!/bin/sh\ntouch "$ROOT/hooked"\n')
+  chmodSync(hook, 0o755)
+  env.GIT_CONFIG_GLOBAL = join(root, 'gitconfig')
+  writeFileSync(env.GIT_CONFIG_GLOBAL, `[core]\n\thooksPath = ${dirname(hook)}\n`)
+  assert.equal(mutate([ADULT]).status, 0)
+  assert.ok(!existsSync(join(root, 'hooked')))
+})
+
 test('a mutation that went from caught to green is not carried afterwards', () => {
   const { commit, mutate } = repository()
   mutate([ADULT])
