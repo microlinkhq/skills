@@ -166,12 +166,12 @@ test('every text that lists the options of a crawl has `depth`', () => {
 })
 
 const listsCrawlOptions = line =>
-  /`microlink_crawl` extras|crawl\(url, \{/.test(line) ||
+  line.includes('crawl(url, {') ||
   [/crawl/, /`(crawl\.)?limit\b/, /`(crawl\.|\.)?include\b/].every(pattern => pattern.test(line))
 
 test('every line of a skill that lists the options of a crawl names `depth`', () => {
   const lines = skillDocs().flatMap(file => read(file).split('\n').filter(listsCrawlOptions))
-  assert.ok(lines.length)
+  for (const shape of ['crawl(url, {', '`crawl.limit`']) assert.ok(lines.some(line => line.includes(shape)), shape)
   for (const line of lines) assert.match(line, /\bdepth\b/)
 })
 
