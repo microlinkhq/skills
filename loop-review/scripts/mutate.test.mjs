@@ -272,10 +272,10 @@ for (const [jobs, met] of [[2, true], [1, false]]) {
 }
 
 test('a copy used again starts clean', () => {
-  const { mutate } = repository()
-  const { stdout } = mutate([ADULT, CHILD], '--jobs', '1')
+  const { mutate } = repository({ 'age.js': SOURCE, 'age.test.js': TESTS, 'other.js': '1\n' })
+  const { stdout } = mutate([ADULT, { ...ADULT, name: 'other', file: 'other.js', old: '1', new: '2' }], '--jobs', '1')
   assert.match(stdout, /^caught adult/m)
-  assert.match(stdout, /^GREEN child$/m)
+  assert.match(stdout, /^GREEN other$/m)
 })
 
 test('a file one test leaves behind does not fail the next one', () => {
@@ -409,8 +409,10 @@ test('a test that takes longer than the least time gets a multiple of what it to
 
 test('a mutation that hangs the test is caught, and nothing it started stays', () => {
   const { root, mutate } = repository()
-  const hangs = 'if grep -q "age > 18" age.js; then sleep 47 & echo $! > "$ROOT/pid"; wait; fi; node age.test.js'
+  const hangs = 'if grep -q "age > 18" age.js; then sleep 30 & echo $! > "$ROOT/pid"; wait; fi; node age.test.js'
+  const start = Date.now()
   const { status, stdout } = mutate([{ ...ADULT, test: hangs }])
+  assert.ok(Date.now() - start < 20000)
   assert.equal(status, 0)
   assert.match(stdout, /^caught adult \(timed out after \d+s\)$/m)
   assert.throws(() => process.kill(Number(readFileSync(join(root, 'pid'), 'utf8')), 0), { code: 'ESRCH' })
@@ -453,9 +455,20 @@ const LIMITED = { ...ADULT, old: 'age >=', new: 'age >', test: 'node age.test.js
 test('an installed package that lives in node_modules is found, and a folder that is not committed is skipped', () => {
   const { write, mutate } = repository(LIMIT)
   write({ 'node_modules/limit/index.js': 'module.exports = 18\n', 'scratch/node_modules/limit/index.js': '' })
-  const { status, stdout } = mutate([LIMITED])
+  const { status, stdout } = mutate([{ ...LIMITED, test: '[ ! -e scratch ] && node age.test.js' }])
   assert.equal(status, 0, stdout)
   assert.match(stdout, /^caught adult/m)
+})
+
+test('installed packages in a folder above the committed files are found', () => {
+  const { write, mutate } = repository({
+    '.gitignore': 'node_modules\n',
+    'app/src/lib/age.js': LIMIT['age.js'],
+    'app/src/lib/age.test.js': TESTS
+  })
+  write({ 'app/node_modules/limit/index.js': 'module.exports = 18\n' })
+  const { status, stdout } = mutate([{ ...LIMITED, file: 'app/src/lib/age.js', test: 'node app/src/lib/age.test.js', reads: ['app/src/lib/age.test.js'] }])
+  assert.equal(status, 0, stdout)
 })
 
 test('installed packages are there for the next mutation of a copy', () => {

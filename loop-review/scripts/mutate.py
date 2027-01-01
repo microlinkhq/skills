@@ -79,7 +79,7 @@ class Runner:
         """Run one test command; the exit code, or None when it ran past its own limit."""
         left = self.deadline - time.monotonic()
         with self.lock:
-            if self.stopped or left <= 0:
+            if self.stopped:
                 raise TimeIsUp()
             output = tempfile.TemporaryFile()
             try:
@@ -183,7 +183,7 @@ def block_starts(lines):
     """The first line of each top-level block; a decorator belongs to what it decorates."""
     opener = ''
     for number, line in enumerate(lines):
-        if line.strip() and not line[0].isspace() and not line.startswith(CLOSERS):
+        if line and not line[0].isspace() and not line.startswith(CLOSERS):
             if not opener.startswith('@'):
                 yield number
             opener = line
@@ -232,18 +232,21 @@ def write_records(path, records):
 
 
 def module_folders(tree):
-    for folder, names, _ in os.walk(tree):
-        if 'node_modules' in names:
-            yield os.path.join(folder, 'node_modules')
-        names[:] = [name for name in names if name not in ('node_modules', '.git')]
+    """The node_modules next to committed files: the only ones a copy has a folder for."""
+    folders = {''}
+    for file in git(tree, 'ls-files', '-z').split('\0'):
+        folder = os.path.dirname(file)
+        while folder not in folders:
+            folders.add(folder)
+            folder = os.path.dirname(folder)
+    modules = [os.path.join(tree, folder, 'node_modules') for folder in folders]
+    return [folder for folder in modules if os.path.isdir(folder)]
 
 
 def link_modules(tree, copy):
     """Link each installed package; one that lives in the tree points at the copy's own."""
     for source in module_folders(tree):
         target = os.path.join(copy, os.path.relpath(source, tree))
-        if not os.path.isdir(os.path.dirname(target)):
-            continue
         entries = [name for name in os.listdir(source) if name != '.cache']
         groups = [name for name in entries if name.startswith('@') or name == '.bin']
         grouped = [os.path.join(group, name) for group in groups for name in os.listdir(os.path.join(source, group))]
