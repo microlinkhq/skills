@@ -399,6 +399,20 @@ test('run.sh stops a command at the time limit', t => {
   assert.match(hang.stdout, /^FAIL hang timed out after 1s/)
 })
 
+test('run.sh marks the tree as waiting only while a ci or wait command runs', t => {
+  const f = repositoryWithFeatureBranch()
+  const marker = join(f.work, '.git', 'loop-review', 'waiting')
+  const env = { ...f.env, LOOP_REVIEW_LOGS: join(f.root, 'logs'), LOOP_REVIEW_TAIL: '1' }
+  const seenBy = label => {
+    const script = '[ -f "$1" ] && kill -0 "$(cat "$1")" && [ "$(cat "$1")" = "$PPID" ] && echo marked >&2; exit 1'
+    const { stdout } = spawnSync(RUN, [label, 'bash', '-c', script, '_', marker], { cwd: f.work, env, encoding: 'utf8' })
+    assert.equal(existsSync(marker), false, `${label} leaves no marker`)
+    return stdout.trim().endsWith('marked')
+  }
+  for (const label of ['ci', 'wait']) assert.equal(seenBy(label), true, label)
+  for (const label of ['test', 'ci-hold', 'ci-release', 'push']) assert.equal(seenBy(label), false, label)
+})
+
 const fakeNode = (dir, version) => {
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'node'), `#!/usr/bin/env bash\necho ${version}\n`)

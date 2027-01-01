@@ -3045,6 +3045,63 @@ test('a second review starts beside the first, and a third is refused', t => {
   assert.match(run(['review', MR], READY_TO_LAUNCH).stderr, /2 reviews are running .+ the most a run keeps at once/)
 })
 
+const waitingTree = (t, pid) => {
+  const tree = realpathSync(tempDir('waiting-'))
+  t.after(() => rmSync(tree, { recursive: true }))
+  execFileSync('git', ['init', '-q', tree])
+  mkdirSync(join(tree, '.git', 'loop-review'))
+  writeFileSync(join(tree, '.git', 'loop-review', 'waiting'), `${pid}\n`)
+  return tree
+}
+const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid
+
+test('a reviewer that only waits leaves its slot to another review', t => {
+  const { run, state, setState, onPullRequest } = setup(t)
+  onPullRequest()
+  const base = state()
+  const start = running => {
+    setState({ ...base, running })
+    return run(['review', MR], READY_TO_LAUNCH)
+  }
+  const two = tree => ({ [OTHER_MR]: reviewOf(OTHER_MR, 'b', { tree }), [THIRD_MR]: reviewOf(THIRD_MR, 'c') })
+  for (const notWaiting of [deadPid(), 0, 'x', '']) {
+    assert.match(start(two(waitingTree(t, notWaiting))).stderr, /2 reviews are running .+ the most a run keeps at once/, `pid ${notWaiting}`)
+  }
+  const started = start(two(waitingTree(t, process.pid)))
+  assert.equal(started.status, 0, started.stderr)
+  assert.deepEqual(Object.keys(state().running).sort(), [MR, OTHER_MR, THIRD_MR])
+})
+
+test('a fifth review is refused even when all the others only wait', t => {
+  const { run, state, setState, onPullRequest } = setup(t)
+  onPullRequest()
+  const base = state()
+  const tree = waitingTree(t, process.pid)
+  const waiting = count => Object.fromEntries(Array.from({ length: count }, (_, index) => `${MR}${index}`).map((url, index) => [url, reviewOf(url, `w${index}`, { tree })]))
+  setState({ ...base, running: waiting(4) })
+  assert.match(run(['review', MR], READY_TO_LAUNCH).stderr, /4 reviews are running/)
+  setState({ ...base, running: waiting(3) })
+  const fourth = run(['review', MR], READY_TO_LAUNCH)
+  assert.equal(fourth.status, 0, fourth.stderr)
+})
+
+test('review-wait names the pull requests a free slot can take', t => {
+  const { run, setState } = setup(t)
+  const tree = waitingTree(t, process.pid)
+  const working = { 'orca agent list': agentsIn({ a: 'working', b: 'working' }), 'orca terminal show': ALIVE }
+  const wait = (value, replies = working) => {
+    setState(value)
+    return run(['review-wait', '--max-seconds', '0'], replies).json.reviewNext
+  }
+  const pullRequests = { [MR]: recorded(2), [OTHER_MR]: recorded(4), [THIRD_MR]: recorded(5) }
+  assert.deepEqual(wait({ running: twoRunning({ tree }), pullRequests }), [THIRD_MR])
+  assert.equal(wait({ running: twoRunning(), pullRequests }), undefined, 'both work')
+  assert.equal(wait({ running: twoRunning({ tree }), pullRequests: { ...pullRequests, [THIRD_MR]: recorded(5, { reviewed: true }) } }), undefined, 'reviewed')
+  assert.equal(wait({ running: twoRunning({ tree }), pullRequests: { ...pullRequests, [THIRD_MR]: recorded(5, { waitingOn: 'CI' }) } }), undefined, 'waits for CI by itself')
+  assert.equal(wait({ running: twoRunning({ tree }), pullRequests, stopped: { url: THIRD_MR } }), undefined, 'a stopped review comes first')
+  assert.equal(wait({ running: twoRunning({ tree }), pullRequests }, { ...working, 'orca agent list': agentsIn({ a: 'waiting', b: 'working' }) }), undefined, 'a finished review comes first')
+})
+
 test('review-wait returns the review that finished, whichever it is, and names the ones left', t => {
   const { run, setState } = setup(t)
   setState({ running: twoRunning() })

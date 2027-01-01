@@ -19,6 +19,7 @@ const READS_IN_AN_HOUR = 3
 
 const FAKE_GH = `#!/usr/bin/env bash
 echo "$*" >> "$FAKE/calls"
+[ -n "\${FAKE_MARKER:-}" ] && { cat "$FAKE_MARKER" 2>/dev/null || echo none; } | sed "s/^$PPID$/caller/" >> "$FAKE_MARKER.seen"
 [ -n "\${FAKE_FAIL:-}" ] && { echo "HTTP 502" >&2; exit 1; }
 [[ " \${FAKE_HANG:-} " == *" $(wc -l < "$FAKE/calls" | tr -d ' ') "* ]] && exec sleep 300
 case "$*" in
@@ -168,6 +169,20 @@ test('a rate limit reply from another bot does not hold the ask', () => {
   const { out } = bots({ checks: [checksOf('b46d471-when-the-run-ended')], comments, now: '2026-12-06T17:05:30Z' })
   assert.equal(stateOf(out, 'coderabbitai[bot]'), 'asked')
   assert.doesNotMatch(out, /^RETRY=coderabbitai/m)
+})
+
+test('the tree is marked as waiting while the bots are polled, and not after', () => {
+  const gitDir = join(tempDir('loop-review-marker-'), '.git')
+  spawnSync('git', ['init', '-q', '--bare', gitDir])
+  const marker = join(gitDir, 'loop-review', 'waiting')
+  mkdirSync(dirname(marker))
+  const running = [check('cursor', 'Cursor Bugbot', { status: 'in_progress', conclusion: null }), coderabbit()]
+  const { code, err } = bots({ reviews: [], checks: [running, [bugbot(), coderabbit()]], args: [PR, '--wait', WAIT_PAST_HUNG], env: { GIT_DIR: gitDir, FAKE_MARKER: marker } })
+  assert.equal(code, 0, err)
+  const seen = readFileSync(`${marker}.seen`, 'utf8')
+  assert.match(seen, /^none\n/, 'the pull request is read before the wait')
+  assert.match(seen, /caller$/, 'each poll is marked with the pid of bots.py')
+  assert.equal(existsSync(marker), false)
 })
 
 test('--wait stops when its time runs out, though a check is still running', () => {
