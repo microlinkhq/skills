@@ -146,8 +146,8 @@ test('the SDK and HTTP sections say what `depth` does to `total` and `truncated`
 
 test('the SDK and HTTP sections say which pages `depth` starts from and which links it follows', () => {
   assertPhrases({
-    sdk: ['the page at `url`, which `include` and `exclude` do not leave out', 'under the path of `url`', 'A sitemap file as `url` is not a page to read, and sets no path'],
-    http: ['the page at `url`, which `crawl.include` and `crawl.exclude` do not leave out', 'under the path of `url`', 'A sitemap file as `url` is not a page to read, and sets no path']
+    sdk: ['the page at `url` (`include` and `exclude` do not leave it out) and the listed pages', 'under the path of `url`', 'A sitemap file as `url` is not a page to read, and sets no path'],
+    http: ['the page at `url` (`crawl.include` and `crawl.exclude` do not leave it out) and the listed pages', 'under the path of `url`', 'A sitemap file as `url` is not a page to read, and sets no path']
   })
 })
 
