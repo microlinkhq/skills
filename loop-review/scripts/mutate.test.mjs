@@ -43,6 +43,7 @@ const repository = (files = { 'age.js': SOURCE, 'age.test.js': TESTS }) => {
     GIT_COMMITTER_EMAIL: 't@t',
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
+    PYTHONDONTWRITEBYTECODE: '',
     LOOP_REVIEW_MIN_TEST_SECONDS: '2',
     RUNS: runs,
     ROOT: root,
@@ -155,6 +156,15 @@ test('a mutation that went from caught to green is not carried afterwards', () =
   assert.match(mutate([ADULT]).stdout, /^GREEN adult$/m)
 })
 
+test('a mutation a full run found green is not carried from an older result', () => {
+  const { root, mutate } = repository()
+  const plan = [{ ...ADULT, test: '[ -e "$ROOT/blind" ] || node age.test.js' }]
+  assert.equal(mutate(plan).status, 0)
+  writeFileSync(join(root, 'blind'), '')
+  assert.match(mutate(plan, '--full').stdout, /^GREEN adult$/m)
+  assert.match(mutate(plan).stdout, /^GREEN adult$/m)
+})
+
 test('a test that fails on the code as it is stops the run with its output', () => {
   const { mutate } = repository()
   const { status, stdout } = mutate([{ ...ADULT, test: 'echo no database; exit 7' }])
@@ -206,7 +216,14 @@ for (const [jobs, met] of [[2, true], [1, false]]) {
   })
 }
 
-test('copies do not see each other’s mutation, and a copy used again starts clean', () => {
+test('a copy used again starts clean', () => {
+  const { mutate } = repository()
+  const { stdout } = mutate([ADULT, CHILD], '--jobs', '1')
+  assert.match(stdout, /^caught adult/m)
+  assert.match(stdout, /^GREEN child$/m)
+})
+
+test('copies do not see each other’s mutation', () => {
   const { mutate } = repository()
   const plan = Array.from({ length: 6 }, (_, i) => (i % 2 ? { ...ADULT, name: `adult ${i}` } : { ...CHILD, name: `child ${i}` }))
   const { stdout } = mutate(plan, '--jobs', '2')
