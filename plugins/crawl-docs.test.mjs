@@ -190,3 +190,7 @@ test('the SDK and HTTP sections give every reason for `truncated` with `depth`',
     http: [...reasons, 'never because of `crawl.depth`']
   })
 })
+
+test('the HTTP section keeps the pages read before a `robots.txt` that fails between rounds of links', () => {
+  assertPhrases({ http: ['A `robots.txt` that fails only later, while `crawl.depth` follows links, keeps the pages already read and adds no more'] })
+})
