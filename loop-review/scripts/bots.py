@@ -380,7 +380,6 @@ def worth_waiting(states, waited):
 
 @contextmanager
 def marked_as_waiting():
-    """Holds this process's pid in <git dir>/loop-review/waiting, as run.sh does, while the run only waits."""
     marker = None
     with suppress(Blocked, OSError):
         marker = Path(run(['git', 'rev-parse', '--path-format=absolute', '--git-path', 'loop-review/waiting']))

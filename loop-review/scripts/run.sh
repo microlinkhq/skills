@@ -10,7 +10,8 @@
 # LOOP_REVIEW_TAIL (default: 40) is how many lines a failure prints.
 # LOOP_REVIEW_TIMEOUT (default: 1800) is the time limit in seconds.
 # While a `ci` or `wait` command runs, <git dir>/loop-review/waiting holds this
-# script's pid, so the autonomous skill can start another review meanwhile.
+# script's pid, and while bots.py polls it holds that one, so the autonomous
+# skill can start another review meanwhile.
 # <logs>/node-bin, written by setup.py when package.json pins another Node.js
 # major than the node on PATH, is put first on PATH.
 set -u
