@@ -77,7 +77,9 @@ import os
 import re
 import sys
 import time
+from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
+from pathlib import Path
 
 from setup import Blocked, parse_ref, run
 
@@ -376,6 +378,21 @@ def worth_waiting(states, waited):
                for bot in states)
 
 
+@contextmanager
+def marked_as_waiting():
+    marker = None
+    with suppress(Blocked, OSError):
+        marker = Path(run(['git', 'rev-parse', '--path-format=absolute', '--git-path', 'loop-review/waiting'])) / str(os.getpid())
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+    try:
+        yield
+    finally:
+        if marker:
+            with suppress(OSError):
+                marker.unlink(missing_ok=True)
+
+
 def poll(pr, pull, wait_seconds):
     start = time.monotonic()
     states = read_states(pr, pull)
@@ -437,7 +454,8 @@ def main(argv):
             return 0
         require_known(ASK_BOTS)
         pull = {**pull, 'pushed_at': first_check_suite(pr, pull['head']) or pull['committed_at']}
-        text, code = report(pull['head'], poll(pr, pull, wait_seconds))
+        with marked_as_waiting():
+            text, code = report(pull['head'], poll(pr, pull, wait_seconds))
         print(text)
         return code
     except Blocked as blocked:

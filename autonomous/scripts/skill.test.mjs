@@ -10,3 +10,8 @@ test('the commits a stopped reviewer did not push are kept, since loop-review pu
   assert.match(skill, /`git pull --rebase origin <head branch>` first, or `--no-rebase` when they include a merge of the base branch, then run the tests again and push/)
   assert.match(skill, /Fix what `tail` and the reviewer's commits show, push, review again/)
 })
+
+test('a pull request left without a reviewer gets one as soon as another reviewer only waits', () => {
+  assert.match(skill, /A new one starts only while fewer than two reviewers work and fewer than four run: one that only waits for CI or a review bot does not count as working/)
+  assert.match(skill, /run `review-wait` until one is final, or until it lists pull requests under `reviewNext`/)
+})

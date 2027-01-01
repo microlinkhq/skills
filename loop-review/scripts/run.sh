@@ -9,6 +9,9 @@
 # LOOP_REVIEW_LOGS (default: <git dir>/loop-review) holds the logs.
 # LOOP_REVIEW_TAIL (default: 40) is how many lines a failure prints.
 # LOOP_REVIEW_TIMEOUT (default: 1800) is the time limit in seconds.
+# While a `ci` or `wait` command runs, and while bots.py polls, an empty file
+# named after the waiting pid sits in <git dir>/loop-review/waiting, so the
+# autonomous skill can start another review meanwhile.
 # <logs>/node-bin, written by setup.py when package.json pins another Node.js
 # major than the node on PATH, is put first on PATH.
 set -u
@@ -22,6 +25,11 @@ log="$logs/$(printf %s "$label" | tr -c 'A-Za-z0-9._-' '_').log"
 limit=${LOOP_REVIEW_TIMEOUT:-1800}
 start=$(date +%s)
 exec 2>/dev/null
+case $label in
+  ci|wait)
+    waiting=$(git rev-parse --path-format=absolute --git-path loop-review/waiting) &&
+      mkdir -p "$waiting" && : >"$waiting/$$" && trap 'rm -f "$waiting/$$"' EXIT ;;
+esac
 set -m
 "$@" >"$log" 2>&1 </dev/null &
 pid=$!

@@ -80,7 +80,8 @@ const ORCA_QUERY_TIMEOUT_MS = 10_000
 const CLOSING_LOOKUP_CONCURRENCY = 8
 const MAX_LAUNCH_FAILURES = 3
 const MAX_GOAL_REFILLS = 3
-const MAX_PARALLEL_REVIEWS = 2
+const MAX_WORKING_REVIEWS = 2
+const MAX_PARALLEL_REVIEWS = 4
 const MOVED_STATE = '[]\n'
 const POLL_MS = Number(process.env.AUTONOMOUS_POLL_MS ?? 30_000)
 const GIT_IN_PROGRESS = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'index.lock']
@@ -977,10 +978,32 @@ const loopReviewPrompt = ({ agent, command, url }) => {
   return `${loopReview} ${url}`
 }
 
+const isAlive = pid => {
+  try {
+    return pid > 0 && process.kill(pid, 0)
+  } catch {
+    return false
+  }
+}
+
+const isOnlyWaiting = ({ tree }) => {
+  try {
+    return readdirSync(treeContext(tree).gitPath('loop-review/waiting')).some(name => isAlive(Number(name)))
+  } catch {
+    return false
+  }
+}
+
+const hasReviewSlot = reviews =>
+  reviews.length < MAX_PARALLEL_REVIEWS && reviews.filter(review => !isOnlyWaiting(review)).length < MAX_WORKING_REVIEWS
+
+const hasReviewLeft = (state, url) => (state.reviews[url] ?? 0) < MAX_REVIEWS_PER_PULL_REQUEST
+
 const refuseFullReviews = state => {
-  const urls = Object.keys(state.running)
-  if (urls.length < MAX_PARALLEL_REVIEWS) return
-  throw new Failure(`${urls.length} reviews are running (${urls.join(', ')}), the most a run keeps at once: run review-wait until one is final, act on it, then review this one`)
+  const reviews = runningReviews(state)
+  if (hasReviewSlot(reviews)) return
+  const urls = reviews.map(({ url }) => url)
+  throw new Failure(`${urls.length} reviews are running (${urls.join(', ')}), the most a run keeps at once (${MAX_WORKING_REVIEWS} working, ${MAX_PARALLEL_REVIEWS} with the ones that only wait for CI or a bot): run review-wait until one is final or it names this pull request in reviewNext`)
 }
 
 const startReview = ({ url, agent: named, command, retry }) => {
@@ -1003,10 +1026,10 @@ const startReview = ({ url, agent: named, command, retry }) => {
     writeState(stateFile, { ...state, launchFailures: 0 })
     throw new Failure(`Orca failed to start a reviewer ${MAX_LAUNCH_FAILURES} times in a row: stop the run and report it (the count starts again for the next run)`)
   }
-  const reviews = (state.reviews[key] ?? 0) + (lost ? 0 : 1)
-  if (reviews > MAX_REVIEWS_PER_PULL_REQUEST) {
+  if (!lost && !hasReviewLeft(state, key)) {
     throw new Failure(`${key} was already reviewed ${MAX_REVIEWS_PER_PULL_REQUEST} times without being ready: escalate it`)
   }
+  const reviews = (state.reviews[key] ?? 0) + (lost ? 0 : 1)
   const agent = lost?.agent ?? named ?? savedReviewer(stateFile)
   requireAgent(agent)
   const prompt = lost?.prompt ?? loopReviewPrompt({ agent, command, url })
@@ -1243,6 +1266,21 @@ const summarizeReviews = statuses => {
   return { ...final, final: !deferred, reviewing }
 }
 
+const isConfirmedOpen = (url, tree) => forgePullRequest(url, tree).then(({ open }) => open, () => false)
+
+const needsTheRun = ({ final, state }) => final || VERDICTLESS_STATES.has(state)
+
+const withReviewNext = async ({ tree, state, statuses }) => {
+  const status = summarizeReviews(statuses)
+  if (statuses.some(needsTheRun) || state.stopped || !hasReviewSlot(runningReviews(state))) return status
+  const unreviewed = Object.entries(state.pullRequests)
+    .filter(([url, { reviewed, waitingOn }]) => !reviewed && !waitingOn && !state.running[url] && hasReviewLeft(state, url))
+    .map(([url]) => url)
+  const open = await Promise.all(unreviewed.map(url => isConfirmedOpen(url, tree)))
+  const reviewNext = unreviewed.filter((_, index) => open[index])
+  return reviewNext.length ? { ...status, reviewNext } : status
+}
+
 const reviewState = () => {
   const context = checkout()
   const state = readState(context.stateFile)
@@ -1282,8 +1320,8 @@ const reviewWait = async ({ 'max-seconds': maxSeconds }) => {
   while (true) {
     const reviews = runningReviews(readState(stateFile))
     if (!reviews.length) return reviewState()
-    const status = summarizeReviews(reviews.map(review => pollTolerant(context, review)))
-    if (status.final || Date.now() >= deadline) return status
+    const statuses = reviews.map(review => pollTolerant(context, review))
+    if (summarizeReviews(statuses).final || Date.now() >= deadline) return withReviewNext({ tree: context.tree, state: readState(stateFile), statuses })
     await sleep(Math.min(POLL_MS, deadline - Date.now()))
   }
 }

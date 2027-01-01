@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempDir } from './temp-dir.cjs'
@@ -19,6 +19,7 @@ const READS_IN_AN_HOUR = 3
 
 const FAKE_GH = `#!/usr/bin/env bash
 echo "$*" >> "$FAKE/calls"
+[ -n "\${FAKE_MARKER:-}" ] && { [ -f "$FAKE_MARKER/$PPID" ] && echo caller || echo none; } >> "$FAKE/seen"
 [ -n "\${FAKE_FAIL:-}" ] && { echo "HTTP 502" >&2; exit 1; }
 [[ " \${FAKE_HANG:-} " == *" $(wc -l < "$FAKE/calls" | tr -d ' ') "* ]] && exec sleep 300
 case "$*" in
@@ -78,12 +79,14 @@ const bots = ({ head = 'b46d471', state = 'OPEN', previous = [], parent = 'prev0
   writeFileSync(join(fake, 'edits.json'), JSON.stringify({ data: { node } }))
   checks.forEach((runs, index) => writeFileSync(join(fake, `checks.${index + 1}.json`), JSON.stringify(checkPages(runs))))
   const proc = spawnSync('python3', [...(virtualClock ? [VIRTUAL_CLOCK] : []), BOTS, ...args], {
+    cwd: root,
     encoding: 'utf8',
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE: fake, LOOP_REVIEW_POLL_SECONDS: '0.05', LOOP_REVIEW_NOW: now, LOOP_REVIEW_ASK_BOTS: EVERY_BOT, ...env },
     timeout: HUNG_AFTER_MS
   })
   const calls = existsSync(join(fake, 'calls')) ? readFileSync(join(fake, 'calls'), 'utf8').trim().split('\n') : []
-  return { code: proc.status, out: proc.stdout, err: proc.stderr, calls, checkReads: calls.filter(call => call.includes(`/commits/${head}/check-runs`)).length }
+  const seen = existsSync(join(fake, 'seen')) ? readFileSync(join(fake, 'seen'), 'utf8') : ''
+  return { seen, code: proc.status, out: proc.stdout, err: proc.stderr, calls, checkReads: calls.filter(call => call.includes(`/commits/${head}/check-runs`)).length }
 }
 
 const lines = out => out.trim().split('\n')
@@ -168,6 +171,33 @@ test('a rate limit reply from another bot does not hold the ask', () => {
   const { out } = bots({ checks: [checksOf('b46d471-when-the-run-ended')], comments, now: '2026-12-06T17:05:30Z' })
   assert.equal(stateOf(out, 'coderabbitai[bot]'), 'asked')
   assert.doesNotMatch(out, /^RETRY=coderabbitai/m)
+})
+
+const pollingBotsIn = prepare => {
+  const gitDir = join(tempDir('loop-review-marker-'), '.git')
+  spawnSync('git', ['init', '-q', '--bare', gitDir])
+  const marker = join(gitDir, 'loop-review', 'waiting')
+  prepare(marker)
+  const running = [check('cursor', 'Cursor Bugbot', { status: 'in_progress', conclusion: null }), coderabbit()]
+  const result = bots({ reviews: [], checks: [running, [bugbot(), coderabbit()]], args: [PR, '--wait', WAIT_PAST_HUNG], env: { GIT_DIR: gitDir, FAKE_MARKER: marker } })
+  return { ...result, marker }
+}
+
+test('the tree is marked as waiting while the bots are polled, and not after', () => {
+  const { code, err, seen, marker } = pollingBotsIn(() => {})
+  assert.equal(code, 0, err)
+  assert.match(seen, /^none\n/, 'the pull request is read before the wait')
+  assert.match(seen, /caller\n$/, 'each poll is marked with the pid of bots.py')
+  assert.deepEqual(readdirSync(marker), [])
+})
+
+test('a marker that cannot be written does not stop the bots from being judged', () => {
+  const { code, out, err } = pollingBotsIn(marker => {
+    mkdirSync(dirname(marker))
+    writeFileSync(marker, '')
+  })
+  assert.equal(code, 0, err)
+  assert.match(out, /^STATUS=reviewed$/m)
 })
 
 test('--wait stops when its time runs out, though a check is still running', () => {
