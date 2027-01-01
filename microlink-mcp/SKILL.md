@@ -84,7 +84,7 @@ Local checkout:
 | `microlink_function` | `function(url, code)` | `{ value, isFulfilled, profiling, logging }`; **requires API key** (the free one works), `reason: "api_key_required"` without it |
 | `microlink_extract` | `extract(url, rules)` | every field of a page in one request, see [Page fields](#page-fields), plus custom CSS rules in `data`; can compose screenshot/pdf/insights |
 | `microlink_sitemap` | `sitemap(url)` | `{ total, source, cursor, errors, pages }`, see [Pages of a site](#pages-of-a-site) |
-| `microlink_crawl` | `crawl(url, { limit })` | `{ status, hint?, total, completed, failed, pages, cursor... }`, see [Many pages of a site](#many-pages-of-a-site) |
+| `microlink_crawl` | `crawl(url, { limit, depth })` | `{ status, hint?, total, completed, failed, pages, cursor... }`, see [Many pages of a site](#many-pages-of-a-site) |
 | `microlink_load_metrics` | recipe `page.loadMetrics` | `requests`, `transferSize`, `resourcesSize`, `ttfb`, `fcp`, `domContentLoaded`, `loadEventEnd`; **requires API key**, the free one works |
 | `microlink_<site>` | site recipes | what its `action` returns, see [Site tools](#site-tools) |
 
@@ -134,7 +134,7 @@ A `url` with a path lists only that page and the ones under it: `https://shop.co
 
 `microlink_crawl` reads the metadata, the Markdown (`markdown: true`) or your own fields (`data`) of up to 10,000 pages, in the background. New in 4.3.0. Call it once instead of one call per page. Each call of the tool is one request, and so is each page, except pages served from the edge cache.
 
-`microlink_crawl` extras: `limit` (required: no more than the task needs), `include` / `exclude` (as in `microlink_sitemap`), `markdown`, `data`, `meta`, `start`, `pageSize` (10 by default), `cursor`.
+`microlink_crawl` extras: `limit` (required: no more than the task needs), `depth` (1 to 5, new in 4.4.0), `include` / `exclude` (as in `microlink_sitemap`), `markdown`, `data`, `meta`, `start`, `pageSize` (10 by default), `cursor`.
 
 1. The first call starts the crawl and answers `{ status: "pending", hint, total, completed, failed }`. On a crawl that already ended it answers `status: "ended"` at once: go to step 3.
 2. Wait as `hint` says, then repeat the call with `start: false`, which never starts nor pays for a crawl. When `hint` says that the crawl is not started yet, repeat the same call without `start: false`. Only `start`, `pageSize` and `cursor` can change: any other change names another crawl, which a call without `start: false` starts and pays for.
@@ -142,6 +142,7 @@ A `url` with a path lists only that page and the ones under it: `https://shop.co
 
 - The tool holds a pending answer for up to 30 seconds, so a call can take that long. When you cannot wait more, tell the user that the crawl goes on and can be read later with the same call and `start: false`.
 - `pagesTruncated: true` with no `cursor` field means that some pages did not fit: repeat the call with the `pageSize` that `hint` gives. With a `cursor` field, `null` too, one page was too long, so it is cut or has no `data`: `hint` names it. Read it on its own, and go on with the `cursor` unless it is `null`.
+- `depth` follows the links of the pages too: 2 reads the page at `url`, the pages it links to, and the pages those link to, up to `limit`. Set it in the first call when the site has no sitemap or its sitemap misses pages, since adding it later starts another crawl. `total` then grows, and is final only with `status: "ended"`. Each page is one request, and its links cost nothing more.
 - `stopped` (`quota`, `time` or `error`) and `truncated` mean that pages are missing or can be: say so.
 - `ECRAWLNOTFOUND`: there is no crawl with those arguments, and nothing was paid. Compare them with the first call. Ask the user before you start one that already ran.
 - `ERATE` or `ECREDITS` on a check: the quota ran out, but the crawl is kept for a time. Do not start it again: read it with `start: false` and the same key when there is quota. It can expire before the quota resets: `ECRAWLNOTFOUND` then, and a new crawl pays for every page, so ask the user first. Without a key the daily quota is too small for most crawls, and a key added later cannot read the crawl, so set the key before the first call.

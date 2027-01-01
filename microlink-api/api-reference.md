@@ -160,6 +160,7 @@ A `url` with a path lists only that page and the ones under it: `https://shop.co
 The same request on every page of a site, returned as `data.crawl`. It runs in the background, for up to 24 hours. The call that starts a crawl is 1 request, each call that checks it or reads its pages is 1 request, and each page is 1 request, except pages served from the edge cache.
 
 - `crawl.limit` (number, required, 1 to `10000`): the most pages to request
+- `crawl.depth` (number, 1 to `5`): also follows links, up to this many levels. Without it, only the listed pages are read. Another value is `EINVALQUERY`
 - `crawl.include` / `crawl.exclude` (string/string[]): paths, as in `sitemap`
 - `crawl.start` (boolean, default `true`): `false` only checks or reads, so it never starts nor pays for a crawl
 - `crawl.pageSize` (number, 1 to `10000`): the most pages in one answer. An answer also stops at about 8 MB
@@ -167,7 +168,7 @@ The same request on every page of a site, returned as `data.crawl`. It runs in t
 
 Every other parameter runs on each page, such as `data.markdown.attr=markdown`. `force`, `embed`, `stream`, `sitemap` and `detach=false` are `EINVALQUERY`.
 
-1. When the crawl is already kept and ended, the first call answers `200` with its pages: go to step 3. Else it answers `202` with `retry-after`: `{ "status": "pending", "data": { "crawl": { "started": true, "total": 120, "completed": 0, "failed": 0 } } }`. `total` is `null` until every page is listed.
+1. When the crawl is already kept and ended, the first call answers `200` with its pages: go to step 3. Else it answers `202` with `retry-after`: `{ "status": "pending", "data": { "crawl": { "started": true, "total": 120, "completed": 0, "failed": 0 } } }`. `total` is `null` until every page is listed, and with `crawl.depth` it grows until the `200`.
 2. Wait `retry-after` seconds, from 5 to 900, then send the same call with `crawl.start=false`. When `started` was `false`, send it without `crawl.start`: the crawl is not there yet.
 3. When it ends, the call answers `200`. Send `cursor` back as `crawl.cursor` until it is `null`.
 
@@ -194,7 +195,11 @@ Every other parameter runs on each page, such as `data.markdown.attr=markdown`. 
 - `total` is what was found up to `limit`. `completed` worked, `failed` did not
 - `stopped`: `null`, `quota` (the pages after that are not in `pages`), `time` (24 hours) or `error` (with these two, the pages without a result are in `pages` with `ECRAWLFAILED`)
 - `truncated`: the site has, or may have, pages that are not in the crawl. `errors`: what could not be listed. With `EROBOTS`, the robots.txt of that host failed, so none of its pages is read. `disallowed`: pages that robots.txt refuses, not in `total`
-- When no sitemap could be read, only the pages that `url` links to are read, and `truncated` is `true`: the site may have more pages
+- When no sitemap could be read, only the pages that `url` links to are read, and `truncated` is `true`: the site may have more pages. `crawl.depth` follows their links
+- With `crawl.depth`, the crawl starts from the page at `url` and the listed pages, then follows links on the same site that robots.txt allows and that `crawl.include` and `crawl.exclude` want. It ends at `crawl.limit`, at `crawl.depth`, or when no page adds a link
+- With `crawl.depth`, `total` is final only in the `200`, which has `endedAt`: `completed` plus `failed` can reach it in a `202` with more pages to come. `truncated` is `true` when `crawl.limit` or a limit of the API left a link out, or the links of a page were lost, never because of `crawl.depth`
+- With `crawl.depth`, each page is 1 request and its links cost nothing more. A page already cached by an ordinary request is read again. `pages` come by round, then depth, then address
+- A site that makes endless addresses that look exactly like its own sections can take most of `crawl.limit`: leave them out with `crawl.exclude`
 - The pages can be read until `expiresAt`: 24 hours after the first read, or up to 28 days after the end if nobody reads them. A crawl where no page worked is kept 24 hours after its end. There is no fresh run while one is kept
 - When the quota runs out, read the crawl with `crawl.start=false` once there is quota again. It can expire before the quota resets: then the same call without `crawl.start=false` starts it again and pays for every page. `detach.webhook` avoids that for the pages that fit in its post
 - `detach.webhook` gets one post when it ends, with a `cursor` when the pages do not fit. It needs a key. A running crawl keeps the webhook it started with: another one is `EINVALQUERY`

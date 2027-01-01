@@ -64,7 +64,7 @@ An **asset** is `{ url, type, width, height, size, size_pretty }`. Playable asse
 | Custom CSS rules | `extract(url, rules)` |
 | Data the page loads in the background (its own JSON API) | `network(url, patterns)` — requires `apiKey` |
 | Every page of a site | `sitemap(url)` |
-| The content or the fields of many pages of a site | `crawl(url, { limit })` |
+| The content or the fields of many pages of a site | `crawl(url, { limit, depth })` |
 | Tech stack | `technologies(url)` |
 | Lighthouse | `lighthouse(url)` |
 | Google as structured data | `search(query)` — requires `apiKey` |
@@ -395,7 +395,9 @@ if (crawl.stopped || crawl.truncated) console.warn('Pages can be missing', crawl
 - `pages` are `{ url, statusCode, data, error }`. A page that failed has `data: null` and `error: { code, message }`, and does not reject the call.
 - `total` is what was found up to `limit`, not every page of the site as in `sitemap`. `completed` worked, `failed` did not.
 - `stopped`: `null`, `'quota'` (the pages after that are not in `pages`), `'time'` (24 hours) or `'error'`. `truncated`: the site has, or may have, pages that are not here. `disallowed`: pages that robots.txt refuses. When `stopped` or `truncated` is set, say that pages are missing.
-- `include` / `exclude`: paths, as in `sitemap`. When no sitemap could be read, only the pages that `url` links to are read, and `truncated` is `true`.
+- `include` / `exclude`: paths, as in `sitemap`. When no sitemap could be read, only the pages that `url` links to are read, and `truncated` is `true`: use `depth`.
+- `depth` (1 to 5, new in 2.4.0): also follows the links of the pages on the same site, as `robots.txt`, `include` and `exclude` allow, from `url` and the listed pages. `{ limit: 50, depth: 2 }` reads the page, the pages it links to, and the pages those link to, up to 50. Use it when a site has no sitemap or its sitemap misses pages. Another value is `EINVALQUERY`.
+- With `depth`, `total` grows while the crawl runs and is final only once it ended. `truncated` is `true` when `limit` or a limit of the API left a link out, or the links of a page were lost, never because of `depth`. Each page is one request and its links cost nothing more, but a page already cached by an ordinary request is read again. Addresses that a site makes without end can take most of `limit`: leave them out with `exclude`.
 
 **It waits up to 24 hours.** The pages come when the crawl ends, also with `for await`. Until then `crawl.total` (`null` while the pages are listed), `crawl.completed` and `crawl.failed` say how far it is. The method checks when the API says, every 30 seconds to 15 minutes (every 5 seconds at first when there are 10 pages or fewer), and each check is one request: about 40 for a crawl of an hour.
 
