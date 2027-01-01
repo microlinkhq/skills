@@ -77,7 +77,7 @@ class Runner:
             output = tempfile.TemporaryFile()
             proc = subprocess.Popen(
                 command if isinstance(command, list) else ['bash', '-c', command],
-                cwd=tree, env=test_env(), stdin=subprocess.DEVNULL,
+                cwd=tree, env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'}, stdin=subprocess.DEVNULL,
                 stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
             self.running.add(proc)
         try:
@@ -103,11 +103,6 @@ def kill_group(proc):
         os.killpg(proc.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
-
-
-def test_env():
-    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
-    return {**env, 'PYTHONDONTWRITEBYTECODE': '1'}
 
 
 def read_plan(path, tree):

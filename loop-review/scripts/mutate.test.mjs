@@ -235,6 +235,12 @@ test('a mutation that hangs the test is caught, and nothing it started stays', (
   assert.throws(() => process.kill(Number(readFileSync(join(root, 'pid'), 'utf8')), 0), { code: 'ESRCH' })
 })
 
+test('Python writes no bytecode, which a mutation of the same size in the same second would leave stale', () => {
+  const { mutate } = repository()
+  const { stdout } = mutate([{ ...CHILD, test: '[ -n "$PYTHONDONTWRITEBYTECODE" ]' }])
+  assert.match(stdout, /^GREEN child$/m)
+})
+
 test('a test that leaves a process behind is judged by its own exit', () => {
   const { mutate } = repository()
   const { stdout } = mutate([{ ...CHILD, test: 'sleep 46 & node age.test.js' }])
