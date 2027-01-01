@@ -193,9 +193,9 @@ Every other parameter runs on each page, such as `data.markdown.attr=markdown`. 
 
 - The same call is the same crawl: the same `url`, parameters, forwarded headers and key. Only `crawl.start`, `crawl.pageSize`, `crawl.cursor`, `detach`, `timeout`, `retry`, `ttl` and `staleTtl` can change. Any other change names another crawl: a call without `crawl.start=false` starts it, and pays for every page
 - `total` is what was found up to `limit`. `completed` worked, `failed` did not
-- With `crawl.depth`, `truncated` is `true` when `crawl.limit` or a limit of the API left a link out, or the links of a page were lost, and never because of `crawl.depth`. `pages` come in order of the round of links that found them, then depth, then address
 - `stopped`: `null`, `quota` (the pages after that are not in `pages`), `time` (24 hours) or `error` (with these two, the pages without a result are in `pages` with `ECRAWLFAILED`)
 - `truncated`: the site has, or may have, pages that are not in the crawl. `errors`: what could not be listed. With `EROBOTS`, the robots.txt of that host failed, so none of its pages is read. `disallowed`: pages that robots.txt refuses, not in `total`
+- With `crawl.depth`, `truncated` is `true` when `crawl.limit` or a limit of the API left a link out, or the links of a page were lost, and never because of `crawl.depth`. `pages` come in order of the round of links that found them, then depth, then address
 - Without `crawl.depth`, when no sitemap could be read, only the pages that `url` links to are read, and `truncated` is `true`: the site may have more pages
 - The pages can be read until `expiresAt`: 24 hours after the first read, or up to 28 days after the end if nobody reads them. A crawl where no page worked is kept 24 hours after its end. There is no fresh run while one is kept
 - When the quota runs out, read the crawl with `crawl.start=false` once there is quota again. It can expire before the quota resets: then the same call without `crawl.start=false` starts it again and pays for every page. `detach.webhook` avoids that for the pages that fit in its post
