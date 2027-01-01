@@ -46,20 +46,22 @@ test('overlap and stub checks keep both sides', () => {
   assert.match(extra, /against the real program or its documentation, not against the code under test/)
 })
 
-test('a pass repeats only the mutations its changes can affect, and the last one repeats all', () => {
+test('a pass repeats only the mutations its changes can affect, and only a sensitive diff repeats all', () => {
   assert.match(between('## Terms', '## Progress'), /Mutation results are the one thing a later pass carries over/)
+  assert.match(between('## Token budget', '## Terms'), /put a pass's mutations in one plan for `mutate\.py`/)
   const walk = between('## Sibling walk', '## Review loop')
   assert.match(walk, /Then mutate the conditions the next paragraph selects/)
+  assert.match(walk, /python3 <skill-dir>\/scripts\/mutate\.py <plan\.json>/)
+  assert.match(walk, /Exit 3 means its 9 minutes ended first: run it again/)
+  assert.match(walk, /Do not write a loop of your own/)
+  assert.match(walk, /Only when a test cannot run in a copy .* mutate the tree by hand, one condition at a time, and restore with `git restore --source=HEAD --staged --worktree <file>`/)
+  assert.match(walk, /Never commit a mutation\./)
   assert.match(walk, /The first review pass mutates every condition: a full sweep/)
-  assert.match(walk, /Record the commit each full sweep started on/)
-  assert.match(walk, /for each mutation the commit it last ran on, its result and the test that caught it/)
-  assert.match(walk, /A later pass runs the mutations not run yet and those whose condition or catching test changed since their commit/)
-  assert.match(walk, /the condition's own lines, the function around them, or the test \(its file, or a helper or fixture that file loads\)/)
-  assert.match(walk, /A red result for any other mutation carries over and counts as run in this pass/)
-  assert.match(walk, /A mutation that stayed green is never carried over/)
-  assert.match(walk, /Before a review pass can be empty, run one more full sweep if any commit since the one the last full sweep started on touched a file other than a test, its helpers, or its fixtures/)
-  assert.match(walk, /even when a later commit undid it/)
-  assert.match(walk, /A change to tests, helpers and fixtures alone needs no full sweep\./)
+  assert.match(walk, /repeats only the ones not caught yet and those whose condition or catching test changed since they were caught/)
+  assert.match(walk, /A mutation it prints as `carried` counts as run in this pass\. One that stayed green is never carried over\./)
+  assert.match(walk, /A fix is no reason to run the whole plan again\./)
+  assert.match(walk, /Only a diff that touches security, privacy, auth, billing, data, migration or concurrency gets one more full sweep, with `--full`, before its last review pass can be empty/)
+  assert.match(walk, /only if a commit since the last full sweep touched a file other than a test, its helpers, or its fixtures\./)
 })
 
 test('a CI failure outside the diff is checked against the base before a retry', () => {

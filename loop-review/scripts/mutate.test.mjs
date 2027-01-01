@@ -1,0 +1,273 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tempDir } from './temp-dir.cjs'
+
+const MUTATE = join(dirname(fileURLToPath(import.meta.url)), 'mutate.py')
+const HUNG_AFTER_MS = 60000
+
+const SOURCE = `exports.isAdult = age => {
+  return age >= 18
+}
+
+exports.isChild = age => {
+  return age < 12
+}
+`
+
+const TESTS = `const assert = require('node:assert')
+const { isAdult } = require('./age.js')
+assert.equal(isAdult(18), true)
+assert.equal(isAdult(17), false)
+`
+
+const LOGGED = 'echo run >> "$RUNS"; node age.test.js'
+
+const ADULT = { name: 'adult', file: 'age.js', old: 'age >= 18', new: 'age > 18', test: LOGGED, reads: ['age.test.js'] }
+const CHILD = { name: 'child', file: 'age.js', old: 'age < 12', new: 'age <= 12', test: LOGGED, reads: ['age.test.js'] }
+
+const repository = (files = { 'age.js': SOURCE, 'age.test.js': TESTS }) => {
+  const root = realpathSync(tempDir('mutate-'))
+  const tree = join(root, 'tree')
+  const temp = join(root, 'temp')
+  const runs = join(root, 'runs')
+  for (const dir of [tree, temp]) mkdirSync(dir)
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 't',
+    GIT_AUTHOR_EMAIL: 't@t',
+    GIT_COMMITTER_NAME: 't',
+    GIT_COMMITTER_EMAIL: 't@t',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+    LOOP_REVIEW_MIN_TEST_SECONDS: '2',
+    RUNS: runs,
+    ROOT: root,
+    TMPDIR: temp
+  }
+  const git = (...args) => execFileSync('git', args, { cwd: tree, env, encoding: 'utf8' })
+  const write = contents => {
+    for (const [file, content] of Object.entries(contents)) {
+      mkdirSync(dirname(join(tree, file)), { recursive: true })
+      writeFileSync(join(tree, file), content)
+    }
+  }
+  const commit = contents => {
+    write(contents)
+    git('add', '--', ...Object.keys(contents))
+    git('commit', '-qm', 'change')
+  }
+  const mutate = (plan, ...args) => {
+    const planFile = join(root, 'plan.json')
+    writeFileSync(planFile, typeof plan === 'string' ? plan : JSON.stringify(plan))
+    writeFileSync(runs, '')
+    const { status, stdout, stderr } = spawnSync('python3', [MUTATE, planFile, ...args], { cwd: tree, env, encoding: 'utf8', timeout: HUNG_AFTER_MS })
+    return { status, stdout, stderr, runs: readFileSync(runs, 'utf8').split('\n').filter(Boolean).length }
+  }
+  git('init', '-q')
+  commit(files)
+  return { root, tree, temp, git, write, commit, mutate }
+}
+
+test('says which mutations a test caught and which stayed green, and leaves the tree alone', () => {
+  const { tree, temp, git, mutate } = repository()
+  const { status, stdout } = mutate([ADULT, CHILD])
+  assert.equal(status, 1, stdout)
+  assert.match(stdout, /^caught adult \(\d+s\)$/m)
+  assert.match(stdout, /^GREEN child$/m)
+  assert.match(stdout, /^MUTATIONS caught=1 carried=0 green=1 left=0$/m)
+  assert.equal(git('status', '--porcelain'), '')
+  assert.equal(readFileSync(join(tree, 'age.js'), 'utf8'), SOURCE)
+  assert.deepEqual(readdirSync(temp), [])
+})
+
+test('a caught mutation is not run again while nothing changed, a green one always is', () => {
+  const { mutate } = repository()
+  mutate([ADULT, CHILD])
+  const { status, stdout, runs } = mutate([ADULT, CHILD])
+  assert.equal(status, 1)
+  assert.match(stdout, /^carried adult \(caught at [0-9a-f]{7}\)$/m)
+  assert.match(stdout, /^GREEN child$/m)
+  assert.equal(runs, 2)
+  const alone = mutate([ADULT])
+  assert.equal(alone.status, 0)
+  assert.equal(alone.runs, 0)
+})
+
+const AGAIN = {
+  'its function changed': { 'age.js': SOURCE.replace('  return age >= 18', '  const limit = 18\n  return age >= 18') },
+  'a line of its test changed': { 'age.test.js': TESTS.replace('isAdult(17)', 'isAdult(16)') },
+  'a line of its test went away': { 'age.test.js': TESTS.replace('assert.equal(isAdult(17), false)\n', '') }
+}
+for (const [why, files] of Object.entries(AGAIN)) {
+  test(`a caught mutation runs again when ${why}`, () => {
+    const { commit, mutate } = repository()
+    mutate([ADULT])
+    commit(files)
+    const { status, stdout, runs } = mutate([ADULT])
+    assert.equal(status, 0)
+    assert.match(stdout, /^caught adult/m)
+    assert.equal(runs, 2)
+  })
+}
+
+const CARRIED = {
+  'another function of its file changed': { 'age.js': SOURCE.replace('age < 12', 'age < 13') },
+  'a function was added above it': { 'age.js': `exports.zero = () => {\n  return 0\n}\n\n${SOURCE}` },
+  'its test file gained a test': { 'age.test.js': `${TESTS}assert.equal(isAdult(40), true)\n` },
+  'another file changed': { 'readme.md': 'hello\n' }
+}
+for (const [why, files] of Object.entries(CARRIED)) {
+  test(`a caught mutation carries over when ${why}`, () => {
+    const { commit, mutate } = repository()
+    mutate([ADULT])
+    commit(files)
+    const { status, stdout, runs } = mutate([ADULT])
+    assert.equal(status, 0)
+    assert.match(stdout, /^carried adult/m)
+    assert.equal(runs, 0)
+  })
+}
+
+test('the same name with another change, or another test, is another mutation', () => {
+  const { mutate } = repository()
+  mutate([ADULT])
+  assert.equal(mutate([{ ...ADULT, new: 'age > 20' }]).runs, 2)
+  assert.equal(mutate([{ ...ADULT, new: 'age > 20', test: `${LOGGED} ` }]).runs, 2)
+})
+
+test('--full runs the caught ones too', () => {
+  const { mutate } = repository()
+  mutate([ADULT])
+  const { stdout, runs } = mutate([ADULT], '--full')
+  assert.match(stdout, /^MUTATIONS caught=1 carried=0/m)
+  assert.equal(runs, 2)
+})
+
+test('a mutation that went from caught to green is not carried afterwards', () => {
+  const { commit, mutate } = repository()
+  mutate([ADULT])
+  commit({ 'age.test.js': "require('./age.js')\n" })
+  assert.match(mutate([ADULT]).stdout, /^GREEN adult$/m)
+  assert.match(mutate([ADULT]).stdout, /^GREEN adult$/m)
+})
+
+test('a test that fails on the code as it is stops the run with its output', () => {
+  const { mutate } = repository()
+  const { status, stdout } = mutate([{ ...ADULT, test: 'echo no database; exit 7' }])
+  assert.equal(status, 2)
+  assert.match(stdout, /^STATUS=blocked\nREASON=the test fails on the code as it is \(exit=7\)/m)
+  assert.match(stdout, /^no database$/m)
+  assert.doesNotMatch(stdout, /caught/)
+})
+
+const REFUSED = {
+  'text that is not in the file': [[{ ...ADULT, old: 'age >= 21' }], /adult: old occurs 0 times in age\.js/],
+  'text that is there twice': [[{ ...ADULT, old: 'return age' }], /adult: old occurs 2 times in age\.js/],
+  'a file that is not committed': [[{ ...ADULT, file: 'none.js' }], /adult: old occurs 0 times in none\.js/],
+  'a mutation that changes nothing': [[{ ...ADULT, new: ADULT.old }], /adult: old and new are the same/],
+  'a name used twice': [[ADULT, ADULT], /adult: the name is used twice/],
+  'a missing field': [[{ ...ADULT, reads: undefined }], /adult: no reads/],
+  'no test file': [[{ ...ADULT, reads: [] }], /adult: reads names no file/],
+  'a test file that is not committed': [[{ ...ADULT, reads: ['none.js'] }], /adult: none\.js is not committed/],
+  'an empty plan': [[], /the plan is not a list of mutations/],
+  'a plan that is not JSON': ['{', /cannot read the plan/]
+}
+for (const [what, [plan, reason]] of Object.entries(REFUSED)) {
+  test(`a plan with ${what} is refused before any test runs`, () => {
+    const { mutate } = repository()
+    const { status, stdout, runs } = mutate(plan)
+    assert.equal(status, 2)
+    assert.match(stdout, reason)
+    assert.equal(runs, 0)
+  })
+}
+
+test('uncommitted changes are refused, untracked files are not', () => {
+  const { write, mutate } = repository()
+  write({ 'notes.txt': 'mine' })
+  assert.equal(mutate([ADULT]).status, 0)
+  write({ 'age.js': `${SOURCE}\n` })
+  const { status, stdout } = mutate([ADULT])
+  assert.equal(status, 2)
+  assert.match(stdout, /uncommitted changes/)
+})
+
+const MEET = 'mkdir -p "$ROOT/here"; touch "$ROOT/here/$$"; for i in $(seq 30); do [ "$(ls "$ROOT/here" | wc -l)" -ge 2 ] && touch "$ROOT/met"; sleep 0.05; done; rm "$ROOT/here/$$"; node age.test.js'
+for (const [jobs, met] of [[2, true], [1, false]]) {
+  test(`--jobs ${jobs} ${met ? 'runs mutations at the same time' : 'runs one at a time'}`, () => {
+    const { root, mutate } = repository()
+    const { stdout } = mutate([{ ...ADULT, test: MEET }, { ...CHILD, test: MEET }], '--jobs', String(jobs))
+    assert.match(stdout, /caught=1 carried=0 green=1 left=0/)
+    assert.equal(existsSync(join(root, 'met')), met)
+  })
+}
+
+test('copies do not see each other’s mutation, and a copy used again starts clean', () => {
+  const { mutate } = repository()
+  const plan = Array.from({ length: 6 }, (_, i) => (i % 2 ? { ...ADULT, name: `adult ${i}` } : { ...CHILD, name: `child ${i}` }))
+  const { stdout } = mutate(plan, '--jobs', '2')
+  assert.match(stdout, /caught=3 carried=0 green=3 left=0/)
+})
+
+test('a run that ends early says how many are left, and the next one goes on', () => {
+  const { root, mutate } = repository()
+  const quick = { ...CHILD, name: 'quick', new: 'age < 0', test: 'grep -q "age < 12" age.js' }
+  const slow = { ...ADULT, test: 'if grep -q "age > 18" age.js && [ ! -e "$ROOT/fast" ]; then sleep 50; fi; node age.test.js' }
+  const first = mutate([quick, slow], '--seconds', '1.5', '--jobs', '1')
+  assert.equal(first.status, 3, first.stdout)
+  assert.match(first.stdout, /caught=1 carried=0 green=0 left=1/)
+  writeFileSync(join(root, 'fast'), '')
+  const next = mutate([quick, slow], '--jobs', '1')
+  assert.equal(next.status, 0, next.stdout)
+  assert.match(next.stdout, /caught=1 carried=1 green=0 left=0/)
+})
+
+test('a mutation that hangs the test is caught, and nothing it started stays', () => {
+  const { root, mutate } = repository()
+  const hangs = 'if grep -q "age > 18" age.js; then sleep 47 & echo $! > "$ROOT/pid"; wait; fi; node age.test.js'
+  const { status, stdout } = mutate([{ ...ADULT, test: hangs }])
+  assert.equal(status, 0)
+  assert.match(stdout, /^caught adult \(timed out after \d+s\)$/m)
+  assert.throws(() => process.kill(Number(readFileSync(join(root, 'pid'), 'utf8')), 0), { code: 'ESRCH' })
+})
+
+test('a test that leaves a process behind is judged by its own exit', () => {
+  const { mutate } = repository()
+  const { stdout } = mutate([{ ...CHILD, test: 'sleep 46 & node age.test.js' }])
+  assert.match(stdout, /^GREEN child$/m)
+})
+
+test('installed packages are found, and one that lives in the tree is the copy’s own', () => {
+  const { tree, root, write, mutate } = repository({
+    '.gitignore': 'node_modules\n',
+    'packages/rule/index.js': "module.exports = value => value > require('limit')\n",
+    'packages/app/rule.test.js': "require('assert').equal(require('@acme/rule')(1), false)\n"
+  })
+  const store = join(root, 'store', 'limit')
+  mkdirSync(store, { recursive: true })
+  writeFileSync(join(store, 'index.js'), 'module.exports = 1\n')
+  write({ 'packages/app/node_modules/@acme/keep': '' })
+  symlinkSync('../../../rule', join(tree, 'packages/app/node_modules/@acme/rule'))
+  mkdirSync(join(tree, 'packages/rule/node_modules'))
+  symlinkSync(store, join(tree, 'packages/rule/node_modules/limit'))
+  const plan = [{ name: 'rule', file: 'packages/rule/index.js', old: 'value >', new: 'value >=', test: ['node', 'packages/app/rule.test.js'], reads: ['packages/app/rule.test.js'] }]
+  const { status, stdout } = mutate(plan)
+  assert.equal(status, 0, stdout)
+  assert.match(stdout, /^caught rule/m)
+})
+
+test('a linked worktree keeps its own record and its index', () => {
+  const { root, git, mutate, tree } = repository()
+  git('worktree', 'add', '-q', join(root, 'linked'))
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', RUNS: join(root, 'runs'), TMPDIR: join(root, 'temp') }
+  mutate([ADULT])
+  const run = spawnSync('python3', [MUTATE, join(root, 'plan.json')], { cwd: join(root, 'linked'), env, encoding: 'utf8' })
+  assert.match(run.stdout, /^caught adult/m)
+  assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: join(root, 'linked'), env, encoding: 'utf8' }), '')
+  assert.ok(existsSync(join(tree, '.git/loop-review/mutations.json')))
+  assert.ok(existsSync(join(tree, '.git/worktrees/linked/loop-review/mutations.json')))
+})
