@@ -135,6 +135,15 @@ test('the MCP section tells a cut page from cut pages by the cursor field', () =
   assert.match(mcp, /With a `cursor` field, `null` too, one page was too long/)
 })
 
+test('the SDK and HTTP sections say what `depth` does to `total` and `truncated`', () => {
+  assertPhrases({
+    sdk: ['`depth` (1 to 5)', '`total` grows while the crawl runs and is final only in the result', 'never because of `depth`'],
+    http: ['`crawl.depth` (number, 1 to `5`)', 'it grows while the crawl runs and is final only in the `200`', 'never because of `crawl.depth`'],
+    httpRow: ['`crawl.depth` (1 to 5']
+  })
+  assert.match(read('microlink-api/SKILL.md'), /`crawl\.depth` \(1 to 5/)
+})
+
 test('the microlink skill is found when the task is to read all the pages of a site', () => {
   assert.match(read('microlink/SKILL.md'), /^description: .*all of them \(crawl\)/m)
 })
