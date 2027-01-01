@@ -87,7 +87,7 @@ class Runner:
         """Run one test command; the exit code, or None when it ran past its own limit."""
         left = self.deadline - time.monotonic()
         with self.lock:
-            if self.stopped:
+            if self.stopped or left <= 0:
                 raise TimeIsUp()
             output = tempfile.TemporaryFile()
             try:

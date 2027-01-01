@@ -150,6 +150,7 @@ const INSIDE = {
   'a call': ['age.js', 'exports.isAdult = Boolean(\nfirst,\nage >= 18\n)\n', 'first', 'other'],
   'an array': ['age.js', 'exports.isAdult = [\nfirst,\nage >= 18\n]\n', 'first', 'other'],
   'a function with a # comment': ['age.py', 'def is_adult(age):\n    first = 0\n# note\n    return age >= 18\n', 'first', 'other'],
+  'a function with a comment between its decorators': ['age.py', '@first\n# note\n@second\ndef is_adult(age):\n    return age >= 18\n', 'first', 'other'],
   'a function with a // comment': ['age.ts', 'const isAdult = age =>\n  first ||\n// note\n  age >= 18\n', 'first', 'other'],
   'a function with a /* comment': ['age.ts', 'const isAdult = age =>\n  first ||\n/* note */\n  age >= 18\n', 'first', 'other'],
   'a function with its brace on the next line': ['age.ts', 'function isAdult (first)\n{\n  return age >= 18\n}\n', 'first', 'other']
@@ -193,9 +194,9 @@ test('a caught mutation carries over when a closed template with a bracket comes
 
 test('a caught mutation carries over when a stray closing bracket comes before its block', () => {
   const stray = '// 1) one\n\n'
-  const { commit, mutate } = repository({ 'age.js': `${stray}exports.first = [\n  0\n]\n\n${SOURCE}`, 'age.test.js': TESTS })
+  const { commit, mutate } = repository({ 'age.js': `${stray}exports.first = 0\n\n${SOURCE}`, 'age.test.js': TESTS })
   mutate([ADULT])
-  commit({ 'age.js': `${stray}exports.first = [\n  1\n]\n\n${SOURCE}` })
+  commit({ 'age.js': `${stray}exports.first = 1\n\n${SOURCE}` })
   assert.match(mutate([ADULT]).stdout, /^carried adult/m)
 })
 
@@ -399,6 +400,13 @@ test('a test program that is not installed stops the run', () => {
 test('a run too short for any mutation is refused, not left to be repeated', () => {
   const { mutate } = repository()
   const { status, stdout } = mutate([{ ...ADULT, test: 'sleep 30' }], '--seconds', '1')
+  assert.equal(status, 2)
+  assert.match(stdout, /^REASON=no mutation finished before the run ended/m)
+})
+
+test('a test still waiting when the time ends is not started', () => {
+  const { mutate } = repository()
+  const { status, stdout } = mutate([{ ...CHILD, test: 'sleep 30' }, { ...ADULT, test: ['no-such-program'] }], '--jobs', '1', '--seconds', '1')
   assert.equal(status, 2)
   assert.match(stdout, /^REASON=no mutation finished before the run ended/m)
 })
