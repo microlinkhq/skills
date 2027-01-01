@@ -671,47 +671,23 @@ test('a committed package stays the copy’s own', () => {
   assert.equal(status, 0, stdout)
 })
 
-for (const field of ['dependencies', 'peerDependencies']) {
-  test(`a green mutation says when an installed package has the mutated one in its ${field}`, () => {
-    const { tree, write, mutate } = repository({
-      '.gitignore': 'node_modules\n',
-      'rule/index.js': 'module.exports = value => value > 1\n',
-      'other.js': 'module.exports = 1\n',
-      'age.test.js': "require('assert').equal(require('adapter')(1), false)\n"
-    })
-    write({
-      'node_modules/adapter/package.json': JSON.stringify({ [field]: { rule: '*' } }),
-      'node_modules/adapter/index.js': "module.exports = require('rule')\n"
-    })
-    symlinkSync('../rule', join(tree, 'node_modules/rule'))
-    const rule = { name: 'rule', file: 'rule/index.js', old: 'value > 1', new: 'value >= 1', test: 'node age.test.js', reads: ['age.test.js'] }
-    const { stdout } = mutate([rule, { ...rule, name: 'other', file: 'other.js', old: '1', new: '2' }])
-    assert.match(stdout, /^GREEN rule \(the installed adapter imports rule unmutated: mutate by hand\)$/m)
-    assert.match(stdout, /^GREEN other$/m)
-  })
-}
-
-test('a green mutation says nothing when the package that imports the mutated one lives in the tree too', () => {
-  const { tree, mutate } = repository({
+test('a green mutation of a package that installed ones can import says to mutate it by hand', () => {
+  const { tree, write, mutate } = repository({
     '.gitignore': 'node_modules\n',
     'rule/index.js': 'module.exports = value => value > 1\n',
-    'adapter/package.json': '{"dependencies":{"rule":"*"}}',
-    'age.test.js': TESTS
+    'other.js': 'module.exports = 1\n',
+    'age.test.js': "require('assert').equal(require('adapter')(1), false)\n"
   })
-  mkdirSync(join(tree, 'node_modules'))
-  for (const name of ['rule', 'adapter']) symlinkSync(`../${name}`, join(tree, 'node_modules', name))
-  const plan = [{ name: 'rule', file: 'rule/index.js', old: 'value > 1', new: 'value >= 1', test: 'node --version', reads: ['age.test.js'] }]
-  assert.match(mutate(plan).stdout, /^GREEN rule$/m)
+  write({
+    'node_modules/adapter/index.js': "module.exports = require('bridge')\n",
+    'node_modules/adapter/node_modules/bridge/index.js': "module.exports = require('rule')\n"
+  })
+  symlinkSync('../rule', join(tree, 'node_modules/rule'))
+  const rule = { name: 'rule', file: 'rule/index.js', old: 'value > 1', new: 'value >= 1', test: 'node age.test.js', reads: ['age.test.js'] }
+  const { stdout } = mutate([rule, { ...rule, name: 'other', file: 'other.js', old: '1', new: '2' }])
+  assert.match(stdout, /^GREEN rule \(unmutated if the test loads rule through an installed package: mutate by hand\)$/m)
+  assert.match(stdout, /^GREEN other$/m)
 })
-
-for (const manifest of ['{', '[]', '{"dependencies":null}', '{"dependencies":{"other":"*"}}']) {
-  test(`installed packages with the package.json ${manifest} are linked like any other`, () => {
-    const { write, mutate } = repository(LIMIT)
-    write({ 'node_modules/limit/index.js': 'module.exports = 18\n', 'node_modules/limit/package.json': manifest })
-    const { status, stdout } = mutate([{ ...LIMITED, test: '! grep -q "age > require" age.js' }])
-    assert.equal(status, 0, stdout)
-  })
-}
 
 test('the program of a package that lives in the tree is the copy’s own', () => {
   const { tree, git, mutate } = repository({

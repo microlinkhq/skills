@@ -299,26 +299,6 @@ def module_links(tree):
     return links
 
 
-def dependencies(package):
-    try:
-        with open(os.path.join(package, 'package.json'), encoding='utf-8') as source:
-            manifest = json.load(source)
-        return [*manifest.get('dependencies', {}), *manifest.get('peerDependencies', {})]
-    except (OSError, ValueError, AttributeError, TypeError):
-        return []
-
-
-def unmutated_imports(links):
-    """The folder of each package of the tree that an installed package imports, with that package's name.
-
-    An installed package finds its imports from where it really is, so it gets the tree's own file.
-    """
-    names = {link: link.split('node_modules' + os.sep)[-1] for link in links}
-    folders = {names[link]: target for link, target in links.items()}
-    installed = [(names[link], target) for link, target in links.items() if os.path.isabs(target)]
-    return {folders[name]: importer for importer, target in installed for name in dependencies(target) if name in folders}
-
-
 def link_modules(links, copy):
     for name, target in links.items():
         link = os.path.join(copy, name)
@@ -353,7 +333,6 @@ class Sweep:
         self.root = root
         self.copies = []
         self.links = module_links(tree)
-        self.unmutated = unmutated_imports(self.links)
         self.seconds = {}
         self.lock = threading.Lock()
 
@@ -375,9 +354,10 @@ class Sweep:
                 self.copies.append(copy)
 
     def doubt(self, file):
-        for folder, importer in self.unmutated.items():
+        """An installed package finds its imports from where it really is, so it loads the tree's file, not the copy's."""
+        for folder in self.links.values():
             if file.startswith(folder + os.sep):
-                return f' (the installed {importer} imports {folder} unmutated: mutate by hand)'
+                return f' (unmutated if the test loads {folder} through an installed package: mutate by hand)'
         return ''
 
     def check_unchanged(self, command):

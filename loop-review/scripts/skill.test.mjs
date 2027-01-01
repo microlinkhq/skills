@@ -55,7 +55,7 @@ test('a pass repeats only the mutations its changes can affect, and only a sensi
   assert.match(walk, /Exit 3 means its 9 minutes ended first: run it again/)
   assert.match(walk, /Run it in the foreground with the host's longest command timeout/)
   assert.match(walk, /Exit 2 means it could not run: fix what its `REASON` names/)
-  assert.match(walk, /A `GREEN` line that names an installed package proves nothing: .* mutate that one by hand/)
+  assert.match(walk, /A `GREEN` line that ends in `mutate by hand` proves nothing yet: .* mutate that one by hand before you act on it/)
   assert.match(walk, /Do not write a loop of your own/)
   assert.match(walk, /Only when a test cannot run in a copy .* mutate the tree by hand, one condition at a time, and restore with `git restore --source=HEAD --staged --worktree <file>`/)
   assert.match(walk, /Never commit a mutation\./)
