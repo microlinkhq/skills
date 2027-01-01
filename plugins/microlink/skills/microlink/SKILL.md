@@ -64,7 +64,7 @@ An **asset** is `{ url, type, width, height, size, size_pretty }`. Playable asse
 | Custom CSS rules | `extract(url, rules)` |
 | Data the page loads in the background (its own JSON API) | `network(url, patterns)` — requires `apiKey` |
 | Every page of a site | `sitemap(url)` |
-| The content or the fields of many pages of a site | `crawl(url, { limit })` |
+| The content or the fields of many pages of a site | `crawl(url, { limit, depth })` |
 | Tech stack | `technologies(url)` |
 | Lighthouse | `lighthouse(url)` |
 | Google as structured data | `search(query)` — requires `apiKey` |
@@ -395,7 +395,9 @@ if (crawl.stopped || crawl.truncated) console.warn('Pages can be missing', crawl
 - `pages` are `{ url, statusCode, data, error }`. A page that failed has `data: null` and `error: { code, message }`, and does not reject the call.
 - `total` is what was found up to `limit`, not every page of the site as in `sitemap`. `completed` worked, `failed` did not.
 - `stopped`: `null`, `'quota'` (the pages after that are not in `pages`), `'time'` (24 hours) or `'error'`. `truncated`: the site has, or may have, pages that are not here. `disallowed`: pages that robots.txt refuses. When `stopped` or `truncated` is set, say that pages are missing.
-- `include` / `exclude`: paths, as in `sitemap`. When no sitemap could be read, only the pages that `url` links to are read, and `truncated` is `true`.
+- `include` / `exclude`: paths, as in `sitemap`. Without `depth`, when no sitemap could be read, only the pages that `url` links to are read, and `truncated` is `true`: use `depth` 2 or more to read the links of those pages too.
+- `depth` (1 to 5, new in 2.4.0): also follows links, starting from `url` and the listed pages, on the same site and under the path of `url`, as `robots.txt`, `include` and `exclude` allow. `{ limit: 50, depth: 2 }` reads those pages, the pages they link to, and the pages those link to, up to 50. Use it when a site has no sitemap or its sitemap misses pages. Another value is `EINVALQUERY`.
+- With `depth`, `total` grows while the crawl runs and is final only once it ended. `truncated` is `true` when `limit` or a limit of the API left a link out, or the links of a page were lost, never because of `depth`. Each page is one request and its links cost nothing more, but a page already cached by an ordinary request is read again. Addresses that a site makes without end can take most of `limit`: leave them out with `exclude`.
 
 **It waits up to 24 hours.** The pages come when the crawl ends, also with `for await`. Until then `crawl.total` (`null` while the pages are listed), `crawl.completed` and `crawl.failed` say how far it is. The method checks when the API says, every 30 seconds to 15 minutes (every 5 seconds at first when there are 10 pages or fewer), and each check is one request: about 40 for a crawl of an hour.
 
@@ -596,7 +598,7 @@ The body is JSend. Read the product from `data`. `status` is `success`, `fail`, 
 | `extract` | `data.<field>.selector`, `.attr`, `.type`, `.selectorAll`, `.evaluate` |
 | `network` | `network=<pattern>`, repeated once per pattern, never joined with commas. Read `data.network` |
 | `sitemap` | `sitemap=true`, or `sitemap.include`, `.exclude`, `.subdomains`, `.limit` (10,000 by default, 50,000 at most) and `.cursor`. Read `data.sitemap`, and send its `cursor` back with the same filters until it is `null`. When `source` is `links`, no sitemap could be read and the pages are only the links of `url`: say that the site can have more, even when `errors` is empty. When `errors` is not empty, say that pages can be missing. When an entry of `errors` has a `code` that ends in `TIMEOUT`, the `cursor` can skip pages: repeat the call with `force=true` first, and keep the new answer, unless its `total` is under half of the other one (the site blocked it) or it is partial too with a lower `total`. When the `total` of a next answer is under half of the highest one so far, the site blocked or failed that call: repeat it once with `force=true`, and keep the answer with the higher `total`. With `detach`, which refuses `force`, change `.limit` a little instead of each `force=true`. |
-| `crawl` | `crawl.limit` (required, 1 to 10,000), `crawl.include`, `.exclude`, `.pageSize`, `.cursor` and `.start`, next to the parameters of each page. A first call on a crawl that already ended answers `200`. Else it answers `202`: wait `retry-after` seconds and send the same call with `crawl.start=false`, which never pays for a new crawl, until it answers `200`. When `data.crawl.started` was `false`, send it without `crawl.start`. Read `data.crawl.pages`, and send its `cursor` back until it is `null` |
+| `crawl` | `crawl.limit` (required, 1 to 10,000), `crawl.depth` (1 to 5, follows links), `crawl.include`, `.exclude`, `.pageSize`, `.cursor` and `.start`, next to the parameters of each page. A first call on a crawl that already ended answers `200`. Else it answers `202`: wait `retry-after` seconds and send the same call with `crawl.start=false`, which never pays for a new crawl, until it answers `200`. When `data.crawl.started` was `false`, send it without `crawl.start`. Read `data.crawl.pages`, and send its `cursor` back until it is `null` |
 | `technologies` | `insights.technologies=true` |
 | `lighthouse` | `insights.lighthouse=true`, `insights.lighthouse.onlyCategories` |
 | `function` | `function=<source>`. Compress with an `lz#`, `gz#`, or `br#` prefix |
@@ -716,6 +718,7 @@ npx microlink.io links https://example.com
 npx microlink.io network https://quotes.toscrape.com/scroll --network='https://quotes.toscrape.com/api/quotes*'
 npx microlink.io sitemap https://example.com --include='/blog/*' --limit=100
 npx microlink.io crawl https://example.com --include='/blog/*' --limit=100 --data='{"markdown":{"attr":"markdown"}}'
+npx microlink.io crawl https://example.com --limit=50 --depth=2
 npx microlink.io phones https://www.mit.edu/contact/ --country=US --country=ES
 npx microlink.io search "best coffee" --limit 10 --location es
 npx microlink.io search "the matrix" --markdown --page 2

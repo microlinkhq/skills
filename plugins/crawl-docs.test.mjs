@@ -138,3 +138,30 @@ test('the MCP section tells a cut page from cut pages by the cursor field', () =
 test('the microlink skill is found when the task is to read all the pages of a site', () => {
   assert.match(read('microlink/SKILL.md'), /^description: .*all of them \(crawl\)/m)
 })
+
+test('every section says where `depth` follows links, and that `total` is final only at the end', () => {
+  assertPhrases({
+    sdk: ['starting from `url` and the listed pages, on the same site and under the path of `url`', 'is final only once it ended'],
+    http: ['starts from the page at `url` and the listed pages', 'on the same site, and under the path of `url`', '`total` is final only in the `200`'],
+    mcp: ['starting from the page at `url` and the listed pages, on the same site and under the path of `url`', 'is final only with `status: "ended"`']
+  })
+})
+
+test('the SDK and HTTP sections keep the one-page limit of a site without a sitemap to a crawl without `depth`', () => {
+  assertPhrases({
+    sdk: ['Without `depth`, when no sitemap could be read', 'use `depth` 2 or more'],
+    http: ['Without `crawl.depth`, when no sitemap could be read', 'send `crawl.depth` of `2` or more'],
+    mcp: ['Set it, 2 or more, in the first call when the site has no sitemap']
+  })
+})
+
+test('every text that lists the options of a crawl has `depth`', () => {
+  assertPhrases({
+    sdk: ['`depth` (1 to 5'],
+    http: ['`crawl.depth` (number, 1 to `5`)'],
+    mcp: ['`depth` (1 to 5'],
+    httpRow: ['`crawl.depth` (1 to 5']
+  })
+  assert.match(read('microlink/SKILL.md'), /^npx microlink\.io crawl .*--depth=2$/m)
+  assert.match(read('microlink-api/SKILL.md'), /`crawl\.depth` \(follow links\)/)
+})
