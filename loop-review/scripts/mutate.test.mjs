@@ -142,8 +142,9 @@ test('a caught mutation runs again when what follows its closing bracket is the 
 })
 
 const INSIDE = {
-  'a statement without indentation': ['age.js', 'exports.isAdult = age => {\nconst limit = 0\n  return age >= 18\n}\n', 'limit = 0', 'limit = 1'],
-  'a template': ['age.js', 'exports.isAdult = age => String(`\nfirst\n\nsecond ${age >= 18}\n`).includes("true")\n', 'first', 'other'],
+  'a statement without indentation': ['age.js', 'exports.isAdult = age => {\n  first()\nconst limit = 0\n  return age >= 18\n}\n', 'first', 'other'],
+  'a template': ['age.js', 'exports.isAdult = age => `\nfirst\n\nsecond ${age >= 18}\n`\n', 'first', 'other'],
+  'a template that holds another quote': ['age.js', 'exports.isAdult = age => `\nfirst """\n\nsecond ${age >= 18}\n`\n', 'first', 'other'],
   'a Python string': ['age.py', 'TEXT = """\nfirst\n\nsecond age >= 18\n"""\n', 'first', 'other'],
   'a Python string of single quotes': ['age.py', "TEXT = '''\nfirst\n\nsecond age >= 18\n'''\n", 'first', 'other'],
   'a call': ['age.js', 'exports.isAdult = Boolean(\nfirst,\nage >= 18\n)\n', 'first', 'other'],
@@ -164,18 +165,37 @@ for (const [what, [file, source, from, to]] of Object.entries(INSIDE)) {
 }
 
 test('a caught mutation carries over when another function of a file with every bracket changed', () => {
-  const source = `exports.other = () => [(0)]\n\n${SOURCE}`
+  const source = `exports.other = () => [{ a: (0) }]\n\n${SOURCE}`
   const { commit, mutate } = repository({ 'age.js': source, 'age.test.js': TESTS })
   mutate([ADULT])
   commit({ 'age.js': source.replace('(0)', '(1)') })
   assert.match(mutate([ADULT]).stdout, /^carried adult/m)
 })
 
-test('a caught mutation carries over when a stray closing bracket comes before its block', () => {
-  const stray = "exports.open = ')'\n\n"
-  const { commit, mutate } = repository({ 'age.js': `${stray}exports.first = 0\n\n${SOURCE}`, 'age.test.js': TESTS })
+for (const string of [`'({['`, `"({["`, `'"""'`, `"'''"`, `'\`'`, `"\\"({["`, `'\\'({['`]) {
+  test(`a caught mutation carries over when the string ${string} comes before its block`, () => {
+    const before = `exports.open = ${string}\n\n`
+    const { commit, mutate } = repository({ 'age.js': `${before}exports.first = 0\n\n${SOURCE}`, 'age.test.js': TESTS })
+    const plan = [{ ...ADULT, test: '! grep -q "age > 18" age.js' }]
+    mutate(plan)
+    commit({ 'age.js': `${before}exports.first = 1\n\n${SOURCE}` })
+    assert.match(mutate(plan).stdout, /^carried adult/m)
+  })
+}
+
+test('a caught mutation carries over when a closed template with a bracket comes before its block', () => {
+  const before = 'exports.text = `\n(\n`\n\n'
+  const { commit, mutate } = repository({ 'age.js': `${before}exports.first = 0\n\n${SOURCE}`, 'age.test.js': TESTS })
   mutate([ADULT])
-  commit({ 'age.js': `${stray}exports.first = 1\n\n${SOURCE}` })
+  commit({ 'age.js': `${before}exports.first = 1\n\n${SOURCE}` })
+  assert.match(mutate([ADULT]).stdout, /^carried adult/m)
+})
+
+test('a caught mutation carries over when a stray closing bracket comes before its block', () => {
+  const stray = '// 1) one\n\n'
+  const { commit, mutate } = repository({ 'age.js': `${stray}exports.first = [\n  0\n]\n\n${SOURCE}`, 'age.test.js': TESTS })
+  mutate([ADULT])
+  commit({ 'age.js': `${stray}exports.first = [\n  1\n]\n\n${SOURCE}` })
   assert.match(mutate([ADULT]).stdout, /^carried adult/m)
 })
 

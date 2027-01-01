@@ -37,6 +37,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -59,6 +60,9 @@ SLOWDOWN = 5
 TAIL_LINES = 30
 CONTINUATIONS = ('#', '//', '/*', '{')
 MULTILINE_QUOTES = ('`', '"""', "'''")
+DOUBLE_QUOTED = r'"(?:\\.|[^"\\])*"'
+SINGLE_QUOTED = r"'(?:\\.|[^'\\])*'"
+TOKEN = re.compile('|'.join([*MULTILINE_QUOTES, DOUBLE_QUOTED, SINGLE_QUOTED, r'[()\[\]{}]']))
 
 
 class TimeIsUp(Exception):
@@ -191,14 +195,17 @@ def block_starts(lines):
     """
     opener = ''
     depth = 0
-    quoted = False
+    quote = None
     for number, line in enumerate(lines):
-        if depth == 0 and not quoted and line and not line[0].isspace() and not line.startswith(CONTINUATIONS):
+        if depth == 0 and not quote and line and not line[0].isspace() and not line.startswith(CONTINUATIONS):
             if not opener.startswith('@'):
                 yield number
             opener = line
-        depth = max(0, depth + sum(map(line.count, '([{')) - sum(map(line.count, ')]}')))
-        quoted ^= sum(map(line.count, MULTILINE_QUOTES)) % 2 == 1
+        for token in TOKEN.findall(line):
+            if token in MULTILINE_QUOTES and quote in (None, token):
+                quote = None if quote else token
+            elif not quote:
+                depth = max(0, depth + (token in '([{') - (token in ')]}'))
 
 
 def block_around(text, old):
