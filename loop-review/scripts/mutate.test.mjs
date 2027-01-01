@@ -691,6 +691,19 @@ for (const field of ['dependencies', 'peerDependencies']) {
   })
 }
 
+test('a green mutation says nothing when the package that imports the mutated one lives in the tree too', () => {
+  const { tree, mutate } = repository({
+    '.gitignore': 'node_modules\n',
+    'rule/index.js': 'module.exports = value => value > 1\n',
+    'adapter/package.json': '{"dependencies":{"rule":"*"}}',
+    'age.test.js': TESTS
+  })
+  mkdirSync(join(tree, 'node_modules'))
+  for (const name of ['rule', 'adapter']) symlinkSync(`../${name}`, join(tree, 'node_modules', name))
+  const plan = [{ name: 'rule', file: 'rule/index.js', old: 'value > 1', new: 'value >= 1', test: 'node --version', reads: ['age.test.js'] }]
+  assert.match(mutate(plan).stdout, /^GREEN rule$/m)
+})
+
 for (const manifest of ['{', '[]', '{"dependencies":null}', '{"dependencies":{"other":"*"}}']) {
   test(`installed packages with the package.json ${manifest} are linked like any other`, () => {
     const { write, mutate } = repository(LIMIT)

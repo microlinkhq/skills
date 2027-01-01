@@ -314,9 +314,9 @@ def unmutated_imports(links):
     An installed package finds its imports from where it really is, so it gets the tree's own file.
     """
     names = {link: link.split('node_modules' + os.sep)[-1] for link in links}
-    own = {names[link]: target for link, target in links.items() if not os.path.isabs(target)}
+    folders = {names[link]: target for link, target in links.items()}
     installed = [(names[link], target) for link, target in links.items() if os.path.isabs(target)]
-    return {own[name]: importer for importer, target in installed for name in dependencies(target) if name in own}
+    return {folders[name]: importer for importer, target in installed for name in dependencies(target) if name in folders}
 
 
 def link_modules(links, copy):
