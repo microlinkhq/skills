@@ -137,8 +137,8 @@ test('the MCP section tells a cut page from cut pages by the cursor field', () =
 
 test('the SDK and HTTP sections say what `depth` does to `total` and `truncated`', () => {
   assertPhrases({
-    sdk: ['`depth` (1 to 5)', '`total` grows while the crawl runs and is final only in the result', 'never because of `depth`'],
-    http: ['`crawl.depth` (number, 1 to `5`)', 'it grows while the crawl runs and is final only in the `200`', 'never because of `crawl.depth`'],
+    sdk: ['Without `depth`, when no sitemap could be read', '`depth` (1 to 5)', '`total` grows while the crawl runs and is final only in the result', 'never because of `depth`'],
+    http: ['Without `crawl.depth`, when no sitemap could be read', '`crawl.depth` (number, 1 to `5`)', 'it grows while the crawl runs and is final only in the `200`', 'never because of `crawl.depth`'],
     httpRow: ['`crawl.depth` (1 to 5']
   })
   assert.match(read('microlink-api/SKILL.md'), /`crawl\.depth` \(1 to 5/)
