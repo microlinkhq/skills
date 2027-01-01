@@ -15,8 +15,8 @@ JSON list, one object per mutation:
 
 Each mutation runs in a copy of the tree, several at a time, and never in the
 tree itself. A copy holds the committed files and links to the installed
-node_modules; no other ignored file. Between mutations it is cleaned of what a
-test left behind, except in node_modules. Tests run on the Node.js setup.py
+node_modules, without the caches in it; no other ignored file. Between mutations
+it is cleaned of what a test left behind. Tests run on the Node.js setup.py
 chose, as under run.sh. Every test command first runs on the code as it is, and
 beside itself when several mutations share it: one that fails there proves
 nothing, so the run stops.
@@ -58,11 +58,12 @@ DEFAULT_SECONDS = 540
 MIN_TEST_SECONDS = float(os.environ.get('LOOP_REVIEW_MIN_TEST_SECONDS') or 60)
 SLOWDOWN = 5
 TAIL_LINES = 30
-CONTINUATIONS = ('#', '//', '/*', '{')
+COMMENT_STARTS = ('#', '//', '/*', '*')
+COMMENTS = (r'(?:^|\s)#.*', r'(?:^|\s)//.*', r'/\*.*?\*/')
 MULTILINE_QUOTES = ('`', '"""', "'''")
 DOUBLE_QUOTED = r'"(?:\\.|[^"\\])*"'
 SINGLE_QUOTED = r"'(?:\\.|[^'\\])*'"
-TOKEN = re.compile('|'.join([*MULTILINE_QUOTES, DOUBLE_QUOTED, SINGLE_QUOTED, r'[()\[\]{}]']))
+TOKEN = re.compile('|'.join([*MULTILINE_QUOTES, DOUBLE_QUOTED, SINGLE_QUOTED, *COMMENTS, r'[()\[\]{}]']))
 
 
 class TimeIsUp(Exception):
@@ -85,11 +86,29 @@ class Runner:
 
     def test(self, command, tree, limit=None):
         """Run one test command; the exit code, or None when it ran past its own limit."""
-        left = self.deadline - time.monotonic()
+        with tempfile.TemporaryFile() as output:
+            left = self.deadline - time.monotonic()
+            proc = self.start(command, tree, output, left)
+            try:
+                proc.wait(timeout=min(left, limit or left))
+            except subprocess.TimeoutExpired:
+                if limit is None or left <= limit:
+                    raise TimeIsUp()
+                return None, ''
+            finally:
+                kill_group(proc)
+                proc.wait()
+                with self.lock:
+                    self.running.discard(proc)
+            if self.stopped:
+                raise TimeIsUp()
+            output.seek(0)
+            return proc.returncode, output.read().decode(errors='replace')
+
+    def start(self, command, tree, output, left):
         with self.lock:
             if self.stopped or left <= 0:
                 raise TimeIsUp()
-            output = tempfile.TemporaryFile()
             try:
                 proc = subprocess.Popen(
                     command if isinstance(command, list) else ['bash', '-c', command],
@@ -98,22 +117,7 @@ class Runner:
             except OSError as error:
                 raise Blocked(f'cannot start the test: {error}')
             self.running.add(proc)
-        try:
-            proc.wait(timeout=min(left, limit or left))
-        except subprocess.TimeoutExpired:
-            if limit is None or left <= limit:
-                raise TimeIsUp()
-            return None, ''
-        finally:
-            kill_group(proc)
-            proc.wait()
-            with self.lock:
-                self.running.discard(proc)
-        if self.stopped:
-            raise TimeIsUp()
-        with output:
-            output.seek(0)
-            return proc.returncode, output.read().decode(errors='replace')
+            return proc
 
 
 def kill_group(proc):
@@ -190,17 +194,19 @@ def show(tree, commit, file):
 def block_starts(lines):
     """The first line of each top-level block. In doubt, it makes a block larger, which only repeats a mutation.
 
-    A line without indentation is still inside a block when a bracket or a multiline string is open;
-    a decorator belongs to what it decorates.
+    A block starts after a blank line, where no bracket or multiline string is open, when the first
+    line that is not a comment has no indentation.
     """
-    opener = ''
+    after_blank = True
     depth = 0
     quote = None
     for number, line in enumerate(lines):
-        if depth == 0 and not quote and line and not line[0].isspace() and not line.startswith(CONTINUATIONS):
-            if not opener.startswith('@'):
+        if not line.strip():
+            after_blank = depth == 0 and not quote
+        elif after_blank and not line.lstrip().startswith(COMMENT_STARTS):
+            if not line[0].isspace():
                 yield number
-            opener = line
+            after_blank = False
         for token in TOKEN.findall(line):
             if token in MULTILINE_QUOTES and quote in (None, token):
                 quote = None if quote else token
@@ -222,7 +228,7 @@ def block_around(text, old):
 
 
 def only_gained_lines(tree, commit, files):
-    proc = subprocess.run(['git', '-c', 'core.quotePath=false', 'diff', '--no-ext-diff', '--no-renames', '--numstat', commit, 'HEAD', '--', *files],
+    proc = subprocess.run(['git', '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-renames', '--numstat', commit, 'HEAD', '--', *files],
                           cwd=tree, capture_output=True, text=True)
     return proc.returncode == 0 and all(line.split('\t')[1] == '0' for line in proc.stdout.splitlines())
 
@@ -262,28 +268,35 @@ def module_folders(tree):
     return [folder for folder in modules if os.path.isdir(folder)]
 
 
-def link_modules(tree, copy):
-    """Link each installed package; one that lives in the tree points at the copy's own."""
-    for source in module_folders(tree):
-        target = os.path.join(copy, os.path.relpath(source, tree))
-        entries = [name for name in os.listdir(source) if name != '.cache']
-        groups = [name for name in entries if name.startswith('@') or name == '.bin']
-        grouped = [os.path.join(group, name) for group in groups for name in os.listdir(os.path.join(source, group))]
+def module_links(tree):
+    """Where each installed package links to, by its path in a copy; one that lives in the tree is the copy's own."""
+    links = {}
+    for folder in module_folders(tree):
+        entries = [name for name in os.listdir(folder) if not name.startswith('.')]
+        groups = [name for name in entries if name.startswith('@')]
+        if os.path.isdir(os.path.join(folder, '.bin')):
+            groups.append('.bin')
+        grouped = [os.path.join(group, name) for group in groups for name in os.listdir(os.path.join(folder, group))]
         for name in [name for name in entries if name not in groups] + grouped:
-            real = os.path.realpath(os.path.join(source, name))
+            installed = os.path.join(folder, name)
+            real = os.path.realpath(installed)
             inside = os.path.relpath(real, tree)
-            if not inside.startswith('..') and 'node_modules' not in inside.split(os.sep):
-                real = os.path.join(copy, inside)
-            link = os.path.join(target, name)
-            os.makedirs(os.path.dirname(link), exist_ok=True)
-            if not os.path.lexists(link):
-                os.symlink(real, link)
+            in_tree = not inside.startswith('..') and 'node_modules' not in inside.split(os.sep)
+            links[os.path.relpath(installed, tree)] = inside if in_tree else real
+    return links
+
+
+def link_modules(links, copy):
+    for name, target in links.items():
+        link = os.path.join(copy, name)
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        if not os.path.lexists(link):
+            os.symlink(os.path.join(copy, target), link)
 
 
 def make_copy(tree, head, folder):
     git(None, 'clone', '--quiet', '--shared', '--no-checkout', '-c', 'core.hooksPath=/dev/null', tree, folder)
     git(folder, 'checkout', '--quiet', '--detach', head)
-    link_modules(tree, folder)
     return folder
 
 
@@ -306,6 +319,7 @@ class Sweep:
         self.runner = runner
         self.root = root
         self.copies = []
+        self.links = module_links(tree)
         self.seconds = {}
         self.lock = threading.Lock()
 
@@ -317,11 +331,12 @@ class Sweep:
         with self.lock:
             copy = self.copies.pop() if self.copies else None
         copy = copy or make_copy(self.tree, self.head, tempfile.mkdtemp(dir=self.root))
+        link_modules(self.links, copy)
         try:
             return work(copy)
         finally:
             git(copy, 'checkout', '--quiet', '--force', 'HEAD', '--', '.')
-            git(copy, 'clean', '-ffdxq', '-e', 'node_modules')
+            git(copy, 'clean', '-ffdxq')
             with self.lock:
                 self.copies.append(copy)
 
@@ -365,9 +380,9 @@ def attempt(work, item):
 
 
 def unchanged_checks(commands, jobs):
-    """Each command once, or twice side by side when mutations will run it at the same time."""
+    """Each command as many times side by side as the mutations will run it."""
     uses = Counter(map(test_key, commands))
-    return [json.loads(key) for key, count in uses.items() for _ in range(min(jobs, count, 2))]
+    return [json.loads(key) for key, count in uses.items() for _ in range(min(jobs, count))]
 
 
 def sweep_plan(plan, sweep, full, jobs):

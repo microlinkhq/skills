@@ -115,15 +115,26 @@ for (const [why, files] of Object.entries(AGAIN)) {
   })
 }
 
+test('a caught mutation runs again when its test has a name that git reads as a pattern', () => {
+  const name = 'age[1].test.js'
+  const { commit, mutate } = repository({ 'age.js': SOURCE, [name]: TESTS })
+  const plan = [{ ...ADULT, test: ['node', name], reads: [name] }]
+  mutate(plan)
+  commit({ [name]: TESTS.replace('isAdult(17)', 'isAdult(16)') })
+  assert.match(mutate(plan).stdout, /^caught adult/m)
+})
+
+const DOCUMENTED = `exports.first = 0\n  \n/**\n * Whether a person is of age.\n */\n${SOURCE}`
 const CARRIED = {
   'another function of its file changed': { 'age.js': SOURCE.replace('age < 12', 'age < 13') },
   'a function was added above it': { 'age.js': `exports.zero = () => {\n  return 0\n}\n\n${SOURCE}` },
+  'another function above its comment changed': { 'age.js': DOCUMENTED.replace('first', 'other') },
   'its test file gained a test': { 'age.test.js': `${TESTS}assert.equal(isAdult(40), true)\n` },
   'another file changed': { 'readme.md': 'hello\n' }
 }
 for (const [why, files] of Object.entries(CARRIED)) {
   test(`a caught mutation carries over when ${why}`, () => {
-    const { commit, mutate } = repository()
+    const { commit, mutate } = repository({ 'age.js': why.includes('comment') ? DOCUMENTED : SOURCE, 'age.test.js': TESTS })
     mutate([ADULT])
     commit(files)
     const { status, stdout, runs } = mutate([ADULT])
@@ -142,18 +153,24 @@ test('a caught mutation runs again when what follows its closing bracket is the 
 })
 
 const INSIDE = {
-  'a statement without indentation': ['age.js', 'exports.isAdult = age => {\n  first()\nconst limit = 0\n  return age >= 18\n}\n', 'first', 'other'],
+  'a statement without indentation': ['age.js', 'exports.isAdult = age => {\n  first()\n\nconst limit = 0\n  return age >= 18\n}\n', 'first', 'other'],
   'a template': ['age.js', 'exports.isAdult = age => `\nfirst\n\nsecond ${age >= 18}\n`\n', 'first', 'other'],
   'a template that holds another quote': ['age.js', 'exports.isAdult = age => `\nfirst """\n\nsecond ${age >= 18}\n`\n', 'first', 'other'],
   'a Python string': ['age.py', 'TEXT = """\nfirst\n\nsecond age >= 18\n"""\n', 'first', 'other'],
   'a Python string of single quotes': ['age.py', "TEXT = '''\nfirst\n\nsecond age >= 18\n'''\n", 'first', 'other'],
-  'a call': ['age.js', 'exports.isAdult = Boolean(\nfirst,\nage >= 18\n)\n', 'first', 'other'],
-  'an array': ['age.js', 'exports.isAdult = [\nfirst,\nage >= 18\n]\n', 'first', 'other'],
-  'a function with a # comment': ['age.py', 'def is_adult(age):\n    first = 0\n# note\n    return age >= 18\n', 'first', 'other'],
+  'a call': ['age.js', 'exports.isAdult = Boolean(\nfirst,\n\nage >= 18\n)\n', 'first', 'other'],
+  'an array': ['age.js', 'exports.isAdult = [\nfirst,\n\nage >= 18\n]\n', 'first', 'other'],
+  'a function with a # comment': ['age.py', 'def is_adult(age):\n    first = 0\n\n# note\n    return age >= 18\n', 'first', 'other'],
+  'a function with a // comment': ['age.ts', 'const isAdult = age =>\n  first ||\n\n// note\n  age >= 18\n', 'first', 'other'],
+  'a function with a /* comment': ['age.ts', 'const isAdult = age =>\n  first ||\n\n/* note */\n  age >= 18\n', 'first', 'other'],
+  'a function with a comment of many lines': ['age.ts', 'const isAdult = age =>\n  first ||\n\n/* note\n* more\n*/\n  age >= 18\n', 'first', 'other'],
+  'a function with a blank line': ['age.py', 'def is_adult(age):\n    first = 0\n\n    return age >= 18\n', 'first', 'other'],
   'a function with a comment between its decorators': ['age.py', '@first\n# note\n@second\ndef is_adult(age):\n    return age >= 18\n', 'first', 'other'],
-  'a function with a // comment': ['age.ts', 'const isAdult = age =>\n  first ||\n// note\n  age >= 18\n', 'first', 'other'],
-  'a function with a /* comment': ['age.ts', 'const isAdult = age =>\n  first ||\n/* note */\n  age >= 18\n', 'first', 'other'],
-  'a function with its brace on the next line': ['age.ts', 'function isAdult (first)\n{\n  return age >= 18\n}\n', 'first', 'other']
+  'a function with its brace on the next line': ['age.ts', 'function isAdult (first)\n{\n  return age >= 18\n}\n', 'first', 'other'],
+  'a function with a bracket in a regular expression': ['age.js', 'exports.isAdult = age => {\n  first(/}/)\nconst limit = 0\n  return age >= 18\n}\n', 'first', 'other'],
+  'a function with a bracket in a # comment': ['age.py', 'is_adult = check( # )\n    first,\n\nage >= 18\n)\n', 'first', 'other'],
+  'a function with a bracket in a // comment': ['age.js', 'exports.isAdult = age => { // }\n  first()\n\nconst limit = 0\n  return age >= 18\n}\n', 'first', 'other'],
+  'a function with a bracket in a /* comment': ['age.js', 'exports.isAdult = age => { /* } */\n  first()\n\nconst limit = 0\n  return age >= 18\n}\n', 'first', 'other']
 }
 for (const [what, [file, source, from, to]] of Object.entries(INSIDE)) {
   test(`a caught mutation runs again when an earlier line changed inside ${what}`, () => {
@@ -365,7 +382,8 @@ test('a test that cannot run beside itself stops the run, and runs with --jobs 1
 
 test('a test is checked beside itself only when mutations will run it at the same time', () => {
   assert.equal(repository().mutate([ADULT, CHILD], '--jobs', '1').runs, 3)
-  assert.equal(repository().mutate([ADULT, CHILD, { ...CHILD, name: 'third' }], '--jobs', '3').runs, 5)
+  assert.equal(repository().mutate([ADULT, CHILD, { ...CHILD, name: 'third' }], '--jobs', '3').runs, 6)
+  assert.equal(repository().mutate([ADULT, CHILD, { ...CHILD, name: 'third' }], '--jobs', '2').runs, 5)
   assert.equal(repository().mutate([ADULT, { ...CHILD, test: `${LOGGED} ` }], '--jobs', '2').runs, 4)
 })
 
@@ -382,6 +400,12 @@ test('a file one test leaves behind does not fail the next one', () => {
   const { stdout } = mutate([{ ...ADULT, test: leaves }, { ...CHILD, test: leaves }], '--jobs', '1')
   assert.match(stdout, /^caught adult/m)
   assert.match(stdout, /^GREEN child$/m)
+})
+
+test('a repository one test leaves behind does not fail the next one', () => {
+  const { mutate } = repository()
+  const leaves = 'git init -q made || exit 1; [ ! -e made/file ] || exit 1; touch made/file; node age.test.js'
+  assert.match(mutate([{ ...ADULT, test: leaves }, { ...CHILD, test: leaves }], '--jobs', '1').stdout, /^GREEN child$/m)
 })
 
 test('a mutation of a file checked out with other line endings is still made', () => {
@@ -584,12 +608,15 @@ test('installed packages are there for the next mutation of a copy', () => {
   assert.match(stdout, /^GREEN child$/m)
 })
 
-test('installed packages keep their cache out of the copies', () => {
-  const { tree, write, mutate } = repository(LIMIT)
-  write({ 'node_modules/limit/index.js': 'module.exports = 18\n', 'node_modules/.cache/kept': '' })
-  mutate([{ ...LIMITED, test: 'mkdir -p node_modules/.cache; touch node_modules/.cache/mark; node age.test.js' }])
-  assert.deepEqual(readdirSync(join(tree, 'node_modules/.cache')), ['kept'])
-})
+for (const cache of ['.cache', '.vite']) {
+  test(`installed packages keep their ${cache} out of the copies, and a copy starts without one`, () => {
+    const { tree, write, mutate } = repository(LIMIT)
+    write({ 'node_modules/limit/index.js': 'module.exports = 18\n', [`node_modules/${cache}/kept`]: '' })
+    const test = `mkdir node_modules/${cache} || exit 1; node age.test.js`
+    assert.match(mutate([{ ...LIMITED, test }, { ...CHILD, test }], '--jobs', '1').stdout, /^GREEN child$/m)
+    assert.deepEqual(readdirSync(join(tree, 'node_modules', cache)), ['kept'])
+  })
+}
 
 test('a committed package stays the copy’s own', () => {
   const { mutate } = repository({ 'node_modules/limit/index.js': 'module.exports = 18\n', 'age.js': LIMIT['age.js'], 'age.test.js': TESTS })
