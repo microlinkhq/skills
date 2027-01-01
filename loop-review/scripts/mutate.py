@@ -17,8 +17,9 @@ Each mutation runs in a copy of the tree, several at a time, and never in the
 tree itself. A copy holds the committed files and links to the installed
 node_modules; no other ignored file. Between mutations it is cleaned of what a
 test left behind, except in node_modules. Tests run on the Node.js setup.py
-chose, as under run.sh. Every test command first runs on the code as
-it is: one that fails there proves nothing, so the run stops.
+chose, as under run.sh. Every test command first runs on the code as it is, and
+beside itself when several mutations share it: one that fails there proves
+nothing, so the run stops.
 
 A mutation a test caught is not run again while nothing it depends on changed:
 the mutation itself, the top-level block of code around it, and the files in
@@ -43,6 +44,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from setup import NODE_BIN_FILE, Blocked, git
@@ -55,7 +57,8 @@ DEFAULT_SECONDS = 540
 MIN_TEST_SECONDS = float(os.environ.get('LOOP_REVIEW_MIN_TEST_SECONDS') or 60)
 SLOWDOWN = 5
 TAIL_LINES = 30
-CLOSERS = (')', ']', '}')
+CONTINUATIONS = ('#', '//', '/*', '{')
+MULTILINE_QUOTES = ('`', '"""', "'''")
 
 
 class TimeIsUp(Exception):
@@ -181,13 +184,21 @@ def show(tree, commit, file):
 
 
 def block_starts(lines):
-    """The first line of each top-level block; a decorator belongs to what it decorates."""
+    """The first line of each top-level block. In doubt, it makes a block larger, which only repeats a mutation.
+
+    A line without indentation is still inside a block when a bracket or a multiline string is open;
+    a decorator belongs to what it decorates.
+    """
     opener = ''
+    depth = 0
+    quoted = False
     for number, line in enumerate(lines):
-        if line and not line[0].isspace() and not line.startswith(CLOSERS):
+        if depth == 0 and not quoted and line and not line[0].isspace() and not line.startswith(CONTINUATIONS):
             if not opener.startswith('@'):
                 yield number
             opener = line
+        depth = max(0, depth + sum(map(line.count, '([{')) - sum(map(line.count, ')]}')))
+        quoted ^= sum(map(line.count, MULTILINE_QUOTES)) % 2 == 1
 
 
 def block_around(text, old):
@@ -314,7 +325,8 @@ class Sweep:
             if code != 0:
                 self.runner.stop()
                 tail = '\n'.join(output.strip().splitlines()[-TAIL_LINES:])
-                raise Blocked(f'the test fails on the code as it is (exit={code}): {command}', tail)
+                raise Blocked(f'the test fails on the code as it is (exit={code}): {command}. '
+                              'If it passes alone, two tests cannot share something it uses: run with --jobs 1', tail)
             self.seconds[test_key(command)] = time.monotonic() - start
         return self.in_copy(work)
 
@@ -345,6 +357,12 @@ def attempt(work, item):
         return None
 
 
+def unchanged_checks(commands, jobs):
+    """Each command once, or twice side by side when mutations will run it at the same time."""
+    uses = Counter(map(test_key, commands))
+    return [json.loads(key) for key, count in uses.items() for _ in range(min(jobs, count, 2))]
+
+
 def sweep_plan(plan, sweep, full, jobs):
     if full:
         sweep.forget()
@@ -352,9 +370,9 @@ def sweep_plan(plan, sweep, full, jobs):
     for mutation in carried:
         print(f"carried {mutation['name']} (caught at {sweep.records[mutation['name']]['commit'][:7]})")
     todo = [mutation for mutation in plan if mutation not in carried]
-    commands = list({test_key(mutation['test']): mutation['test'] for mutation in todo}.values())
+    checks = unchanged_checks([mutation['test'] for mutation in todo], jobs)
     with ThreadPoolExecutor(jobs) as pool:
-        list(pool.map(lambda command: attempt(sweep.check_unchanged, command), commands))
+        list(pool.map(lambda command: attempt(sweep.check_unchanged, command), checks))
         ready = [mutation for mutation in todo if test_key(mutation['test']) in sweep.seconds]
         results = list(pool.map(lambda mutation: attempt(sweep.mutate, mutation), ready))
     left = len(todo) - len(ready) + results.count(None)
