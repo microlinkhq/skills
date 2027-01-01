@@ -167,3 +167,11 @@ test('every text that lists the options of a crawl has `depth`', () => {
   assert.match(read('microlink/SKILL.md'), /^npx microlink\.io crawl .*--depth=2$/m)
   assert.match(read('microlink-api/SKILL.md'), /`crawl\.depth` \(follow links\)/)
 })
+
+test('every section says what `depth` does with the page at `url`', () => {
+  assertPhrases({
+    sdk: ['`include` and `exclude` do not leave out the page at `url`', 'A sitemap file as `url` is not read as a page, and sets no path'],
+    http: ['`crawl.include` and `crawl.exclude` do not leave out the page at `url`', 'A sitemap file as `url` is not read as a page, and sets no path'],
+    mcp: ['`include` and `exclude` do not leave out the page at `url`', 'A sitemap file as `url` is not read as a page, and sets no path']
+  })
+})
