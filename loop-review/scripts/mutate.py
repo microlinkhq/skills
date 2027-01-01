@@ -190,8 +190,8 @@ def block_starts(lines):
 
 
 def block_around(text, old):
-    """The top-level block of `text` that holds `old`, or None when it is not there once."""
-    if text is None or text.count(old) != 1:
+    """The top-level block of `text` that holds `old`, or None when there is no text."""
+    if text is None:
         return None
     lines = text.split('\n')
     first = text.count('\n', 0, text.index(old))
@@ -214,7 +214,7 @@ def still_caught(tree, mutation, record):
     commit = record['commit']
     before = block_around(show(tree, commit, mutation['file']), mutation['old'])
     now = block_around(show(tree, 'HEAD', mutation['file']), mutation['old'])
-    return before is not None and before == now and only_gained_lines(tree, commit, mutation['reads'])
+    return before == now and only_gained_lines(tree, commit, mutation['reads'])
 
 
 def read_records(path):

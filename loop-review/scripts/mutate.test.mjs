@@ -133,6 +133,35 @@ for (const [why, files] of Object.entries(CARRIED)) {
   })
 }
 
+test('a caught mutation runs again when what follows its closing bracket is the same but what precedes it changed', () => {
+  const source = 'exports.isAdult = (\n  age = 0\n) => {\n  return age >= 18\n}\n'
+  const { commit, mutate } = repository({ 'age.js': source, 'age.test.js': TESTS })
+  mutate([ADULT])
+  commit({ 'age.js': source.replace('age = 0', 'age = 1') })
+  assert.match(mutate([ADULT]).stdout, /^caught adult/m)
+})
+
+const recordOf = tree => join(tree, '.git/loop-review/mutations.json')
+
+test('a caught mutation runs again when its commit is gone', () => {
+  const { tree, mutate } = repository()
+  mutate([ADULT])
+  const records = JSON.parse(readFileSync(recordOf(tree), 'utf8'))
+  records.adult.commit = 'deadbeef'.repeat(5)
+  writeFileSync(recordOf(tree), JSON.stringify(records))
+  const { status, stdout } = mutate([ADULT])
+  assert.equal(status, 0)
+  assert.match(stdout, /^caught adult/m)
+})
+
+test('a record that is not JSON is started again', () => {
+  const { tree, mutate } = repository()
+  mutate([ADULT])
+  writeFileSync(recordOf(tree), '{')
+  assert.match(mutate([ADULT]).stdout, /^caught adult/m)
+  assert.match(mutate([ADULT]).stdout, /^carried adult/m)
+})
+
 test('the same name with another change, or another test, is another mutation', () => {
   const { mutate } = repository()
   mutate([ADULT])
@@ -192,6 +221,7 @@ const REFUSED = {
   'a test with an argument that is not text': [[{ ...ADULT, test: ['node', 1] }], /adult: wrong value for test/],
   'an empty test': [[{ ...ADULT, test: '' }], /adult: wrong value for test/],
   'a reads that is not a list': [[{ ...ADULT, reads: 'age.test.js' }], /adult: wrong value for reads/],
+  'one mutation outside a list': [JSON.stringify(ADULT), /the plan is not a list of mutations/],
   'an empty plan': [[], /the plan is not a list of mutations/],
   'a plan that is not JSON': ['{', /cannot read the plan/]
 }
@@ -204,6 +234,22 @@ for (const [what, [plan, reason]] of Object.entries(REFUSED)) {
     assert.equal(runs, 0)
   })
 }
+
+test('a plan that is not there is refused', () => {
+  const { tree, env } = repository()
+  const run = spawnSync('python3', [MUTATE, 'none.json'], { cwd: tree, env, encoding: 'utf8' })
+  assert.equal(run.status, 2)
+  assert.match(run.stdout, /cannot read the plan/)
+})
+
+test('--jobs and --seconds take a positive number', () => {
+  const { mutate } = repository()
+  for (const option of ['--jobs', '--seconds']) {
+    const { status, stderr } = mutate([ADULT], option, '0')
+    assert.equal(status, 2)
+    assert.match(stderr, /take a positive number/)
+  }
+})
 
 test('uncommitted changes are refused, untracked files are not', () => {
   const { write, mutate } = repository()
@@ -316,7 +362,8 @@ test('copies do not see each other’s mutation', () => {
 })
 
 test('a run that ends early says how many are left, and the next one goes on', () => {
-  const { root, mutate } = repository()
+  const { root, env, mutate } = repository()
+  env.LOOP_REVIEW_MIN_TEST_SECONDS = '60'
   const quick = { ...CHILD, name: 'quick', new: 'age < 0', test: 'grep -q "age < 12" age.js' }
   const slow = { ...ADULT, test: 'if grep -q "age > 18" age.js && [ ! -e "$ROOT/fast" ]; then sleep 50; fi; node age.test.js' }
   const first = mutate([quick, slow], '--seconds', '6', '--jobs', '1')
@@ -326,6 +373,38 @@ test('a run that ends early says how many are left, and the next one goes on', (
   const next = mutate([quick, slow], '--jobs', '1')
   assert.equal(next.status, 0, next.stdout)
   assert.match(next.stdout, /caught=1 carried=1 green=0 left=0/)
+})
+
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+  test(`a run ended by ${signal} keeps what it caught, starts nothing more and leaves nothing`, async () => {
+    const { root, tree, temp, env } = repository()
+    const quick = { ...CHILD, name: 'quick', new: 'age < 0', test: 'grep -q "age < 12" age.js' }
+    const waits = 'if grep -q "age > 18" age.js; then echo "$$" >> "$ROOT/started"; sleep 45; fi; node age.test.js'
+    const plan = [quick, { ...ADULT, test: waits }, { ...ADULT, name: 'later', test: waits }]
+    writeFileSync(join(root, 'plan.json'), JSON.stringify(plan))
+    const run = spawn('python3', [MUTATE, join(root, 'plan.json'), '--jobs', '1'], { cwd: tree, env: { ...env, LOOP_REVIEW_MIN_TEST_SECONDS: '60' } })
+    let stdout = ''
+    run.stdout.on('data', chunk => { stdout += chunk })
+    const ended = new Promise(resolve => run.on('close', resolve))
+    while (!existsSync(join(root, 'started')) && run.exitCode === null) await new Promise(resolve => setTimeout(resolve, 50))
+    run.kill(signal)
+    assert.equal(await ended, 3, stdout)
+    assert.match(stdout, /caught=1 carried=0 green=0 left=2/)
+    assert.equal(readFileSync(join(root, 'started'), 'utf8').trim().split('\n').length, 1)
+    assert.deepEqual(readdirSync(temp), [])
+  })
+}
+
+test('a slower test has the least time to end', () => {
+  const { mutate } = repository()
+  const { stdout } = mutate([{ ...CHILD, test: 'if grep -q "age <= 12" age.js; then sleep 1; fi' }])
+  assert.match(stdout, /^GREEN child$/m)
+})
+
+test('a test that takes longer than the least time gets a multiple of what it took', () => {
+  const { mutate } = repository()
+  const { stdout } = mutate([{ ...CHILD, test: 'sleep 1; if grep -q "age <= 12" age.js; then sleep 2; fi' }])
+  assert.match(stdout, /^GREEN child$/m)
 })
 
 test('a mutation that hangs the test is caught, and nothing it started stays', () => {
@@ -366,6 +445,38 @@ test('installed packages are found, and one that lives in the tree is the copy�
   const { status, stdout } = mutate(plan)
   assert.equal(status, 0, stdout)
   assert.match(stdout, /^caught rule/m)
+})
+
+const LIMIT = { '.gitignore': 'node_modules\n', 'age.js': SOURCE.replace('>= 18', ">= require('limit')"), 'age.test.js': TESTS }
+const LIMITED = { ...ADULT, old: 'age >=', new: 'age >', test: 'node age.test.js' }
+
+test('an installed package that lives in node_modules is found, and a folder that is not committed is skipped', () => {
+  const { write, mutate } = repository(LIMIT)
+  write({ 'node_modules/limit/index.js': 'module.exports = 18\n', 'scratch/node_modules/limit/index.js': '' })
+  const { status, stdout } = mutate([LIMITED])
+  assert.equal(status, 0, stdout)
+  assert.match(stdout, /^caught adult/m)
+})
+
+test('installed packages are there for the next mutation of a copy', () => {
+  const { write, mutate } = repository(LIMIT)
+  write({ 'node_modules/limit/index.js': 'module.exports = 18\n' })
+  const { stdout } = mutate([LIMITED, { ...CHILD, test: LIMITED.test }], '--jobs', '1')
+  assert.match(stdout, /^caught adult/m)
+  assert.match(stdout, /^GREEN child$/m)
+})
+
+test('installed packages keep their cache out of the copies', () => {
+  const { tree, write, mutate } = repository(LIMIT)
+  write({ 'node_modules/limit/index.js': 'module.exports = 18\n', 'node_modules/.cache/kept': '' })
+  mutate([{ ...LIMITED, test: 'mkdir -p node_modules/.cache; touch node_modules/.cache/mark; node age.test.js' }])
+  assert.deepEqual(readdirSync(join(tree, 'node_modules/.cache')), ['kept'])
+})
+
+test('a committed package stays the copy’s own', () => {
+  const { mutate } = repository({ 'node_modules/limit/index.js': 'module.exports = 18\n', 'age.js': LIMIT['age.js'], 'age.test.js': TESTS })
+  const { status, stdout } = mutate([{ ...LIMITED, file: 'node_modules/limit/index.js', old: '18', new: '19' }])
+  assert.equal(status, 0, stdout)
 })
 
 test('the program of a package that lives in the tree is the copy’s own', () => {
