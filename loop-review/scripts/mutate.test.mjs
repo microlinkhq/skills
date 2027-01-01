@@ -210,7 +210,7 @@ test('a caught mutation carries over when a closed template with a bracket comes
 })
 
 test('a caught mutation carries over when a stray closing bracket comes before its block', () => {
-  const stray = '// 1) one\n\n'
+  const stray = 'exports.close = /[)]/\n\n'
   const { commit, mutate } = repository({ 'age.js': `${stray}exports.first = 0\n\n${SOURCE}`, 'age.test.js': TESTS })
   mutate([ADULT])
   commit({ 'age.js': `${stray}exports.first = 1\n\n${SOURCE}` })

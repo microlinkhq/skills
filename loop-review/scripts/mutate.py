@@ -228,7 +228,7 @@ def block_around(text, old):
 
 
 def only_gained_lines(tree, commit, files):
-    proc = subprocess.run(['git', '--literal-pathspecs', 'diff', '--no-ext-diff', '--no-renames', '--numstat', commit, 'HEAD', '--', *files],
+    proc = subprocess.run(['git', 'diff', '--no-ext-diff', '--no-renames', '--numstat', commit, 'HEAD', '--', *files],
                           cwd=tree, capture_output=True, text=True)
     return proc.returncode == 0 and all(line.split('\t')[1] == '0' for line in proc.stdout.splitlines())
 
