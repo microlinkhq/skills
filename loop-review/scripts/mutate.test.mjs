@@ -784,6 +784,7 @@ const IN_REACH = {
   'the name of the test that caught it': replaced("'an adult'", "'a grown-up'"),
   'a function that test uses': replaced('=> check(years)', '=> check(Number(years))'),
   'a constant that test uses': replaced('ADULT_AGE = 18', 'ADULT_AGE = 18.0'),
+  'a constant into one that runs code': replaced('CHILD_AGE = 11', 'CHILD_AGE = new Number'),
   'what it loads': replaced("require('node:assert')", "require('node:assert/strict')"),
   'a function that a call outside the tests uses': tests =>
     `${tests}\nisYoung(CHILD_AGE)\n`.replace('isChild = years => age.isChild(years)', 'isChild = years => age.isChild(Number(years))'),
@@ -833,6 +834,18 @@ test('ava names the test that failed below its failures, without the message bes
   const ava = "printf '  ✘ [fail]: age › an adult Difference:\\n  ─\\n\\n  age › an adult\\n\\n'"
   const mutation = { ...NAMED, test: `${NAMED.test} > /dev/null || { ${ava}; exit 1; }` }
   assert.equal(outcomeAfter(otherTest, { mutation }), 'carried')
+})
+
+test('the colors of the output do not hide the test that failed', () => {
+  const colored = "printf '\\033[31m✖ an adult\\033[39m \\033[90m(1.2ms)\\033[39m\\n'"
+  const mutation = { ...NAMED, test: `${NAMED.test} > /dev/null || { ${colored}; exit 1; }` }
+  assert.equal(outcomeAfter(otherTest, { mutation }), 'carried')
+})
+
+test('a title the test only prints is not a failure', () => {
+  const printed = "printf 'an adult\\n✖ something else\\n'"
+  const mutation = { ...NAMED, test: `${NAMED.test} > /dev/null || { ${printed}; exit 1; }` }
+  assert.equal(outcomeAfter(otherTest, { mutation }), 'caught')
 })
 
 test('a changed helper file runs a mutation again, whichever test caught it', () => {
