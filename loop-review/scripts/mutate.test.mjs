@@ -786,6 +786,10 @@ const IN_REACH = {
   'a function that test uses': replaced('=> check(years)', '=> check(Number(years))'),
   'a constant that test uses': replaced('ADULT_AGE = 18', 'ADULT_AGE = 18.0'),
   'a constant into one that runs code': replaced('CHILD_AGE = 11', 'CHILD_AGE = new Number'),
+  'a constant into one that counts up': replaced('CHILD_AGE = 11', 'CHILD_AGE = 9 + ++Number.length'),
+  'a constant into one that counts down': replaced('CHILD_AGE = 11', 'CHILD_AGE = 11 + --Number.length'),
+  'a constant into one that deletes': replaced('CHILD_AGE = 11', 'CHILD_AGE = delete globalThis.count'),
+  'code after another test, on the line that closes it': replaced('isYoung(CHILD_AGE), true)\n})', 'isYoung(CHILD_AGE), !false)\n}); globalThis.changed = true'),
   'what it loads': replaced("require('node:assert')", "require('node:assert/strict')"),
   'a function that a call outside the tests uses': tests =>
     `${tests}\nisYoung(CHILD_AGE)\n`.replace('isChild = years => age.isChild(years)', 'isChild = years => age.isChild(Number(years))'),
@@ -986,7 +990,10 @@ for (const [extension, before] of Object.entries(JAVASCRIPT)) {
 }
 
 const WITH_IT = NAMED_TESTS.replace("require('./age.js')\n", "require('./age.js')\nconst { it, describe } = test\n")
-const CATCHING = ['test("an adult"', 'test(`an adult`', "it('an adult'", "describe('an adult'", "test('an adult\\'s age'", "test(\n  'an adult'"]
+const CATCHING = [
+  'test("an adult"', 'test(`an adult`', "it('an adult'", "describe('an adult'", "test('an adult\\'s age'", "test(\n  'an adult'",
+  "test('an adult, really'", 'test("an adult, really"', 'test(`an adult, really`'
+]
 
 for (const spelling of CATCHING) {
   test(`a test written as ${JSON.stringify(spelling)} is named by its failure`, () => {
@@ -1047,7 +1054,11 @@ for (const line of FAILURE_LINES) {
 const AROUND = {
   'a comment above the next test': replaced("test('a child'", "// about children\ntest('a child'"),
   'an empty line inside it': replaced("test('an adult', () => {\n", "test('an adult', () => {\n\n"),
-  'its closing bracket on a line of its own': replaced('isAdult(ADULT_AGE), true)\n})', 'isAdult(ADULT_AGE), true)\n}\n)')
+  'its closing bracket on a line of its own': replaced('isAdult(ADULT_AGE), true)\n})', 'isAdult(ADULT_AGE), true)\n}\n)'),
+  'a comment with a comma at the end of its first line': replaced("test('an adult', () => {", "test('an adult', () => { // one, two"),
+  'a comment with a comma inside its first line': replaced("test('an adult', () => {", "test('an adult', /* one, two */ () => {"),
+  'a semicolon at its end': replaced('isAdult(ADULT_AGE), true)\n})', 'isAdult(ADULT_AGE), true)\n});'),
+  'a semicolon at the end of its only line': replaced("test('an adult', () => {\n  assert.equal(isAdult(ADULT_AGE), true)\n})", "test('an adult', () => assert.equal(isAdult(ADULT_AGE), true));")
 }
 
 for (const [what, shape] of Object.entries(AROUND)) {
@@ -1080,4 +1091,98 @@ for (const [what, shape] of Object.entries(LOOPS)) {
 test('a statement that was there runs a mutation again when it uses a function that changed', () => {
   const before = `${NAMED_TESTS}\nisYoung(CHILD_AGE)\n`
   assert.equal(outcomeAfter(OUT_OF_REACH['a function only other tests use'], { before }), 'caught')
+})
+
+const SECOND_STATEMENTS = {
+  'code after a test': ["test('other', () => {}); globalThis.changed = 1", 'changed = 2'],
+  'a second name after a function': ['const extra = years => years, more = globalThis.changed', 'changed + 1']
+}
+
+for (const [what, [line, now]] of Object.entries(SECOND_STATEMENTS)) {
+  test(`${what}, on the same line, is a statement`, () => {
+    const edit = tests => tests.replace(line, () => line.replace(/changed( = 1)?$/, now))
+    assert.equal(outcomeAfter(edit, { before: `${NAMED_TESTS}\n${line}\n` }), 'caught')
+  })
+}
+
+const printed = output => ({ ...NAMED, test: `${NAMED.test} > /dev/null || { printf '${output}'; exit 1; }` })
+
+const LONGER_TITLES = {
+  'a line that is the start of its title': 'an adult\\n✖ an adult of 18 (1ms)\\n',
+  'a shorter title that ava prints too': 'an adult\\n  ✘ [fail]: an adult of 18 and more\\n  ─\\n\\n  an adult of 18\\n\\n'
+}
+
+for (const [what, output] of Object.entries(LONGER_TITLES)) {
+  test(`a failure is not taken for ${what}`, () => {
+    assert.equal(outcomeAfter(otherTest, { mutation: printed(output) }), 'caught')
+  })
+}
+
+test('a test made in a loop does not lend its failure to a top-level one with its name that passed', () => {
+  const before = `${PASSING_ADULT}\nfor (const name of ['an adult']) {\n  test(name, () => {\n    assert.equal(isAdult(ADULT_AGE), true)\n  })\n}\n`
+  assert.equal(outcomeAfter(otherTest, { before }), 'caught')
+  assert.equal(outcomeAfter(otherTest, { mutation: printed('ok 1 - an adult\\nnot ok 2 - an adult\\n') }), 'caught')
+})
+
+const HOOKS = ['before', 'after', 'beforeEach', 'afterEach', 'beforeAll', 'afterAll']
+const described = (hook = 'beforeEach') => NAMED_TESTS.replace("require('./age.js')\n",
+  "require('./age.js')\nconst { it, describe, before, after, beforeEach, afterEach } = test\nconst beforeAll = before\nconst afterAll = after\n") + `
+describe('children', () => {
+  ${hook}(() => {
+    globalThis.child = 1
+  })
+
+  it('a young child', () => {
+    assert.equal(isChild(5), true)
+  })
+
+  describe('babies', () => {
+    it('a baby', () => {
+      assert.equal(isChild(1), true)
+    })
+  })
+
+  for (const years of [6, 7]) {
+    it(\`a child of \${years} years\`, () => {
+      assert.equal(isChild(years), true)
+    })
+  }
+})
+`
+
+const INSIDE_DESCRIBE = {
+  'a test': replaced('isChild(5)', 'isChild(4)'),
+  'a test of a describe inside it': replaced('isChild(1)', 'isChild(2)'),
+  'a loop of tests inside it': replaced('[6, 7]', '[6, 8]')
+}
+
+for (const [what, edit] of Object.entries(INSIDE_DESCRIBE)) {
+  test(`a caught mutation carries over when a fix changes ${what}, in a describe`, () => {
+    assert.equal(outcomeAfter(edit, { before: described() }), 'carried')
+  })
+}
+
+for (const hook of HOOKS) {
+  test(`a caught mutation carries over when a fix changes the ${hook} hook of a describe`, () => {
+    assert.equal(outcomeAfter(replaced('child = 1', 'child = 2'), { before: described(hook) }), 'carried')
+  })
+}
+
+const LOADS = '  globalThis.changed = true\n'
+const LOADED_INSIDE = {
+  'a describe': "describe('children', () => {\n",
+  'a describe inside another': "  describe('babies', () => {\n  ",
+  'a loop inside a describe': '  for (const years of [6, 7]) {\n  '
+}
+
+for (const [what, opening] of Object.entries(LOADED_INSIDE)) {
+  test(`a caught mutation runs again when a fix changes what ${what} runs as the file loads`, () => {
+    const edit = tests => tests.replace(opening, () => `${opening}${LOADS}`).replace('isChild(5)', 'isChild(4)')
+    assert.equal(outcomeAfter(edit, { before: described() }), 'caught')
+  })
+}
+
+test('a hook in a loop that no describe holds is around every test', () => {
+  const before = described().replace('for (const years of [3, 4]) {\n', 'for (const years of [3, 4]) {\n  beforeEach(() => {})\n')
+  assert.equal(outcomeAfter(replaced('[3, 4]', '[3, 5]'), { before }), 'caught')
 })

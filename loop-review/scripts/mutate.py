@@ -70,7 +70,8 @@ MULTILINE_QUOTES = ('`', '"""', "'''")
 DOUBLE_QUOTED = r'"(?:\\.|[^"\\])*"'
 SINGLE_QUOTED = r"'(?:\\.|[^'\\])*'"
 ANSI = re.compile(r'\x1b\[[0-9;]*[A-Za-z]')
-FAILURE_MARK = re.compile(r'^\s*(?:[✖✘×]|not ok \d+ -|FAIL)\s+(?:\[fail\]: )?')
+FAILURE_MARK = re.compile(r'^\s*(?:[✖✘×]|not ok \d+ -|FAIL)\s+(?P<ava>\[fail\]: )?')
+PASS_MARK = re.compile(r'^\s*(?:✔|ok \d+ -)\s+')
 DURATION = re.compile(r'\s+(?:\([\d.]+m?s\)|\d+m?s)$')
 TITLE_PARTS = re.compile(r' [›>] ')
 TITLE = rf'({DOUBLE_QUOTED}|{SINGLE_QUOTED}|`[^`$\\]*`)'
@@ -81,9 +82,12 @@ JAVASCRIPT = re.compile(r'\.[cm]?[jt]sx?$')
 RUNS_ONLY_SOME = re.compile(r'\b(?:test|it|describe)(?:\.\w+)*\.only\b')
 FUNCTION = re.compile(
     r'(?:(?:async )?function\b\s*\*?\s*(\w+)|const (\w+) = (?:async )?(?:\((?:[^()]|\([^()]*\))*\)|\w+) =>)')
-PLAIN_CONSTANT = re.compile(r'''const (\w+) = (?!new |await )[\w\s.+*/'"-]+$''')
-TEST_LOOP_START = re.compile(r'for \(const .* of .*')
+PLAIN_CONSTANT = re.compile(r'''const (\w+) = (?!new |await |delete |[^=]*(?:\+\+|--))[\w\s.+*/'"-]+$''')
+HOLDS_TESTS = re.compile(rf'(describe{TEST_MODIFIERS}\()|for \(const .* of .*')
 TEST_CALL = re.compile(rf'(?:test|it){TEST_MODIFIERS}\(')
+HOOK = re.compile(r'(?:before|after)(?:Each|All)?\(')
+CLOSING_LINE = re.compile(r'[)\]}]+(?: \{|;)?$')
+SEPARATOR_TOKEN = re.compile('|'.join(['`', DOUBLE_QUOTED, SINGLE_QUOTED, r'//.*', r'/\*.*?\*/', r'[()\[\]{},;]']))
 WORD = re.compile(r'[\w$]+')
 TOKEN = re.compile('|'.join([*MULTILINE_QUOTES, DOUBLE_QUOTED, SINGLE_QUOTED, *COMMENTS, r'[()\[\]{}]']))
 
@@ -263,10 +267,29 @@ def split_blocks(text):
             for part in (block.split('\n') if all(map(PLAIN_CONSTANT.match, block.split('\n'))) else [block])]
 
 
+def goes_on(line):
+    """Whether a comma or a semicolon stands outside every bracket and string of `line`, where a second statement may follow."""
+    depth = 0
+    in_template = False
+    for token in SEPARATOR_TOKEN.findall(line.rstrip().removesuffix(';')):
+        if token == '`':
+            in_template = not in_template
+        elif in_template or len(token) > 1:
+            continue
+        elif token in '([{':
+            depth += 1
+        elif token in ')]}':
+            depth -= 1
+        elif depth == 0:
+            return True
+    return False
+
+
 def is_one_statement(block):
-    """Whether no line after the first starts another statement, which could change what other tests find."""
-    return all(not line.strip() or line[0].isspace() or line.startswith((')', ']', '}', *COMMENT_STARTS))
-               for line in block.split('\n')[1:])
+    """Whether nothing runs beside it: no second statement on its first line, and each later one is empty, indented, a comment or closes brackets."""
+    first, *rest = block.split('\n')
+    return not goes_on(first) and all(
+        not line.strip() or line[0].isspace() or line.startswith(COMMENT_STARTS) or CLOSING_LINE.match(line) for line in rest)
 
 
 def unquoted(literal):
@@ -282,20 +305,30 @@ def indentation(line):
     return len(line) - len(line.lstrip())
 
 
-def is_test_loop(block):
-    """Whether it only makes tests, whose names nobody can know without running it."""
-    lines = block.split('\n')
-    opening = next((number for number, line in enumerate(lines) if line.endswith(') {')), None)
-    if opening is None or not is_one_statement(block) or not TEST_LOOP_START.match(block):
+def holds_only_tests(lines, in_describe):
+    """Whether a loop or a `describe` holds nothing but tests, the hooks of a `describe` around them, and more loops and `describe`s that do."""
+    opening = next((number for number, line in enumerate(lines) if line.endswith(' {')), None)
+    if opening is None:
         return False
     body = [line for line in lines[opening + 1:-1] if line.strip()]
     depth = min(filter(None, map(indentation, body)), default=0)
-    statements = [line.lstrip() for line in body if indentation(line) <= depth]
-    return all(line.startswith((')', '}', *COMMENT_STARTS)) or TEST_CALL.match(line) for line in statements)
+    direct = [number for number, line in enumerate(body) if indentation(line) <= depth]
+    for start, end in zip(direct, [*direct[1:], len(body)]):
+        line = body[start].lstrip()
+        inner = HOLDS_TESTS.match(line)
+        if inner and not holds_only_tests(body[start:end + 1], in_describe or bool(inner[1])):
+            return False
+        if not (inner or line.startswith((')', '}', *COMMENT_STARTS)) or TEST_CALL.match(line) or in_describe and HOOK.match(line)):
+            return False
+    return True
 
 
 def only_makes_tests(block):
-    return bool(title_of(block)) or is_test_loop(block)
+    """Whether it is a test, or a loop or a `describe` of them: what it holds runs when its tests do, not when the file loads."""
+    if not is_one_statement(block):
+        return False
+    holder = HOLDS_TESTS.match(block)
+    return holds_only_tests(block.split('\n'), bool(holder[1])) if holder else bool(TEST_TITLE.match(block))
 
 
 def name_defined_by(block):
@@ -310,12 +343,23 @@ def statements(blocks):
     return [block for block in blocks if block and not only_makes_tests(block) and not name_defined_by(block)]
 
 
+def titles_marked(mark, lines):
+    """What the lines with `mark` name, without the files before it. ava adds the error: there it is the longest line alone that starts it."""
+    alone = {line.strip() for line in lines}
+    titles = set()
+    for line, found in zip(lines, map(mark.match, lines)):
+        if found:
+            text = DURATION.sub('', line[found.end():]).strip()
+            if found.groupdict().get('ava'):
+                text = max((title for title in alone if f'{text} '.startswith(f'{title} ')), key=len, default=text)
+            titles.add(TITLE_PARTS.split(text)[-1])
+    return titles
+
+
 def failed_titles(output):
-    """What stands alone on a line, without the files before it, when a line marked as a failure holds it too."""
+    """The titles on a line marked as a failure, without one that a line marked as passed has too."""
     lines = ANSI.sub('', output).splitlines()
-    marked = [FAILURE_MARK.sub('', line) for line in lines if FAILURE_MARK.match(line)]
-    alone = {DURATION.sub('', FAILURE_MARK.sub('', line)).strip() for line in lines}
-    return {TITLE_PARTS.split(text)[-1] for text in alone if text and any(line.startswith(text) for line in marked)}
+    return titles_marked(FAILURE_MARK, lines) - titles_marked(PASS_MARK, lines)
 
 
 def failed_tests(output, tree, reads):
