@@ -172,6 +172,7 @@ def read_plan(path, tree):
         wrong = wrong_fields(mutation)
         if wrong:
             raise Blocked(f"{mutation['name']}: wrong value for {', '.join(wrong)}")
+        mutation.update(file=os.path.normpath(mutation['file']), reads=[*map(os.path.normpath, mutation['reads'])])
         name = mutation['name']
         if name in names:
             raise Blocked(f'{name}: the name is used twice')

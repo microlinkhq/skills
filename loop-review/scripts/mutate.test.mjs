@@ -174,14 +174,29 @@ for (const file of ['age.js', 'age.test.js']) {
   })
 }
 
-test('a caught mutation is postponed when another line of its own file changed and that file holds the test', () => {
-  const source = `${SOURCE}\nif (require.main === module) require('node:assert').equal(exports.isAdult(18), true)\n`
-  const { commit, mutate } = repository({ 'age.js': source })
-  const plan = [{ ...ADULT, test: 'node age.js', reads: ['age.js'] }]
-  assert.equal(mutate(plan).status, 0)
-  commit({ 'age.js': source.replace('isAdult(18), true', 'isAdult(19), true') })
-  assert.match(mutate(plan).stdout, /^postponed adult/m)
-  assert.match(mutate(plan, '--recheck').stdout, /^GREEN adult$/m)
+const OWN_TEST_FILE = {
+  'as git does': { file: 'age.js', reads: ['age.js'] },
+  'another way in reads': { file: 'age.js', reads: ['./age.js'] },
+  'another way in file': { file: './age.js', reads: ['age.js'] }
+}
+for (const [spelled, paths] of Object.entries(OWN_TEST_FILE)) {
+  test(`a caught mutation is postponed when another line of its own file changed and that file holds the test, spelled ${spelled}`, () => {
+    const source = `${SOURCE}\nif (require.main === module) require('node:assert').equal(exports.isAdult(18), true)\n`
+    const { commit, mutate } = repository({ 'age.js': source })
+    const plan = [{ ...ADULT, ...paths, test: 'node age.js' }]
+    assert.equal(mutate(plan).status, 0)
+    commit({ 'age.js': source.replace('isAdult(18), true', 'isAdult(19), true') })
+    assert.match(mutate(plan).stdout, /^postponed adult/m)
+    assert.match(mutate(plan, '--recheck').stdout, /^GREEN adult$/m)
+  })
+}
+
+test('a caught mutation carries over when another function of its file changed and the plan spells that file another way', () => {
+  const { commit, mutate } = repository()
+  const plan = [{ ...ADULT, file: './age.js' }]
+  mutate(plan)
+  commit({ 'age.js': SOURCE.replace('age < 12', 'age < 13') })
+  assert.match(mutate(plan).stdout, /^carried adult/m)
 })
 
 const DOCUMENTED = `exports.first = 0\n  \n/**\n * Whether a person is of age.\n */\n${SOURCE}`
