@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { section } from './skill-docs.mjs'
+import { section, skillDocs } from './skill-docs.mjs'
 
 const root = path.join(import.meta.dirname, '..')
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
@@ -137,4 +137,60 @@ test('the MCP section tells a cut page from cut pages by the cursor field', () =
 
 test('the microlink skill is found when the task is to read all the pages of a site', () => {
   assert.match(read('microlink/SKILL.md'), /^description: .*all of them \(crawl\)/m)
+})
+
+test('every section says where `depth` follows links, and that `total` is final only at the end', () => {
+  assertPhrases({
+    sdk: ['on the same site and under the path of `url`', 'follows them two levels from `url` and from the pages of the sitemap', 'is final only once it ended'],
+    http: ['starts from the page at `url` and the listed pages', 'on the same site, and under the path of `url`', '`total` is final only in the `200`'],
+    mcp: ['on the same site and under the path of `url`', 'follows them two levels from `url` and from the pages of the sitemap', 'is final only with `status: "ended"`']
+  })
+})
+
+test('the SDK and HTTP sections keep the one-page limit of a site without a sitemap to a crawl without `depth`', () => {
+  assertPhrases({
+    sdk: ['Without `depth`, when no sitemap could be read', 'use `depth` 2 or more', 'Without a sitemap, the pages that `url` links to are the first level, so 1 reads no further'],
+    http: ['Without `crawl.depth`, when no sitemap could be read', 'send `crawl.depth` of `2` or more, since `1` only adds the page at `url`'],
+    mcp: ['Set it in the first call when the site has no sitemap (2 or more)', 'Without a sitemap, the pages that `url` links to are the first level, so 1 reads no further']
+  })
+})
+
+test('every text that lists the options of a crawl has `depth`', () => {
+  assertPhrases({
+    sdk: ['`depth` (a whole number, 1 to 5'],
+    http: ['`crawl.depth` (whole number, 1 to `5`)'],
+    mcp: ['`depth` (a whole number, 1 to 5'],
+    httpRow: ['`crawl.depth` (a whole number, 1 to 5']
+  })
+  assert.match(read('microlink/SKILL.md'), /^npx microlink\.io crawl .*--depth=2$/m)
+})
+
+const listsCrawlOptions = line =>
+  line.includes('crawl(url, {') ||
+  [/crawl/, /`(crawl\.)?limit\b/, /`(crawl\.)?include\b/].every(pattern => pattern.test(line))
+
+test('every line of a skill that lists the options of a crawl names `depth`', () => {
+  const lines = skillDocs().flatMap(file => read(file).split('\n').filter(listsCrawlOptions))
+  for (const shape of ['crawl(url, {', '`crawl.limit`', '`limit`']) assert.ok(lines.some(line => line.includes(shape)), shape)
+  for (const line of lines) assert.match(line, /\bdepth\b/)
+})
+
+test('every section says what `depth` does with the page at `url`', () => {
+  assertPhrases({
+    sdk: ['`include` and `exclude` do not leave out the page at `url`', 'A sitemap file as `url` is not read as a page, and sets no path'],
+    http: ['`crawl.include` and `crawl.exclude` do not leave out the page at `url`', 'A sitemap file as `url` is not read as a page, and sets no path'],
+    mcp: ['`include` and `exclude` do not leave out the page at `url`', 'A sitemap file as `url` is not read as a page, and sets no path']
+  })
+})
+
+test('the SDK and HTTP sections give every reason for `truncated` with `depth`', () => {
+  const reasons = ['left a page or a link out', 'when `errors` names a part that could not be listed', 'when the links of a page were lost', 'when the crawl stopped before it followed them']
+  assertPhrases({
+    sdk: [...reasons, 'never because of `depth`'],
+    http: [...reasons, 'never because of `crawl.depth`']
+  })
+})
+
+test('the HTTP section keeps the pages read before a `robots.txt` that fails between rounds of links', () => {
+  assertPhrases({ http: ['A `robots.txt` that fails only later, while `crawl.depth` follows links, keeps the pages already read and adds no more of that host'] })
 })
