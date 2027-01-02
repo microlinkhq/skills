@@ -214,7 +214,7 @@ def subscription_lapsed(notices):
 
 def bot_edits(comment, edits):
     bot = login_of(comment).removesuffix('[bot]')
-    return [{'created_at': edit['editedAt'], 'body': edit.get('diff') or ''}
+    return [{'created_at': edit['editedAt'], 'body': edit.get('diff')}
             for edit in edits if (edit.get('editor') or {}).get('login', bot) == bot]
 
 
