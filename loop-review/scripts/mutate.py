@@ -64,6 +64,8 @@ DEFAULT_SECONDS = 540
 MIN_TEST_SECONDS = float(os.environ.get('LOOP_REVIEW_MIN_TEST_SECONDS') or 60)
 SLOWDOWN = 5
 TAIL_LINES = 30
+UNCHANGED = 'unchanged'
+OUT_OF_REACH = 'out of reach'
 COMMENT_STARTS = ('#', '//', '/*', '*')
 COMMENTS = (r'(?:^|\s)#.*', r'(?:^|\s)//.*', r'/\*.*?\*/')
 MULTILINE_QUOTES = ('`', '"""', "'''")
@@ -414,16 +416,19 @@ def reads_that_lost_lines(tree, commit, mutation):
     return lost_lines
 
 
-def still_caught(tree, mutation, record, recheck):
+def why_still_caught(tree, mutation, record):
+    """UNCHANGED when nothing a caught mutation depends on changed, OUT_OF_REACH when its catching test is past what did, else None."""
     if not record or record['mutation'] != mutation:
-        return False
+        return None
     commit = record['commit']
     before = block_around(show(tree, commit, mutation['file']), mutation['old'])
     now = block_around(show(tree, 'HEAD', mutation['file']), mutation['old'])
     if before != now:
-        return False
+        return None
     changed = reads_that_lost_lines(tree, commit, mutation)
-    return changed == [] or bool(changed) and not recheck and catching_test_is_unaffected(tree, record, changed)
+    if changed == []:
+        return UNCHANGED
+    return OUT_OF_REACH if changed and catching_test_is_unaffected(tree, record, changed) else None
 
 
 def read_records(path):
@@ -553,16 +558,17 @@ class Sweep:
             return code, output, time.monotonic() - start
 
         code, output, seconds = self.in_copy(work)
+        caught = code != 0
+        tests = failed_tests(output, self.tree, mutation['reads']) if caught else []
         with self.lock:
-            if code == 0:
-                self.records.pop(mutation['name'], None)
-                print(f"GREEN {mutation['name']}{self.doubt(mutation['file'])}", flush=True)
-            else:
-                tests = failed_tests(output, self.tree, mutation['reads'])
+            if caught:
                 self.records[mutation['name']] = {'mutation': mutation, 'commit': self.head, 'tests': tests}
                 print(f"caught {mutation['name']} ({'timed out after ' if code is None else ''}{seconds:.0f}s)", flush=True)
+            else:
+                self.records.pop(mutation['name'], None)
+                print(f"GREEN {mutation['name']}{self.doubt(mutation['file'])}", flush=True)
             write_records(self.records_path, self.records)
-        return code != 0
+        return caught
 
 
 def attempt(work, item):
@@ -586,11 +592,9 @@ def unchanged_checks(commands, jobs):
 def sweep_plan(plan, sweep, full, recheck, jobs):
     if full:
         sweep.forget()
-    def is_carried(mutation, recheck):
-        return still_caught(sweep.tree, mutation, sweep.records.get(mutation['name']), recheck)
-
-    carried = [mutation for mutation in plan if is_carried(mutation, recheck)]
-    to_recheck = [mutation for mutation in carried if not is_carried(mutation, recheck=True)]
+    reasons = {mutation['name']: why_still_caught(sweep.tree, mutation, sweep.records.get(mutation['name'])) for mutation in plan}
+    skipped = [mutation for mutation in plan if reasons[mutation['name']] == OUT_OF_REACH and not recheck]
+    carried = [mutation for mutation in plan if reasons[mutation['name']] == UNCHANGED or mutation in skipped]
     for mutation in carried:
         print(f"carried {mutation['name']} (caught at {sweep.records[mutation['name']]['commit'][:7]})")
     todo = [mutation for mutation in plan if mutation not in carried]
@@ -604,8 +608,8 @@ def sweep_plan(plan, sweep, full, recheck, jobs):
         raise Blocked('no mutation finished before the run ended: name a narrower test, or pass more --seconds')
     green = results.count(False)
     print(f'MUTATIONS caught={results.count(True)} carried={len(carried)} green={green} left={left}')
-    if to_recheck:
-        print(f'RECHECK={len(to_recheck)}')
+    if skipped:
+        print(f'RECHECK={len(skipped)}')
     return 1 if green else 3 if left else 0
 
 
