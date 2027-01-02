@@ -22,7 +22,7 @@ States, one BOT line each:
   asked      a person posted its request command after its last check and after
              the head was pushed (its first check suite, else its commit time),
              and it has not answered with a rate limit, in a comment of its own or
-             by an edit of its limit notice that its edit history shows as its own
+             by any edit of its limit notice that its edit history shows as its own
   skipped    its check completed without the conclusion and title of a review
              (rate limited, skipped, paused, cancelled, failed, a usage limit),
              or it answered an ask with a rate limit
@@ -212,17 +212,17 @@ def subscription_lapsed(notices):
     return notice is not None and bool(SUBSCRIPTION_LAPSED.search(notice.get('body') or ''))
 
 
-def bot_edited_at(comment, edits):
+def bot_edits(comment, edits):
     bot = login_of(comment).removesuffix('[bot]')
-    return next((edit['editedAt'] for edit in edits if (edit.get('editor') or {}).get('login', bot) == bot), None)
+    return [edit['editedAt'] for edit in edits if (edit.get('editor') or {}).get('login', bot) == bot]
 
 
 def announced_at(notice):
-    return notice.get('announced_at') or notice['updated_at']
+    return max(notice.get('bot_edits', ()), default=None) or notice['updated_at']
 
 
 def bot_edits_as_replies(notices):
-    return [{**notice, 'created_at': notice['announced_at']} for notice in notices if notice.get('announced_at')]
+    return [{**notice, 'created_at': edited_at} for notice in notices for edited_at in notice.get('bot_edits', ())]
 
 
 def remaining_wait(body, announced, moment):
@@ -359,7 +359,7 @@ def dated(notice):
     if current is None:
         return notice
     return {**notice, 'body': current['body'], 'updated_at': current['updatedAt'],
-            'announced_at': bot_edited_at(notice, edits_of(current))}
+            'bot_edits': bot_edits(notice, edits_of(current))}
 
 
 def first_check_suite(pr, head):
