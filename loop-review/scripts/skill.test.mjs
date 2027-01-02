@@ -176,3 +176,11 @@ test('after a push the bots are read before the CI wait, and a fix does not wait
   assert.match(autopilot, /Right before its push, read the CI of the old head once: a job that failed by then is part of the round/)
   assert.match(autopilot, /On GitLab, where `bots\.py` prints `STATUS=unsupported`, run the CI wait with `LOOP_REVIEW_TIMEOUT=240` in place of 540, and each time it ends with exit 124, read the threads before running it again: when one needs a code change, start that round instead/)
 })
+
+test('a wait ends with what it waits for, not after a fixed time', () => {
+  const budget = between('## Token budget', '## Terms')
+  assert.match(budget, /- Never wait with a fixed `sleep`/)
+  assert.match(budget, /Run a local command in the foreground, through `run\.sh`/)
+  assert.match(budget, /checks the condition every 10 to 30 seconds and ends as soon as it holds, or as soon as it can no longer hold/)
+  assert.match(budget, /The one exception is a wait whose length is known, such as a rate limit that names its seconds/)
+})
