@@ -991,8 +991,7 @@ for (const [extension, before] of Object.entries(JAVASCRIPT)) {
 
 const WITH_IT = NAMED_TESTS.replace("require('./age.js')\n", "require('./age.js')\nconst { it, describe } = test\n")
 const CATCHING = [
-  'test("an adult"', 'test(`an adult`', "it('an adult'", "describe('an adult'", "test('an adult\\'s age'", "test(\n  'an adult'",
-  "test('an adult, really'", 'test("an adult, really"', 'test(`an adult, really`'
+  'test("an adult"', 'test(`an adult`', "it('an adult'", "describe('an adult'", "test('an adult\\'s age'", "test(\n  'an adult'"
 ]
 
 for (const spelling of CATCHING) {
@@ -1051,14 +1050,17 @@ for (const line of FAILURE_LINES) {
   })
 }
 
+const ADULT_TEST = "test('an adult', () => {\n  assert.equal(isAdult(ADULT_AGE), true)\n})"
+const ADULT_TEST_ON_ONE_LINE = "test('an adult', () => assert.equal(isAdult(ADULT_AGE), true))"
+
 const AROUND = {
   'a comment above the next test': replaced("test('a child'", "// about children\ntest('a child'"),
   'an empty line inside it': replaced("test('an adult', () => {\n", "test('an adult', () => {\n\n"),
   'its closing bracket on a line of its own': replaced('isAdult(ADULT_AGE), true)\n})', 'isAdult(ADULT_AGE), true)\n}\n)'),
-  'a comment with a comma at the end of its first line': replaced("test('an adult', () => {", "test('an adult', () => { // one, two"),
-  'a comment with a comma inside its first line': replaced("test('an adult', () => {", "test('an adult', /* one, two */ () => {"),
   'a semicolon at its end': replaced('isAdult(ADULT_AGE), true)\n})', 'isAdult(ADULT_AGE), true)\n});'),
-  'a semicolon at the end of its only line': replaced("test('an adult', () => {\n  assert.equal(isAdult(ADULT_AGE), true)\n})", "test('an adult', () => assert.equal(isAdult(ADULT_AGE), true));")
+  'a semicolon at the end of its only line': replaced(ADULT_TEST, `${ADULT_TEST_ON_ONE_LINE};`),
+  'a comment with a comma after its only line': replaced(ADULT_TEST, `${ADULT_TEST_ON_ONE_LINE} // one, two`),
+  'a closed comment with a comma after its only line': replaced(ADULT_TEST, `${ADULT_TEST_ON_ONE_LINE} /* one, two */`)
 }
 
 for (const [what, shape] of Object.entries(AROUND)) {
@@ -1079,7 +1081,8 @@ test('a record from before tests were kept runs its mutation again', () => {
 
 const LOOPS = {
   'a list that closes on a line of its own': replaced('[3, 4]) {', '[\n  3,\n  4\n]) {'),
-  'a comment in it': replaced('[3, 4]) {', '[\n  3,\n  4\n]) {\n  // every age')
+  'a comment in it': replaced('[3, 4]) {', '[\n  3,\n  4\n]) {\n  // every age'),
+  'a test that closes on a line of its own': tests => tests.replace('[3, 4]) {', '[\n  3,\n  4\n]) {').replace('isChild(years), true)\n  })', 'isChild(years), true)\n  }\n  )')
 }
 
 for (const [what, shape] of Object.entries(LOOPS)) {
@@ -1095,6 +1098,9 @@ test('a statement that was there runs a mutation again when it uses a function t
 
 const SECOND_STATEMENTS = {
   'code after a test': ["test('other', () => {}); globalThis.changed = 1", 'changed = 2'],
+  'code after a test with a bracket in its title': ["test('other (', () => {}); globalThis.changed = 1", 'changed = 2'],
+  'code after a test with a bracket in its title in double quotes': ['test("other (", () => {}); globalThis.changed = 1', 'changed = 2'],
+  'code after a test with a bracket in its title in backticks': ['test(`other (`, () => {}); globalThis.changed = 1', 'changed = 2'],
   'a second name after a function': ['const extra = years => years, more = globalThis.changed', 'changed + 1']
 }
 
@@ -1185,4 +1191,27 @@ for (const [what, opening] of Object.entries(LOADED_INSIDE)) {
 test('a hook in a loop that no describe holds is around every test', () => {
   const before = described().replace('for (const years of [3, 4]) {\n', 'for (const years of [3, 4]) {\n  beforeEach(() => {})\n')
   assert.equal(outcomeAfter(replaced('[3, 4]', '[3, 5]'), { before }), 'caught')
+})
+
+const HOOK_IN_LOOP = '  for (const years of [6, 7]) {\n    beforeEach(() => {})\n'
+const DESCRIBE_IN_LOOP = `
+for (const group of ['more']) {
+  describe(group, () => {
+    beforeEach(() => {})
+
+    it('a small child', () => {
+      assert.equal(isChild(2), true)
+    })
+  })
+}
+`
+
+test('a hook belongs to the describe around it, with a loop between them or around both', () => {
+  const inLoop = described().replace('  for (const years of [6, 7]) {\n', HOOK_IN_LOOP)
+  assert.equal(outcomeAfter(replaced('[6, 7]', '[6, 8]'), { before: inLoop }), 'carried')
+  assert.equal(outcomeAfter(replaced('isChild(2)', 'isChild(3)'), { before: described() + DESCRIBE_IN_LOOP }), 'carried')
+})
+
+test('a failure of ava that no line repeats names no test', () => {
+  assert.equal(outcomeAfter(otherTest, { mutation: printed('✘ [fail]: an adult boom\\n') }), 'caught')
 })

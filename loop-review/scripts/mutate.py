@@ -297,7 +297,7 @@ def unquoted(literal):
 
 
 def title_of(block):
-    found = is_one_statement(block) and TEST_TITLE.match(block)
+    found = TEST_TITLE.match(block)
     return unquoted(found[1]) if found else None
 
 
@@ -351,7 +351,7 @@ def titles_marked(mark, lines):
         if found:
             text = DURATION.sub('', line[found.end():]).strip()
             if found.groupdict().get('ava'):
-                text = max((title for title in alone if f'{text} '.startswith(f'{title} ')), key=len, default=text)
+                text = max(filter(text.startswith, alone), key=len, default='')
             titles.add(TITLE_PARTS.split(text)[-1])
     return titles
 
