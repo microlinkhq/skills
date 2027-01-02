@@ -191,15 +191,15 @@ Do not start the simplify loop while the last review pass has findings.
 
 ## Third fix
 
-A rule is one thing the diff promises, such as "the setting is restored after every capture" or "a caught mutation is not repeated". Two findings are about the same rule when each is one more case in which that promise does not hold, even in another function or file. Count every fix to it in this run, the rounds Autopilot sends back included. A fix that only adds a test does not count.
+A rule is one thing the diff promises, such as "the setting is restored after every capture" or "a caught mutation is not repeated". Two findings are about the same rule when each is one more case in which that promise does not hold, even in another function or file. Count every fix to it in this run, the rounds Autopilot sends back included. Cases fixed in one commit are one fix, and a fix that only adds a test does not count.
 
 When a finding would bring the third fix to one rule, do not patch it. The approach needs a new case each time, so the next pass will find a fourth:
 
 1. Write the promise in one sentence, and list every case found so far, this one included.
 2. Replace the approach with the simplest one that holds for all of them without naming them: do it in one place that every path goes through, check it where it is used rather than where it changes, or remove the option or the shortcut that creates the cases. Prefer the one that deletes code.
-3. Commit it alone, with the tests of every case kept, and remove the patches it makes useless. Then run a new review pass.
+3. Remove the patches it makes useless, and keep the test of every case, except one that tests only what the new approach removed. Commit it alone, as the review loop's step 3 does, then go on with the pass's other findings. The count of that rule starts again at zero.
 
-Stop as BLOCKED instead, with the promise, the cases and the approach you propose, when the new approach would change a public API, drop something the pull request or its issue asks for, or leave a case unhandled: a person decides that. Stop the same way when the replaced approach needs a third fix too. The pull request can also be split: say so when the rest of it is ready without this rule.
+Stop as BLOCKED instead, with the promise, the cases and the approach you propose, when the new approach would change a public API, drop something the pull request or its issue asks for, or leave a case unhandled: a person decides that. Stop the same way when the new approach needs a third fix too. The pull request can also be split: say so when the rest of it is ready without this rule.
 
 ## Simplify loop
 
@@ -219,7 +219,7 @@ The objective block and Sibling walk list what is not an exit. Stop as BLOCKED w
 - Setup fails, or the goal tool fails.
 - A check cannot be run. Name the exact missing input.
 - A push, tool call, or permission is denied, for example `gh` is not authenticated or a headless run cannot push. Paste the denial.
-- The loops oscillate: a finding or simplification undoes a change an earlier pass in this run made for a different reason, or the same finding returns after it was fixed. Name both passes and both changes. Do not pick one side and keep looping.
+- The loops oscillate: a finding or simplification undoes a change an earlier pass in this run made for a different reason, or the same finding returns after it was fixed. Name both passes and both changes. Do not pick one side and keep looping. A new approach that removes the patches it replaces (Third fix) is not this case.
 - A rule needs a third fix, and its new approach is for a person to decide, or was already replaced once (Third fix).
 - The review loop or the simplify loop reaches 8 passes in one entry into the loops (Autopilot can re-enter them). List every open finding.
 
