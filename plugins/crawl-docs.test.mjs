@@ -189,7 +189,7 @@ test('the MCP texts say how to keep a crawl for longer', () => {
     mcp: [
       'Reading them or a later call with another `ttl` does not move it',
       'When the user will come back to the pages later, set `ttl` in the first call',
-      'Some plans allow less than 30 days, so give the user the `expiresAt` of the answer',
+      'Some plans allow less than 30 days, so give the user the `expiresAt` of the ended answer',
       'the crawl is kept for its `ttl` after it ends, 24 hours without one'
     ],
     mcpLine: ['pass `ttl` in the first call (from 4.5.0, with a key)']
