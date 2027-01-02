@@ -149,18 +149,18 @@ test('every section says where `depth` follows links, and that `total` is final 
 
 test('the SDK and HTTP sections keep the one-page limit of a site without a sitemap to a crawl without `depth`', () => {
   assertPhrases({
-    sdk: ['Without `depth`, when no sitemap could be read', 'use `depth` 2 or more', 'Without a sitemap, the pages that `url` links to are the first level'],
-    http: ['Without `crawl.depth`, when no sitemap could be read', 'send `crawl.depth` of `2` or more'],
-    mcp: ['Set it in the first call when the site has no sitemap (2 or more)', 'Without a sitemap, the pages that `url` links to are the first level']
+    sdk: ['Without `depth`, when no sitemap could be read', 'use `depth` 2 or more', 'Without a sitemap, the pages that `url` links to are the first level, so 1 reads no further'],
+    http: ['Without `crawl.depth`, when no sitemap could be read', 'send `crawl.depth` of `2` or more, since `1` only adds the page at `url`'],
+    mcp: ['Set it in the first call when the site has no sitemap (2 or more)', 'Without a sitemap, the pages that `url` links to are the first level, so 1 reads no further']
   })
 })
 
 test('every text that lists the options of a crawl has `depth`', () => {
   assertPhrases({
-    sdk: ['`depth` (1 to 5'],
-    http: ['`crawl.depth` (number, 1 to `5`)'],
-    mcp: ['`depth` (1 to 5'],
-    httpRow: ['`crawl.depth` (1 to 5']
+    sdk: ['`depth` (a whole number, 1 to 5'],
+    http: ['`crawl.depth` (whole number, 1 to `5`)'],
+    mcp: ['`depth` (a whole number, 1 to 5'],
+    httpRow: ['`crawl.depth` (a whole number, 1 to 5']
   })
   assert.match(read('microlink/SKILL.md'), /^npx microlink\.io crawl .*--depth=2$/m)
 })

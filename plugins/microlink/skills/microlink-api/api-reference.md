@@ -160,7 +160,7 @@ A `url` with a path lists only that page and the ones under it: `https://shop.co
 The same request on every page of a site, returned as `data.crawl`. It runs in the background, for up to 24 hours. The call that starts a crawl is 1 request, each call that checks it or reads its pages is 1 request, and each page is 1 request, except pages served from the edge cache.
 
 - `crawl.limit` (number, required, 1 to `10000`): the most pages to request
-- `crawl.depth` (number, 1 to `5`): also follows links, up to this many levels. Without it, only the listed pages are read. Another value is `EINVALQUERY`
+- `crawl.depth` (whole number, 1 to `5`): also follows links, up to this many levels. Without it, only the listed pages are read. Another value is `EINVALQUERY`
 - `crawl.include` / `crawl.exclude` (string/string[]): paths, as in `sitemap`
 - `crawl.start` (boolean, default `true`): `false` only checks or reads, so it never starts nor pays for a crawl
 - `crawl.pageSize` (number, 1 to `10000`): the most pages in one answer. An answer also stops at about 8 MB
@@ -195,7 +195,7 @@ Every other parameter runs on each page, such as `data.markdown.attr=markdown`. 
 - `total` is what was found up to `limit`. `completed` worked, `failed` did not
 - `stopped`: `null`, `quota` (the pages after that are not in `pages`), `time` (24 hours) or `error` (with these two, the pages without a result are in `pages` with `ECRAWLFAILED`)
 - `truncated`: the site has, or may have, pages that are not in the crawl. `errors`: what could not be listed. With `EROBOTS`, the robots.txt of that host failed, so none of its pages is read. A `robots.txt` that fails only later, while `crawl.depth` follows links, keeps the pages already read and adds no more of that host. `disallowed`: pages that robots.txt refuses, not in `total`
-- Without `crawl.depth`, when no sitemap could be read, only the pages that `url` links to are read, and `truncated` is `true`: the site may have more pages. To read the links of those pages too, send `crawl.depth` of `2` or more
+- Without `crawl.depth`, when no sitemap could be read, only the pages that `url` links to are read, and `truncated` is `true`: the site may have more pages. To read the links of those pages too, send `crawl.depth` of `2` or more, since `1` only adds the page at `url`
 - With `crawl.depth`, the crawl starts from the page at `url` and the listed pages, then follows links on the same site, and under the path of `url`, that robots.txt allows and that `crawl.include` and `crawl.exclude` want. It ends at `crawl.limit`, at `crawl.depth`, or when no page adds a link. `crawl.include` and `crawl.exclude` do not leave out the page at `url`. A sitemap file as `url` is not read as a page, and sets no path
 - With `crawl.depth`, `total` is final only in the `200`, which has `endedAt`: `completed` plus `failed` can reach it in a `202` with more pages to come. `truncated` is `true` when `crawl.limit` or a limit of the API left a page or a link out, when `errors` names a part that could not be listed, when the links of a page were lost, or when the crawl stopped before it followed them, never because of `crawl.depth`
 - With `crawl.depth`, each page is 1 request and its links cost nothing more. A page already cached by an ordinary request is read again. `pages` come by round, then depth, then address
