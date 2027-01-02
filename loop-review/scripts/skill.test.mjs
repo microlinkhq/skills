@@ -185,5 +185,5 @@ test('a wait ends with what it waits for, not after a fixed time', () => {
   assert.match(budget, /For anything else, such as a release or a merge, run one loop, `LOOP_REVIEW_TIMEOUT=540 <skill-dir>\/scripts\/run\.sh wait bash -c '<loop>'`/)
   assert.match(budget, /checks the condition every 10 to 30 seconds and exits 0 as soon as it holds, or 1 as soon as it can no longer hold/)
   assert.match(budget, /Run it again when it ends with exit 124, inside the cap Autopilot or Merge sets for that wait, or 60 minutes in all when neither does/)
-  assert.match(budget, /The only fixed waits are those whose length is known: a rate limit that names its seconds, and the ones this skill writes as `run\.sh wait sleep`/)
+  assert.match(budget, /The only fixed waits are those whose length is known: a rate limit that names its seconds, in sleeps of at most 540 seconds, and the ones this skill writes as `run\.sh wait sleep`/)
 })
