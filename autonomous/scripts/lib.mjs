@@ -356,7 +356,7 @@ export const reviewerState = ({ agents, review, terminalAlive, now }) => {
   const report = agent.lastAssistantMessage ?? null
   const parsed = parseReport(report)
   const idle = secondsBetween(agent.updatedAt ?? review.startedAt, now)
-  const isPassingWait = NEEDS_A_PERSON.has(agent.state) && idle < PASSING_WAIT_SECONDS
+  const isPassingWait = !timing.timedOut && NEEDS_A_PERSON.has(agent.state) && idle < PASSING_WAIT_SECONDS
   if (agent.state !== 'done') return { state: isPassingWait ? 'working' : agent.state, report, ...parsed, ...timing }
   if (parsed.status) return { state: 'done', report, ...parsed, ...timing }
   if (asksAQuestion(report)) return { state: 'waiting', report, ...parsed, ...timing }

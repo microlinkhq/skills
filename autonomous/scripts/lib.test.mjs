@@ -382,6 +382,8 @@ test('reviewerState counts a wait or a block as work until it has lasted a minut
     const agents = [{ paneKey: 'p', state, lastAssistantMessage: null }]
     assert.equal(stateOf(agents, 59).state, 'working', state)
     assert.equal(stateOf(agents, 60).state, state, state)
+    const pastTheLimit = REVIEW_CAP_SECONDS + 1
+    assert.equal(stateOf([{ ...agents[0], updatedAt: at(pastTheLimit) }], pastTheLimit).state, state, `${state} past the time limit`)
   }
 })
 

@@ -2178,16 +2178,18 @@ test('review-stop falls back to the stored handle when Orca cannot list terminal
 })
 
 test('review-stop keeps a waiting reviewer as waiting past the time limit, so its question is escalated', t => {
-  const { run, setState } = setup(t)
-  setState({ review: { ...RUNNING, startedAt: Date.now() - 8 * 60 * 60 * 1000 - 5000 } })
-  const { json } = run(['review-stop'], {
-    'orca agent list': reviewer('waiting', 'Allow git push?'),
-    'orca terminal show': ALIVE,
-    'orca terminal read': ok({ terminal: { tail: [] } }),
-    'orca terminal close': ok({}),
-    'orca terminal list': ok({ terminals: [] })
-  })
-  assert.equal(json.reviewer, 'waiting')
+  for (const waitingForMs of [SETTLED_MS, 5_000]) {
+    const { run, setState } = setup(t)
+    setState({ review: { ...RUNNING, startedAt: Date.now() - 8 * 60 * 60 * 1000 - 5000 } })
+    const { json } = run(['review-stop'], {
+      'orca agent list': reviewer('waiting', 'Allow git push?', waitingForMs),
+      'orca terminal show': ALIVE,
+      'orca terminal read': ok({ terminal: { tail: [] } }),
+      'orca terminal close': ok({}),
+      'orca terminal list': ok({ terminals: [] })
+    })
+    assert.equal(json.reviewer, 'waiting', `waiting for ${waitingForMs} ms`)
+  }
 })
 
 test('a review that passed but waits on CI is remembered, so next says to poll CI after a compaction', t => {
