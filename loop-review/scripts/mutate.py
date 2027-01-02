@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Break the code on purpose, one mutation at a time, and see whether a test notices.
 
-    mutate.py <plan.json> [--full] [--jobs <n>] [--seconds <n>]
+    mutate.py <plan.json> [--full | --recheck] [--jobs <n>] [--seconds <n>]
 
 Run it from the pull request's tree, with everything committed. The plan is a
 JSON list, one object per mutation:
@@ -23,8 +23,13 @@ nothing, so the run stops.
 
 A mutation a test caught is not run again while nothing it depends on changed:
 the mutation itself, the top-level block of code around it, and the files in
-`reads`, which may gain lines but not lose or change one. `--full` forgets what was
-caught and runs them all; when it ends with 3, go on without `--full`.
+`reads`, which may gain lines. They may lose or change one only in a JavaScript
+test file, where the test that caught it is a top-level `test`, `it` or
+`describe` that did not change and uses, by name, no function that did. Any
+other changed line runs it again. A last `RECHECK=<n>` line counts the ones carried
+past a changed line: `--recheck` runs those again, and once it has, they count as
+caught now. `--full` forgets what was caught and runs them all; when it ends with
+3, go on without `--full`.
 
 It prints one line per mutation and a MUTATIONS line, and exits 0 when every one
 is caught, 1 when one is green, 2 when it could not run or `--seconds` (default
@@ -64,6 +69,18 @@ COMMENTS = (r'(?:^|\s)#.*', r'(?:^|\s)//.*', r'/\*.*?\*/')
 MULTILINE_QUOTES = ('`', '"""', "'''")
 DOUBLE_QUOTED = r'"(?:\\.|[^"\\])*"'
 SINGLE_QUOTED = r"'(?:\\.|[^'\\])*'"
+ANSI = re.compile(r'\x1b\[[0-9;]*[A-Za-z]')
+FAILURE_MARK = re.compile(r'^\s*(?:[✖✘×✗]|not ok \d+ -|FAIL)\s+(?:\[fail\]: )?')
+DURATION = re.compile(r'\s+(?:\([\d.]+m?s\)|\d+m?s)$')
+TITLE_PARTS = re.compile(r' [›>] ')
+TEST_TITLE = re.compile(rf'(?:await )?(?:test|it|describe)(?:\.\w+)*\(\s*({DOUBLE_QUOTED}|{SINGLE_QUOTED}|`[^`$\\]*`)\s*,')
+RUNS_ONLY_SOME = re.compile(r'\b(?:test|it|describe)(?:\.\w+)*\.only\b')
+FUNCTION = re.compile(
+    r'(?:export )?(?:(?:async )?function\b\s*\*?\s*(\w+)|const (\w+) = (?:async )?(?:\((?:[^()]|\([^()]*\))*\)|\w+) =>)')
+PLAIN_CONSTANT = re.compile(r'''const (\w+) = (?!new |await )[\w\s.+*/'"-]+$''')
+TEST_LOOP_START = re.compile(r'for \(const .* of .*')
+TEST_CALL = re.compile(r'(?:test|it)(?:\.\w+)*\(')
+WORD = re.compile(r'[\w$]+')
 TOKEN = re.compile('|'.join([*MULTILINE_QUOTES, DOUBLE_QUOTED, SINGLE_QUOTED, *COMMENTS, r'[()\[\]{}]']))
 
 
@@ -233,27 +250,123 @@ def block_around(text, old):
     return '\n'.join(lines[start:end]).rstrip()
 
 
-def tests_only_gained_lines(tree, commit, mutation):
-    """Whether the files in `reads` lost no line since `commit`, and no file changed its mode."""
+def split_blocks(text):
+    """The top-level blocks of `text`, with each line of a list of plain constants as its own."""
+    lines = text.split('\n')
+    starts = [0, *(number for number in block_starts(lines) if number), len(lines)]
+    blocks = ['\n'.join(lines[start:end]).strip() for start, end in zip(starts, starts[1:])]
+    return [part for block in blocks
+            for part in (block.split('\n') if all(map(PLAIN_CONSTANT.match, block.split('\n'))) else [block])]
+
+
+def is_one_statement(block):
+    """Whether no line after the first starts another statement, which could change what other tests find."""
+    return all(not line.strip() or line[0].isspace() or line.startswith((')', ']', '}', *COMMENT_STARTS))
+               for line in block.split('\n')[1:])
+
+
+def title_of(block):
+    found = is_one_statement(block) and TEST_TITLE.match(block)
+    return re.sub(r'\\(.)', r'\1', found[1][1:-1]) if found else None
+
+
+def is_test_loop(block):
+    """Whether it only makes tests, whose names nobody can know without running it."""
+    lines = block.split('\n')
+    opening = next((number for number, line in enumerate(lines) if line.endswith(') {') and not line[0].isspace()), None)
+    if opening is None or not is_one_statement(block) or not TEST_LOOP_START.match(block):
+        return False
+    body = [line[2:] for line in lines[opening + 1:-1] if line.startswith('  ') and not line[2:3].isspace()]
+    return all(line.startswith((')', '}', *COMMENT_STARTS)) or TEST_CALL.match(line) for line in body)
+
+
+def only_makes_tests(block):
+    return bool(title_of(block)) or is_test_loop(block)
+
+
+def name_defined_by(block):
+    """The name of the one function or plain constant that is all there is in `block`: defining it does nothing else."""
+    constant = PLAIN_CONSTANT.match(block)
+    found = constant or is_one_statement(block) and FUNCTION.match(block)
+    return next(filter(None, found.groups())) if found else None
+
+
+def failed_titles(output):
+    """What stands alone on a line, without the files before it, when a line marked as a failure holds it too."""
+    lines = ANSI.sub('', output).splitlines()
+    marked = [FAILURE_MARK.sub('', line) for line in lines if FAILURE_MARK.match(line)]
+    alone = {DURATION.sub('', FAILURE_MARK.sub('', line)).strip() for line in lines}
+    return {TITLE_PARTS.split(text)[-1] for text in alone if text and any(line.startswith(text) for line in marked)}
+
+
+def failed_tests(output, tree, reads):
+    """The top-level tests of `reads` that failed, as [file, title], without a title that two of them share."""
+    titles = [(file, title) for file in reads for title in map(title_of, split_blocks(show(tree, 'HEAD', file) or '')) if title]
+    uses = Counter(title for _, title in titles)
+    failed = failed_titles(output)
+    return [[file, title] for file, title in titles if uses[title] == 1 and title in failed]
+
+
+def names_reached_by(definitions, changed):
+    """The changed names, and every one defined from them, directly or through others."""
+    reached = set(changed)
+    while True:
+        more = {name for name, words in definitions if words & reached} - reached
+        if not more:
+            return reached
+        reached |= more
+
+
+def unaffected_tests(before, now):
+    """The titles of the tests that a change of their file cannot reach; none when it changed what any test may find."""
+    old, new = split_blocks(before), split_blocks(now)
+    changed = [block for block in set(old) ^ set(new) if block and not only_makes_tests(block)]
+    if RUNS_ONLY_SOME.search(now) or not all(map(name_defined_by, changed)):
+        return set()
+    rest = [(name_defined_by(block), set(WORD.findall(block))) for block in new if not only_makes_tests(block)]
+    reached = names_reached_by([(name, words) for name, words in rest if name], map(name_defined_by, changed))
+    if any(words & reached for name, words in rest if not name):
+        return set()
+    return {title_of(block) for block in new if title_of(block) and block in old and not set(WORD.findall(block)) & reached}
+
+
+def catching_test_is_unaffected(tree, record, changed):
+    """Whether one of the tests that caught it is in a file of `changed`, or beside them, and out of reach of every change."""
+    commit = record['commit']
+    unaffected = {}
+    for file in changed:
+        before, now = show(tree, commit, file), show(tree, 'HEAD', file)
+        if before is None or now is None or not any(map(title_of, split_blocks(now))):
+            return False
+        unaffected[file] = unaffected_tests(before, now)
+    return any(file not in unaffected or title in unaffected[file] for file, title in record.get('tests', []))
+
+
+def reads_that_lost_lines(tree, commit, mutation):
+    """The files in `reads` that lost a line since `commit`, or None when a file changed its mode."""
     file, reads = mutation['file'], mutation['reads']
     changes = git(tree, 'diff', '--no-ext-diff', '--no-renames', '--numstat', '--summary', commit, 'HEAD', '--', file, *reads)
+    lost_lines = []
     for line in changes.splitlines():
         is_mode_change = '\t' not in line
         if is_mode_change:
-            return False
+            return None
         _, lost, changed = line.split('\t')
         if lost != '0' and (changed != file or file in reads):
-            return False
-    return True
+            lost_lines.append(changed)
+    return lost_lines
 
 
-def still_caught(tree, mutation, record):
+def still_caught(tree, mutation, record, recheck):
     if not record or record['mutation'] != mutation:
         return False
     commit = record['commit']
     before = block_around(show(tree, commit, mutation['file']), mutation['old'])
     now = block_around(show(tree, 'HEAD', mutation['file']), mutation['old'])
-    return before == now and tests_only_gained_lines(tree, commit, mutation)
+    if before != now:
+        return False
+    changed = reads_that_lost_lines(tree, commit, mutation)
+    return changed == [] or bool(changed) and not recheck and catching_test_is_unaffected(tree, record, changed)
 
 
 def read_records(path):
@@ -379,15 +492,16 @@ class Sweep:
         def work(copy):
             write_mutation(copy, mutation)
             start = time.monotonic()
-            code, _ = self.runner.test(mutation['test'], copy, limit)
-            return code, time.monotonic() - start
+            code, output = self.runner.test(mutation['test'], copy, limit)
+            return code, output, time.monotonic() - start
 
-        code, seconds = self.in_copy(work)
+        code, output, seconds = self.in_copy(work)
         with self.lock:
             if code == 0:
                 print(f"GREEN {mutation['name']}{self.doubt(mutation['file'])}", flush=True)
             else:
-                self.records[mutation['name']] = {'mutation': mutation, 'commit': self.head}
+                tests = failed_tests(output, self.tree, mutation['reads'])
+                self.records[mutation['name']] = {'mutation': mutation, 'commit': self.head, 'tests': tests}
                 print(f"caught {mutation['name']} ({'timed out after ' if code is None else ''}{seconds:.0f}s)", flush=True)
                 write_records(self.records_path, self.records)
         return code != 0
@@ -411,10 +525,14 @@ def unchanged_checks(commands, jobs):
     return checks
 
 
-def sweep_plan(plan, sweep, full, jobs):
+def sweep_plan(plan, sweep, full, recheck, jobs):
     if full:
         sweep.forget()
-    carried = [mutation for mutation in plan if still_caught(sweep.tree, mutation, sweep.records.get(mutation['name']))]
+    def is_carried(mutation, recheck):
+        return still_caught(sweep.tree, mutation, sweep.records.get(mutation['name']), recheck)
+
+    carried = [mutation for mutation in plan if is_carried(mutation, recheck)]
+    to_recheck = [mutation for mutation in carried if not is_carried(mutation, recheck=True)]
     for mutation in carried:
         print(f"carried {mutation['name']} (caught at {sweep.records[mutation['name']]['commit'][:7]})")
     todo = [mutation for mutation in plan if mutation not in carried]
@@ -428,13 +546,17 @@ def sweep_plan(plan, sweep, full, jobs):
         raise Blocked('no mutation finished before the run ended: name a narrower test, or pass more --seconds')
     green = results.count(False)
     print(f'MUTATIONS caught={results.count(True)} carried={len(carried)} green={green} left={left}')
+    if to_recheck:
+        print(f'RECHECK={len(to_recheck)}')
     return 1 if green else 3 if left else 0
 
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument('plan')
-    parser.add_argument('--full', action='store_true')
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument('--full', action='store_true')
+    scope.add_argument('--recheck', action='store_true')
     parser.add_argument('--jobs', type=int, default=max(1, min(MAX_JOBS, (os.cpu_count() or 1) // CORES_PER_JOB)))
     parser.add_argument('--seconds', type=float, default=DEFAULT_SECONDS)
     options = parser.parse_args(argv)
@@ -477,7 +599,7 @@ def main(argv):
         with only_run(logs), temp_root() as root:
             plan = read_plan(options.plan, tree)
             sweep = Sweep(tree, os.path.join(logs, 'mutations.json'), runner, root)
-            return sweep_plan(plan, sweep, options.full, options.jobs)
+            return sweep_plan(plan, sweep, options.full, options.recheck, options.jobs)
     except Blocked as blocked:
         print(f'STATUS=blocked\nREASON={blocked}')
         if blocked.detail:

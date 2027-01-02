@@ -722,3 +722,167 @@ test('a linked worktree keeps its own record and its index', () => {
   assert.ok(existsSync(join(tree, '.git/loop-review/mutations.json')))
   assert.ok(existsSync(join(tree, '.git/worktrees/linked/loop-review/mutations.json')))
 })
+
+const NAMED_TESTS = `const test = require('node:test')
+const assert = require('node:assert')
+const age = require('./age.js')
+
+const ADULT_AGE = 18
+const CHILD_AGE = 11
+
+const isAdult = (years, check = (() => age.isAdult)()) => check(years)
+
+const isChild = years => age.isChild(years)
+
+const isYoung = years => isChild(years)
+
+test('an adult', () => {
+  assert.equal(isAdult(ADULT_AGE), true)
+})
+
+test('a child', () => {
+  assert.equal(isYoung(CHILD_AGE), true)
+})
+
+for (const years of [3, 4]) {
+  test(\`a child of \${years}\`, () => {
+    assert.equal(isChild(years), true)
+  })
+}
+`
+const NAMED = { ...ADULT, test: 'echo run >> "$RUNS"; env -u NODE_TEST_CONTEXT node age.test.js' }
+
+const outcomeAfter = (edit, { before = NAMED_TESTS, mutation = NAMED, files = {} } = {}) => {
+  const { commit, mutate } = repository({ 'age.js': SOURCE, 'age.test.js': before, ...files })
+  const first = mutate([mutation])
+  assert.match(first.stdout, /^MUTATIONS caught=1 /m, first.stdout)
+  const edited = edit(before)
+  assert.notEqual(edited, before)
+  commit({ 'age.test.js': edited })
+  const { stdout } = mutate([mutation])
+  return stdout.match(/^(carried|caught|GREEN) adult/m)?.[1] ?? stdout
+}
+
+const replaced = (old, now) => tests => tests.replace(old, () => now)
+
+const OUT_OF_REACH = {
+  'another test': replaced('isYoung(CHILD_AGE), true', 'isYoung(CHILD_AGE - 1), true'),
+  'a function only other tests use': replaced('isChild = years => age.isChild(years)', 'isChild = years => age.isChild(Number(years))'),
+  'a constant only other tests use': replaced('CHILD_AGE = 11', 'CHILD_AGE = 10'),
+  'a loop that only makes tests': replaced('[3, 4]', '[3, 5]'),
+  'a test that is gone': replaced(/test\('a child', [^]*?\n}\)\n\n/, '')
+}
+
+for (const [what, edit] of Object.entries(OUT_OF_REACH)) {
+  test(`a caught mutation carries over when a fix changes ${what}`, () => {
+    assert.equal(outcomeAfter(edit), 'carried')
+  })
+}
+
+const IN_REACH = {
+  'the test that caught it': replaced('isAdult(ADULT_AGE), true', 'isAdult(ADULT_AGE), !false'),
+  'the name of the test that caught it': replaced("'an adult'", "'a grown-up'"),
+  'a function that test uses': replaced('=> check(years)', '=> check(Number(years))'),
+  'a constant that test uses': replaced('ADULT_AGE = 18', 'ADULT_AGE = 18.0'),
+  'what it loads': replaced("require('node:assert')", "require('node:assert/strict')"),
+  'a function that a call outside the tests uses': tests =>
+    `${tests}\nisYoung(CHILD_AGE)\n`.replace('isChild = years => age.isChild(years)', 'isChild = years => age.isChild(Number(years))'),
+  'a second statement beside another test': replaced("isYoung(CHILD_AGE), true)\n})", "isYoung(CHILD_AGE), !false)\n})\nglobalThis.changed = true"),
+  'a second statement beside a function': replaced('isYoung = years => isChild(years)', 'isYoung = years => isChild(Number(years))\nglobalThis.changed = true'),
+  'what runs around every test': tests => tests.replace('CHILD_AGE = 11', 'CHILD_AGE = 10') + "\ntest.beforeEach(() => isChild(CHILD_AGE))\n",
+  'a loop that does more than make tests': replaced('[3, 4]) {\n', '[3, 5]) {\n  globalThis.changed = true\n')
+}
+
+for (const [what, edit] of Object.entries(IN_REACH)) {
+  test(`a caught mutation runs again when a fix changes ${what}`, () => {
+    assert.equal(outcomeAfter(edit), 'caught')
+  })
+}
+
+test('a caught mutation runs again when a fix changes which tests run', () => {
+  assert.notEqual(outcomeAfter(replaced("test('a child'", "test.only('a child'")), 'carried')
+})
+
+test('a function that reaches the catching test through others runs its mutation again', () => {
+  const before = NAMED_TESTS.replace('=> check(years)', '=> isYoung(0) && check(years)')
+  const edit = replaced('isChild = years => age.isChild(years)', 'isChild = years => age.isChild(Number(years))')
+  assert.equal(outcomeAfter(edit, { before }), 'caught')
+})
+
+const otherTest = OUT_OF_REACH['another test']
+
+test('a mutation runs again when nothing names the test that caught it', () => {
+  const quiet = { ...NAMED, test: `(${NAMED.test}) > /dev/null` }
+  assert.equal(outcomeAfter(otherTest, { mutation: quiet }), 'caught')
+})
+
+test('a failure is not taken for that of a test whose name only starts or ends like it', () => {
+  for (const name of ['an adult of 18', 'not an adult']) {
+    const before = NAMED_TESTS.replace("test('an adult', () => {\n  assert.equal(isAdult(ADULT_AGE), true)", "test('an adult', () => {\n  assert.ok(true)") +
+      `\nfor (const name of ['${name}']) {\n  test(name, () => {\n    assert.equal(isAdult(ADULT_AGE), true)\n  })\n}\n`
+    assert.equal(outcomeAfter(otherTest, { before }), 'caught', name)
+  }
+})
+
+test('two tests with one name do not say which of them caught a mutation', () => {
+  const before = NAMED_TESTS.replace("'a child',", "'an adult',")
+  assert.equal(outcomeAfter(otherTest, { before }), 'caught')
+})
+
+test('ava names the test that failed below its failures, without the message beside it', () => {
+  const ava = "printf '  ✘ [fail]: age › an adult Difference:\\n  ─\\n\\n  age › an adult\\n\\n'"
+  const mutation = { ...NAMED, test: `${NAMED.test} > /dev/null || { ${ava}; exit 1; }` }
+  assert.equal(outcomeAfter(otherTest, { mutation }), 'carried')
+})
+
+test('a changed helper file runs a mutation again, whichever test caught it', () => {
+  const { commit, mutate } = repository({ 'age.js': SOURCE, 'age.test.js': NAMED_TESTS, 'helper.js': 'exports.one = () => 1\n' })
+  const mutation = { ...NAMED, reads: ['age.test.js', 'helper.js'] }
+  mutate([mutation])
+  commit({ 'helper.js': 'exports.one = () => 2\n' })
+  assert.match(mutate([mutation]).stdout, /^caught adult/m)
+})
+
+test('a changed test file leaves alone what a test of another file caught', () => {
+  const others = "const test = require('node:test')\n\ntest('another', () => {})\n"
+  const { commit, mutate } = repository({ 'age.js': SOURCE, 'age.test.js': NAMED_TESTS, 'other.test.js': others })
+  const mutation = { ...NAMED, reads: ['age.test.js', 'other.test.js'] }
+  mutate([mutation])
+  commit({ 'other.test.js': others.replace('{}', '{ }') })
+  assert.match(mutate([mutation]).stdout, /^carried adult/m)
+})
+
+test('what was carried past a changed line is counted, and --recheck runs only that, once', () => {
+  const { commit, mutate } = repository({ 'age.js': SOURCE, 'age.test.js': NAMED_TESTS, 'other.test.js': TESTS })
+  const other = { ...ADULT, name: 'other', test: 'echo run >> "$RUNS"; node other.test.js', reads: ['other.test.js'] }
+  const plan = [NAMED, other]
+  assert.doesNotMatch(mutate(plan).stdout, /RECHECK/)
+  commit({ 'age.test.js': otherTest(NAMED_TESTS) })
+  const carried = mutate(plan)
+  assert.match(carried.stdout, /^MUTATIONS caught=0 carried=2 green=0 left=0\nRECHECK=1$/m)
+  assert.equal(carried.status, 0)
+  const rechecked = mutate(plan, '--recheck')
+  assert.match(rechecked.stdout, /^caught adult/m)
+  assert.match(rechecked.stdout, /^carried other/m)
+  assert.doesNotMatch(rechecked.stdout, /RECHECK/)
+  const after = mutate(plan)
+  assert.match(after.stdout, /carried=2/)
+  assert.doesNotMatch(after.stdout, /RECHECK/)
+})
+
+test('--recheck finds what a changed test left green through what the tests share', () => {
+  const shared = NAMED_TESTS.replace("test('an adult'", "const seen = []\n\ntest('fills', () => {\n  seen.push(1)\n})\n\ntest('an adult'")
+    .replace('isAdult(ADULT_AGE), true', 'seen.length === 0 || isAdult(ADULT_AGE), true')
+  const { commit, mutate } = repository({ 'age.js': SOURCE, 'age.test.js': shared })
+  assert.match(mutate([NAMED]).stdout, /^caught adult/m)
+  commit({ 'age.test.js': shared.replace('seen.push(1)', 'seen.slice(1)') })
+  assert.match(mutate([NAMED]).stdout, /^carried adult[^]*^RECHECK=1$/m)
+  const { stdout, status } = mutate([NAMED], '--recheck')
+  assert.match(stdout, /^GREEN adult/m)
+  assert.equal(status, 1)
+})
+
+test('--full and --recheck do not go together', () => {
+  const { mutate } = repository()
+  assert.equal(mutate([ADULT], '--full', '--recheck').status, 2)
+})
