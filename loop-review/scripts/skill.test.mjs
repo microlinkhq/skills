@@ -180,7 +180,10 @@ test('after a push the bots are read before the CI wait, and a fix does not wait
 test('a wait ends with what it waits for, not after a fixed time', () => {
   const budget = between('## Token budget', '## Terms')
   assert.match(budget, /- Never wait with a fixed `sleep`/)
-  assert.match(budget, /Run a local command in the foreground, through `run\.sh`/)
-  assert.match(budget, /checks the condition every 10 to 30 seconds and ends as soon as it holds, or as soon as it can no longer hold/)
-  assert.match(budget, /The one exception is a wait whose length is known, such as a rate limit that names its seconds/)
+  assert.match(budget, /Run tests, installs and builds in the foreground, through `run\.sh` with the host's longest command timeout/)
+  assert.match(budget, /Wait for CI with `run\.sh ci` and for the bots with `bots\.py --wait`/)
+  assert.match(budget, /For anything else, .* run one loop, `LOOP_REVIEW_TIMEOUT=540 <skill-dir>\/scripts\/run\.sh wait bash -c '<loop>'`/)
+  assert.match(budget, /checks the condition every 10 to 30 seconds and exits 0 as soon as it holds, or 1 as soon as it can no longer hold/)
+  assert.match(budget, /Run it again when it ends with exit 124/)
+  assert.match(budget, /The only fixed waits are those whose length is known: a rate limit that names its seconds, and the ones this skill writes as `run\.sh wait sleep`/)
 })
