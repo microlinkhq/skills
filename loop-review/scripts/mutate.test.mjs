@@ -1007,9 +1007,11 @@ for (const spelling of CATCHING) {
   })
 }
 
-test('a test that is awaited is named by its failure', () => {
+test('a test that is awaited is named by its failure, and is still a test when a fix changes it', () => {
   const before = ESM_TESTS.replace("test('an adult'", "await test('an adult'")
   assert.equal(outcomeAfter(otherTest, { before, file: 'age.test.mjs' }), 'carried')
+  const both = before.replace("test('a child'", "await test('a child'")
+  assert.equal(outcomeAfter(otherTest, { before: both, file: 'age.test.mjs' }), 'carried')
 })
 
 test('a loop that makes its tests with `it` only makes tests', () => {
@@ -1135,14 +1137,8 @@ test('a test made in a loop does not lend its failure to a top-level one with it
   assert.equal(outcomeAfter(otherTest, { mutation: printed('ok 1 - an adult\\nnot ok 2 - an adult\\n') }), 'caught')
 })
 
-const HOOKS = ['before', 'after', 'beforeEach', 'afterEach', 'beforeAll', 'afterAll']
-const described = (hook = 'beforeEach') => NAMED_TESTS.replace("require('./age.js')\n",
-  "require('./age.js')\nconst { it, describe, before, after, beforeEach, afterEach } = test\nconst beforeAll = before\nconst afterAll = after\n") + `
+const DESCRIBED = NAMED_TESTS.replace("require('./age.js')\n", "require('./age.js')\nconst { it, describe, beforeEach } = test\n") + `
 describe('children', () => {
-  ${hook}(() => {
-    globalThis.child = 1
-  })
-
   it('a young child', () => {
     assert.equal(isChild(5), true)
   })
@@ -1161,24 +1157,6 @@ describe('children', () => {
 })
 `
 
-const INSIDE_DESCRIBE = {
-  'a test': replaced('isChild(5)', 'isChild(4)'),
-  'a test of a describe inside it': replaced('isChild(1)', 'isChild(2)'),
-  'a loop of tests inside it': replaced('[6, 7]', '[6, 8]')
-}
-
-for (const [what, edit] of Object.entries(INSIDE_DESCRIBE)) {
-  test(`a caught mutation carries over when a fix changes ${what}, in a describe`, () => {
-    assert.equal(outcomeAfter(edit, { before: described() }), 'carried')
-  })
-}
-
-for (const hook of HOOKS) {
-  test(`a caught mutation carries over when a fix changes the ${hook} hook of a describe`, () => {
-    assert.equal(outcomeAfter(replaced('child = 1', 'child = 2'), { before: described(hook) }), 'carried')
-  })
-}
-
 const LOADS = '  globalThis.changed = true\n'
 const LOADED_INSIDE = {
   'a describe': "describe('children', () => {\n",
@@ -1189,32 +1167,13 @@ const LOADED_INSIDE = {
 for (const [what, opening] of Object.entries(LOADED_INSIDE)) {
   test(`a caught mutation runs again when a fix changes what ${what} runs as the file loads`, () => {
     const edit = tests => tests.replace(opening, () => `${opening}${LOADS}`).replace('isChild(5)', 'isChild(4)')
-    assert.equal(outcomeAfter(edit, { before: described() }), 'caught')
+    assert.equal(outcomeAfter(edit, { before: DESCRIBED }), 'caught')
   })
 }
 
-test('a hook in a loop that no describe holds is around every test', () => {
-  const before = described().replace('for (const years of [3, 4]) {\n', 'for (const years of [3, 4]) {\n  beforeEach(() => {})\n')
+test('a hook in a loop is around every test', () => {
+  const before = DESCRIBED.replace('for (const years of [3, 4]) {\n', 'for (const years of [3, 4]) {\n  beforeEach(() => {})\n')
   assert.equal(outcomeAfter(replaced('[3, 4]', '[3, 5]'), { before }), 'caught')
-})
-
-const HOOK_IN_LOOP = '  for (const years of [6, 7]) {\n    beforeEach(() => {})\n'
-const DESCRIBE_IN_LOOP = `
-for (const group of ['more']) {
-  describe(group, () => {
-    beforeEach(() => {})
-
-    it('a small child', () => {
-      assert.equal(isChild(2), true)
-    })
-  })
-}
-`
-
-test('a hook belongs to the describe around it, with a loop between them or around both', () => {
-  const inLoop = described().replace('  for (const years of [6, 7]) {\n', HOOK_IN_LOOP)
-  assert.equal(outcomeAfter(replaced('[6, 7]', '[6, 8]'), { before: inLoop }), 'carried')
-  assert.equal(outcomeAfter(replaced('isChild(2)', 'isChild(3)'), { before: described() + DESCRIBE_IN_LOOP }), 'carried')
 })
 
 test('a failure of ava that no line repeats names no test', () => {

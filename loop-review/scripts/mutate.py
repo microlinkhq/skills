@@ -82,9 +82,8 @@ JAVASCRIPT = re.compile(r'\.[cm]?[jt]sx?$')
 FUNCTION = re.compile(
     r'(?:(?:async )?function\b\s*\*?\s*(\w+)|const (\w+) = (?:async )?(?:\((?:[^()]|\([^()]*\))*\)|\w+) =>)')
 PLAIN_CONSTANT = re.compile(r'''const (\w+) = (?!new |await |delete |[^=]*(?:\+\+|--))[\w\s.+*/'"-]+$''')
-HOLDS_TESTS = re.compile(rf'(describe{TEST_MODIFIERS}\()|for \(const .* of .*')
-TEST_CALL = re.compile(rf'(?:test|it){TEST_MODIFIERS}\(')
-HOOK = re.compile(r'(?:before|after)(?:Each|All)?\(')
+TEST_LOOP_START = re.compile(r'for \(const .* of .*')
+TEST_CALL = re.compile(rf'(?:await )?(?:test|it){TEST_MODIFIERS}\(')
 CLOSING_LINE = re.compile(r'[)\]}]+(?: \{|;)?$')
 SEPARATOR_TOKEN = re.compile('|'.join(['`', DOUBLE_QUOTED, SINGLE_QUOTED, r'//.*', r'/\*.*?\*/', r'[()\[\]{},;]']))
 WORD = re.compile(r'[\w$]+')
@@ -304,30 +303,21 @@ def indentation(line):
     return len(line) - len(line.lstrip())
 
 
-def holds_only_tests(lines, in_describe):
-    """Whether a loop or a `describe` holds nothing but tests, the hooks of a `describe` around them, and more loops and `describe`s that do."""
+def is_test_loop(block):
+    """Whether every line of its own makes a test, whose names nobody can know without running it."""
+    lines = block.split('\n')
     opening = next((number for number, line in enumerate(lines) if line.endswith(' {')), None)
-    if opening is None:
+    if opening is None or not TEST_LOOP_START.match(block):
         return False
     body = [line for line in lines[opening + 1:-1] if line.strip()]
     depth = min(filter(None, map(indentation, body)), default=0)
-    direct = [number for number, line in enumerate(body) if indentation(line) <= depth]
-    for start, end in zip(direct, [*direct[1:], len(body)]):
-        line = body[start].lstrip()
-        inner = HOLDS_TESTS.match(line)
-        if inner and not holds_only_tests(body[start:end + 1], in_describe or bool(inner[1])):
-            return False
-        if not (inner or line.startswith((')', '}', *COMMENT_STARTS)) or TEST_CALL.match(line) or in_describe and HOOK.match(line)):
-            return False
-    return True
+    own = [line.lstrip() for line in body if indentation(line) <= depth]
+    return all(line.startswith((')', '}', *COMMENT_STARTS)) or TEST_CALL.match(line) for line in own)
 
 
 def only_makes_tests(block):
-    """Whether it is a test, or a loop or a `describe` of them: what it holds runs when its tests do, not when the file loads."""
-    if not is_one_statement(block):
-        return False
-    holder = HOLDS_TESTS.match(block)
-    return holds_only_tests(block.split('\n'), bool(holder[1])) if holder else bool(TEST_TITLE.match(block))
+    """Whether it is a test or a loop of them and nothing else. A `describe` is not: what it holds runs as the file loads."""
+    return is_one_statement(block) and (bool(TEST_CALL.match(block)) or is_test_loop(block))
 
 
 def name_defined_by(block):
