@@ -73,13 +73,17 @@ ANSI = re.compile(r'\x1b\[[0-9;]*[A-Za-z]')
 FAILURE_MARK = re.compile(r'^\s*(?:[✖✘×✗]|not ok \d+ -|FAIL)\s+(?:\[fail\]: )?')
 DURATION = re.compile(r'\s+(?:\([\d.]+m?s\)|\d+m?s)$')
 TITLE_PARTS = re.compile(r' [›>] ')
-TEST_TITLE = re.compile(rf'(?:await )?(?:test|it|describe)(?:\.\w+)*\(\s*({DOUBLE_QUOTED}|{SINGLE_QUOTED}|`[^`$\\]*`)\s*,')
+TITLE = rf'({DOUBLE_QUOTED}|{SINGLE_QUOTED}|`[^`$\\]*`)'
+TEST_MODIFIERS = r'(?:\.(?:skip|todo|serial|failing|concurrent))*'
+TEST_TITLE = re.compile(rf'(?:await )?(?:test|it|describe){TEST_MODIFIERS}\(\s*{TITLE}\s*,')
+TITLE_AT_ANY_DEPTH = re.compile(rf'(?:test|it|describe)(?:\.\w+)*\(\s*{TITLE}')
+JAVASCRIPT = re.compile(r'\.[cm]?[jt]sx?$')
 RUNS_ONLY_SOME = re.compile(r'\b(?:test|it|describe)(?:\.\w+)*\.only\b')
 FUNCTION = re.compile(
-    r'(?:export )?(?:(?:async )?function\b\s*\*?\s*(\w+)|const (\w+) = (?:async )?(?:\((?:[^()]|\([^()]*\))*\)|\w+) =>)')
+    r'(?:(?:async )?function\b\s*\*?\s*(\w+)|const (\w+) = (?:async )?(?:\((?:[^()]|\([^()]*\))*\)|\w+) =>)')
 PLAIN_CONSTANT = re.compile(r'''const (\w+) = (?!new |await )[\w\s.+*/'"-]+$''')
 TEST_LOOP_START = re.compile(r'for \(const .* of .*')
-TEST_CALL = re.compile(r'(?:test|it)(?:\.\w+)*\(')
+TEST_CALL = re.compile(rf'(?:test|it){TEST_MODIFIERS}\(')
 WORD = re.compile(r'[\w$]+')
 TOKEN = re.compile('|'.join([*MULTILINE_QUOTES, DOUBLE_QUOTED, SINGLE_QUOTED, *COMMENTS, r'[()\[\]{}]']))
 
@@ -265,9 +269,17 @@ def is_one_statement(block):
                for line in block.split('\n')[1:])
 
 
+def unquoted(literal):
+    return re.sub(r'\\(.)', r'\1', literal[1:-1])
+
+
 def title_of(block):
     found = is_one_statement(block) and TEST_TITLE.match(block)
-    return re.sub(r'\\(.)', r'\1', found[1][1:-1]) if found else None
+    return unquoted(found[1]) if found else None
+
+
+def indentation(line):
+    return len(line) - len(line.lstrip())
 
 
 def is_test_loop(block):
@@ -276,8 +288,10 @@ def is_test_loop(block):
     opening = next((number for number, line in enumerate(lines) if line.endswith(') {') and not line[0].isspace()), None)
     if opening is None or not is_one_statement(block) or not TEST_LOOP_START.match(block):
         return False
-    body = [line[2:] for line in lines[opening + 1:-1] if line.startswith('  ') and not line[2:3].isspace()]
-    return all(line.startswith((')', '}', *COMMENT_STARTS)) or TEST_CALL.match(line) for line in body)
+    body = [line for line in lines[opening + 1:-1] if line.strip()]
+    depth = min(filter(None, map(indentation, body)), default=0)
+    statements = [line.lstrip() for line in body if indentation(line) <= depth]
+    return all(line.startswith((')', '}', *COMMENT_STARTS)) or TEST_CALL.match(line) for line in statements)
 
 
 def only_makes_tests(block):
@@ -291,6 +305,11 @@ def name_defined_by(block):
     return next(filter(None, found.groups())) if found else None
 
 
+def statements(blocks):
+    """The blocks that run when the file loads, in their order: neither tests nor one definition."""
+    return [block for block in blocks if block and not only_makes_tests(block) and not name_defined_by(block)]
+
+
 def failed_titles(output):
     """What stands alone on a line, without the files before it, when a line marked as a failure holds it too."""
     lines = ANSI.sub('', output).splitlines()
@@ -300,11 +319,13 @@ def failed_titles(output):
 
 
 def failed_tests(output, tree, reads):
-    """The top-level tests of `reads` that failed, as [file, title], without a title that two of them share."""
-    titles = [(file, title) for file in reads for title in map(title_of, split_blocks(show(tree, 'HEAD', file) or '')) if title]
-    uses = Counter(title for _, title in titles)
+    """The top-level tests of `reads` that failed, as [file, title], without a title that two tests, at any depth, end with."""
+    texts = {file: show(tree, 'HEAD', file) or '' for file in reads}
+    titles = [unquoted(found[1]) for text in texts.values() for found in TITLE_AT_ANY_DEPTH.finditer(text)]
+    uses = Counter(TITLE_PARTS.split(title)[-1] for title in titles)
     failed = failed_titles(output)
-    return [[file, title] for file, title in titles if uses[title] == 1 and title in failed]
+    return [[file, title] for file, text in texts.items() for title in map(title_of, split_blocks(text))
+            if title and uses[title] == 1 and title in failed]
 
 
 def names_reached_by(definitions, changed):
@@ -317,28 +338,32 @@ def names_reached_by(definitions, changed):
         reached |= more
 
 
+def words_of(block):
+    return set(WORD.findall(block))
+
+
 def unaffected_tests(before, now):
-    """The titles of the tests that a change of their file cannot reach; none when it changed what any test may find."""
+    """The titles of the tests that a change of their file cannot reach; None when it may reach any test, of any file."""
+    if before is None or now is None:
+        return None
     old, new = split_blocks(before), split_blocks(now)
-    changed = [block for block in set(old) ^ set(new) if block and not only_makes_tests(block)]
-    if RUNS_ONLY_SOME.search(now) or not all(map(name_defined_by, changed)):
-        return set()
-    rest = [(name_defined_by(block), set(WORD.findall(block))) for block in new if not only_makes_tests(block)]
-    reached = names_reached_by([(name, words) for name, words in rest if name], map(name_defined_by, changed))
-    if any(words & reached for name, words in rest if not name):
-        return set()
-    return {title_of(block) for block in new if title_of(block) and block in old and not set(WORD.findall(block)) & reached}
+    if not any(map(title_of, new)) or RUNS_ONLY_SOME.search(now) or statements(old) != statements(new):
+        return None
+    changed = set(map(name_defined_by, set(old) ^ set(new))) - {None}
+    definitions = [(name_defined_by(block), words_of(block)) for block in new if name_defined_by(block)]
+    reached = names_reached_by(definitions, changed)
+    if any(words_of(block) & reached for block in statements(new)):
+        return None
+    return {title_of(block) for block in new if title_of(block) and block in old and not words_of(block) & reached}
 
 
 def catching_test_is_unaffected(tree, record, changed):
     """Whether one of the tests that caught it is in a file of `changed`, or beside them, and out of reach of every change."""
     commit = record['commit']
-    unaffected = {}
-    for file in changed:
-        before, now = show(tree, commit, file), show(tree, 'HEAD', file)
-        if before is None or now is None or not any(map(title_of, split_blocks(now))):
-            return False
-        unaffected[file] = unaffected_tests(before, now)
+    unaffected = {file: unaffected_tests(show(tree, commit, file), show(tree, 'HEAD', file)) if JAVASCRIPT.search(file) else None
+                  for file in changed}
+    if None in unaffected.values():
+        return False
     return any(file not in unaffected or title in unaffected[file] for file, title in record.get('tests', []))
 
 
@@ -498,12 +523,13 @@ class Sweep:
         code, output, seconds = self.in_copy(work)
         with self.lock:
             if code == 0:
+                self.records.pop(mutation['name'], None)
                 print(f"GREEN {mutation['name']}{self.doubt(mutation['file'])}", flush=True)
             else:
                 tests = failed_tests(output, self.tree, mutation['reads'])
                 self.records[mutation['name']] = {'mutation': mutation, 'commit': self.head, 'tests': tests}
                 print(f"caught {mutation['name']} ({'timed out after ' if code is None else ''}{seconds:.0f}s)", flush=True)
-                write_records(self.records_path, self.records)
+            write_records(self.records_path, self.records)
         return code != 0
 
 

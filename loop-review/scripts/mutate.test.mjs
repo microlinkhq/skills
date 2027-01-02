@@ -883,19 +883,92 @@ test('what was carried past a changed line is counted, and --recheck runs only t
   assert.doesNotMatch(after.stdout, /RECHECK/)
 })
 
-test('--recheck finds what a changed test left green through what the tests share', () => {
+test('--recheck finds what a changed test left green through what the tests share, and the next run does not carry it', () => {
   const shared = NAMED_TESTS.replace("test('an adult'", "const seen = []\n\ntest('fills', () => {\n  seen.push(1)\n})\n\ntest('an adult'")
     .replace('isAdult(ADULT_AGE), true', 'seen.length === 0 || isAdult(ADULT_AGE), true')
   const { commit, mutate } = repository({ 'age.js': SOURCE, 'age.test.js': shared })
   assert.match(mutate([NAMED]).stdout, /^caught adult/m)
   commit({ 'age.test.js': shared.replace('seen.push(1)', 'seen.slice(1)') })
   assert.match(mutate([NAMED]).stdout, /^carried adult[^]*^RECHECK=1$/m)
-  const { stdout, status } = mutate([NAMED], '--recheck')
-  assert.match(stdout, /^GREEN adult/m)
-  assert.equal(status, 1)
+  for (const args of [['--recheck'], []]) {
+    const { stdout, status } = mutate([NAMED], ...args)
+    assert.match(stdout, /^GREEN adult/m)
+    assert.equal(status, 1)
+  }
 })
 
 test('--full and --recheck do not go together', () => {
   const { mutate } = repository()
   assert.equal(mutate([ADULT], '--full', '--recheck').status, 2)
+})
+
+const MODIFIERS = ['skip', 'todo', 'serial', 'failing', 'concurrent']
+const MODIFIED = NAMED_TESTS.replace("require('node:test')\n", "require('node:test')\ntest.serial = test.failing = test.concurrent = test.skip\ntest.setup = (title, run) => run()\n")
+
+for (const modifier of MODIFIERS) {
+  test(`a caught mutation carries over when a fix makes another test ${modifier}`, () => {
+    assert.equal(outcomeAfter(replaced("test('a child'", `test.${modifier}('a child'`), { before: MODIFIED }), 'carried')
+    assert.equal(outcomeAfter(replaced("test('a child'", `test.serial.${modifier}('a child'`), { before: MODIFIED }), 'carried')
+  })
+}
+
+test('a call on `test` that makes no test is a statement, with a title or in a loop', () => {
+  const titled = `${MODIFIED}\ntest.setup('shared', () => { globalThis.ready = true })\n`
+  assert.equal(outcomeAfter(replaced('ready = true', 'ready = 1'), { before: titled }), 'caught')
+  const looped = `${MODIFIED}\nfor (const ready of [true]) {\n  test.setup('shared', () => { globalThis.ready = ready })\n}\n`
+  assert.equal(outcomeAfter(replaced('[true]', '[1]'), { before: looped }), 'caught')
+})
+
+test('a loop is read the same however its file is indented', () => {
+  for (const indent of ['    ', '\t']) {
+    const indented = tests => tests.replace(/^( {2})+/gm, spaces => indent.repeat(spaces.length / 2))
+    const onlyTests = indented(NAMED_TESTS)
+    assert.equal(outcomeAfter(replaced('[3, 4]', '[3, 5]'), { before: onlyTests }), 'carried', JSON.stringify(indent))
+    const more = indented(NAMED_TESTS.replace('[3, 4]) {\n', '[3, 4]) {\n  globalThis.changed = years\n'))
+    assert.equal(outcomeAfter(replaced('changed = years', 'changed = -years'), { before: more }), 'caught', JSON.stringify(indent))
+  }
+})
+
+test('statements that change places, or lose one of two that are the same, run a mutation again', () => {
+  const ordered = 'globalThis.first = 1\n\nglobalThis.second = globalThis.first\n'
+  const swapped = 'globalThis.second = globalThis.first\n\nglobalThis.first = 1\n'
+  assert.equal(outcomeAfter(replaced(ordered, swapped), { before: `${NAMED_TESTS}\n${ordered}` }), 'caught')
+  const twice = 'globalThis.count = 1\n\nglobalThis.count = 1\n'
+  assert.equal(outcomeAfter(replaced(twice, 'globalThis.count = 1\n'), { before: `${NAMED_TESTS}\n${twice}` }), 'caught')
+})
+
+const PASSING_ADULT = NAMED_TESTS.replace("test('an adult', () => {\n  assert.equal(isAdult(ADULT_AGE), true)", "test('an adult', () => {\n  assert.ok(true)")
+
+test('a test inside another does not lend its name to a top-level one', () => {
+  const before = `${PASSING_ADULT}\ntest('grown', async t => {\n  await t.test('an adult', () => {\n    assert.equal(isAdult(ADULT_AGE), true)\n  })\n})\n`
+  assert.equal(outcomeAfter(replaced('isAdult(ADULT_AGE), true', 'isAdult(ADULT_AGE), !false'), { before }), 'caught')
+})
+
+test('a title that ends like another one, after a separator, names neither', () => {
+  const before = `${PASSING_ADULT}\ntest('older > an adult', () => {\n  assert.equal(isAdult(ADULT_AGE), true)\n})\n`
+  assert.equal(outcomeAfter(replaced('isAdult(ADULT_AGE), true', 'isAdult(ADULT_AGE), !false'), { before }), 'caught')
+})
+
+const SHARED = {
+  'shared.test.js': "const test = require('node:test')\n\nexports.adultAge = () => 18\n\ntest('shared', () => {})\n",
+  'shared.test.mjs': "import test from 'node:test'\n\nexport const adultAge = () => 18\n\ntest('shared', () => {})\n"
+}
+
+for (const [file, shared] of Object.entries(SHARED)) {
+  test(`what ${file} gives other files runs again what a test of theirs caught`, () => {
+    const tests = NAMED_TESTS.replace('ADULT_AGE = 18', `ADULT_AGE = require('./${file}').adultAge()`)
+    const { commit, mutate } = repository({ 'age.js': SOURCE, 'age.test.js': tests, [file]: shared })
+    const mutation = { ...NAMED, reads: ['age.test.js', file] }
+    assert.match(mutate([mutation]).stdout, /^caught adult/m)
+    commit({ [file]: shared.replace('=> 18', '=> 18.0') })
+    assert.match(mutate([mutation]).stdout, /^caught adult/m)
+  })
+}
+
+test('a file that is not JavaScript is not read as its tests', () => {
+  const { commit, mutate } = repository({ 'age.js': SOURCE, 'age.test.php': NAMED_TESTS })
+  const mutation = { ...NAMED, test: NAMED.test.replace('age.test.js', 'age.test.php'), reads: ['age.test.php'] }
+  assert.match(mutate([mutation]).stdout, /^caught adult/m)
+  commit({ 'age.test.php': otherTest(NAMED_TESTS) })
+  assert.match(mutate([mutation]).stdout, /^caught adult/m)
 })
