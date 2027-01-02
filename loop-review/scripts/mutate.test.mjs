@@ -1179,3 +1179,8 @@ test('a hook in a loop is around every test', () => {
 test('a failure of ava that no line repeats names no test', () => {
   assert.equal(outcomeAfter(otherTest, { mutation: printed('✘ [fail]: an adult boom\\n') }), 'caught')
 })
+
+test('a statement on the line that closes a loop is not left out of it', () => {
+  const before = NAMED_TESTS.replace('isChild(years), true)\n  })\n}', 'isChild(years), true)\n  })\n  globalThis.changed = years }')
+  assert.equal(outcomeAfter(replaced('changed = years', 'changed = -years'), { before }), 'caught')
+})

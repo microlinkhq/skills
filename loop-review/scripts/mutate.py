@@ -310,7 +310,7 @@ def is_test_loop(block):
     opening = next((number for number, line in enumerate(lines) if line.endswith(' {')), None)
     if opening is None or not TEST_LOOP_START.match(block):
         return False
-    body = [line for line in lines[opening + 1:-1] if line.strip()]
+    body = [line for line in lines[opening + 1:] if line.strip()]
     depth = min(filter(None, map(indentation, body)), default=0)
     own = [line.lstrip() for line in body if indentation(line) <= depth]
     return all(line.startswith((')', '}', *COMMENT_STARTS)) or TEST_CALL.match(line) for line in own)
