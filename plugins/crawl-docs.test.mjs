@@ -90,7 +90,7 @@ test('every section says that a crawl is kept from its end, never from its first
   assertPhrases({
     sdk: [kept, ...setByFirstCall, 'After that, the same call without `start: false` starts a new crawl and pays for it'],
     http: [kept, ...setByFirstCall, 'After that, the same call without `crawl.start=false` starts a new crawl and pays for it'],
-    mcp: ['until `expiresAt`, 24 hours after the end of a crawl that this tool started. Reading them does not move it', 'a crawl that this tool started is kept until 24 hours after its end']
+    mcp: ['until `expiresAt`, 24 hours after the end of a crawl that this tool started. Reading them does not move it', 'One that another client started with a `ttl` is kept for that `ttl`: read `expiresAt`', 'this call paid for no page', 'a crawl that this tool started is kept until 24 hours after its end']
   })
   for (const file of skillDocs()) assert.doesNotMatch(read(file), /after the first read|28 days after the end/, file)
   const { sdk, http, mcp } = texts()
