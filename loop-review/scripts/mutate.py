@@ -285,7 +285,7 @@ def indentation(line):
 def is_test_loop(block):
     """Whether it only makes tests, whose names nobody can know without running it."""
     lines = block.split('\n')
-    opening = next((number for number, line in enumerate(lines) if line.endswith(') {') and not line[0].isspace()), None)
+    opening = next((number for number, line in enumerate(lines) if line.endswith(') {')), None)
     if opening is None or not is_one_statement(block) or not TEST_LOOP_START.match(block):
         return False
     body = [line for line in lines[opening + 1:-1] if line.strip()]

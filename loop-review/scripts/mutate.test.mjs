@@ -986,10 +986,10 @@ for (const [extension, before] of Object.entries(JAVASCRIPT)) {
 }
 
 const WITH_IT = NAMED_TESTS.replace("require('./age.js')\n", "require('./age.js')\nconst { it, describe } = test\n")
-const CATCHING = ['test("an adult"', 'test(`an adult`', "it('an adult'", "describe('an adult'"]
+const CATCHING = ['test("an adult"', 'test(`an adult`', "it('an adult'", "describe('an adult'", "test('an adult\\'s age'", "test(\n  'an adult'"]
 
 for (const spelling of CATCHING) {
-  test(`a test written as ${spelling} is named by its failure`, () => {
+  test(`a test written as ${JSON.stringify(spelling)} is named by its failure`, () => {
     assert.equal(outcomeAfter(otherTest, { before: WITH_IT.replace("test('an adult'", spelling) }), 'carried')
   })
 }
@@ -1019,6 +1019,7 @@ const DEFINED = [
   'async function extra () {\n  return 1\n}',
   'function * extra () {\n  return 1\n}',
   'const extra = async () => 1',
+  'const extra = (years = Number(1)) => 1',
   'const extra = async years => 1'
 ]
 
@@ -1042,3 +1043,26 @@ for (const line of FAILURE_LINES) {
     assert.equal(outcomeAfter(otherTest, { mutation }), 'carried')
   })
 }
+
+const AROUND = {
+  'a comment above the next test': replaced("test('a child'", "// about children\ntest('a child'"),
+  'an empty line inside it': replaced("test('an adult', () => {\n", "test('an adult', () => {\n\n"),
+  'its closing bracket on a line of its own': replaced('isAdult(ADULT_AGE), true)\n})', 'isAdult(ADULT_AGE), true)\n}\n)'),
+  'a loop whose list closes on a line of its own': replaced('[3, 4]) {', '[\n  3,\n  4\n]) {')
+}
+
+for (const [what, shape] of Object.entries(AROUND)) {
+  test(`a test is still one statement with ${what}`, () => {
+    assert.equal(outcomeAfter(otherTest, { before: shape(NAMED_TESTS) }), 'carried')
+  })
+}
+
+test('a record from before tests were kept runs its mutation again', () => {
+  const { tree, commit, mutate } = repository({ 'age.js': SOURCE, 'age.test.js': NAMED_TESTS })
+  mutate([NAMED])
+  const records = JSON.parse(readFileSync(recordOf(tree), 'utf8'))
+  delete records.adult.tests
+  writeFileSync(recordOf(tree), JSON.stringify(records))
+  commit({ 'age.test.js': otherTest(NAMED_TESTS) })
+  assert.match(mutate([NAMED]).stdout, /^caught adult/m)
+})
