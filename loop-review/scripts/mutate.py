@@ -70,7 +70,7 @@ MULTILINE_QUOTES = ('`', '"""', "'''")
 DOUBLE_QUOTED = r'"(?:\\.|[^"\\])*"'
 SINGLE_QUOTED = r"'(?:\\.|[^'\\])*'"
 ANSI = re.compile(r'\x1b\[[0-9;]*[A-Za-z]')
-FAILURE_MARK = re.compile(r'^\s*(?:[✖✘×✗]|not ok \d+ -|FAIL)\s+(?:\[fail\]: )?')
+FAILURE_MARK = re.compile(r'^\s*(?:[✖✘×]|not ok \d+ -|FAIL)\s+(?:\[fail\]: )?')
 DURATION = re.compile(r'\s+(?:\([\d.]+m?s\)|\d+m?s)$')
 TITLE_PARTS = re.compile(r' [›>] ')
 TITLE = rf'({DOUBLE_QUOTED}|{SINGLE_QUOTED}|`[^`$\\]*`)'
@@ -344,8 +344,6 @@ def words_of(block):
 
 def unaffected_tests(before, now):
     """The titles of the tests that a change of their file cannot reach; None when it may reach any test, of any file."""
-    if before is None or now is None:
-        return None
     old, new = split_blocks(before), split_blocks(now)
     if not any(map(title_of, new)) or RUNS_ONLY_SOME.search(now) or statements(old) != statements(new):
         return None

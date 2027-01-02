@@ -752,14 +752,15 @@ for (const years of [3, 4]) {
 `
 const NAMED = { ...ADULT, test: 'echo run >> "$RUNS"; env -u NODE_TEST_CONTEXT node age.test.js' }
 
-const outcomeAfter = (edit, { before = NAMED_TESTS, mutation = NAMED, files = {} } = {}) => {
-  const { commit, mutate } = repository({ 'age.js': SOURCE, 'age.test.js': before, ...files })
-  const first = mutate([mutation])
+const outcomeAfter = (edit, { before = NAMED_TESTS, mutation = NAMED, file = 'age.test.js' } = {}) => {
+  const { commit, mutate } = repository({ 'age.js': SOURCE, [file]: before })
+  const plan = [{ ...mutation, test: mutation.test.replace('age.test.js', file), reads: [file] }]
+  const first = mutate(plan)
   assert.match(first.stdout, /^MUTATIONS caught=1 /m, first.stdout)
   const edited = edit(before)
   assert.notEqual(edited, before)
-  commit({ 'age.test.js': edited })
-  const { stdout } = mutate([mutation])
+  commit({ [file]: edited })
+  const { stdout } = mutate(plan)
   return stdout.match(/^(carried|caught|GREEN) adult/m)?.[1] ?? stdout
 }
 
@@ -791,7 +792,9 @@ const IN_REACH = {
   'a second statement beside another test': replaced("isYoung(CHILD_AGE), true)\n})", "isYoung(CHILD_AGE), !false)\n})\nglobalThis.changed = true"),
   'a second statement beside a function': replaced('isYoung = years => isChild(years)', 'isYoung = years => isChild(Number(years))\nglobalThis.changed = true'),
   'what runs around every test': tests => tests.replace('CHILD_AGE = 11', 'CHILD_AGE = 10') + "\ntest.beforeEach(() => isChild(CHILD_AGE))\n",
-  'a loop that does more than make tests': replaced('[3, 4]) {\n', '[3, 5]) {\n  globalThis.changed = true\n')
+  'a loop that does more than make tests': replaced('[3, 4]) {\n', '[3, 5]) {\n  globalThis.changed = true\n'),
+  'a loop that does more than make tests, below a comment with no indentation': replaced('[3, 4]) {\n', '[3, 5]) {\n// about it\n  globalThis.changed = true\n'),
+  'a second statement beside a loop': replaced('isChild(years), true)\n  })\n}', 'isChild(Number(years)), true)\n  })\n}\nglobalThis.changed = true')
 }
 
 for (const [what, edit] of Object.entries(IN_REACH)) {
@@ -849,10 +852,11 @@ test('a title the test only prints is not a failure', () => {
 })
 
 test('a changed helper file runs a mutation again, whichever test caught it', () => {
-  const { commit, mutate } = repository({ 'age.js': SOURCE, 'age.test.js': NAMED_TESTS, 'helper.js': 'exports.one = () => 1\n' })
+  const helper = 'function one () {\n  return 1\n}\n'
+  const { commit, mutate } = repository({ 'age.js': SOURCE, 'age.test.js': NAMED_TESTS, 'helper.js': helper })
   const mutation = { ...NAMED, reads: ['age.test.js', 'helper.js'] }
   mutate([mutation])
-  commit({ 'helper.js': 'exports.one = () => 2\n' })
+  commit({ 'helper.js': helper.replace('return 1', 'return 2') })
   assert.match(mutate([mutation]).stdout, /^caught adult/m)
 })
 
@@ -966,9 +970,75 @@ for (const [file, shared] of Object.entries(SHARED)) {
 }
 
 test('a file that is not JavaScript is not read as its tests', () => {
-  const { commit, mutate } = repository({ 'age.js': SOURCE, 'age.test.php': NAMED_TESTS })
-  const mutation = { ...NAMED, test: NAMED.test.replace('age.test.js', 'age.test.php'), reads: ['age.test.php'] }
-  assert.match(mutate([mutation]).stdout, /^caught adult/m)
-  commit({ 'age.test.php': otherTest(NAMED_TESTS) })
-  assert.match(mutate([mutation]).stdout, /^caught adult/m)
+  assert.equal(outcomeAfter(otherTest, { file: 'age.test.php' }), 'caught')
 })
+
+const ESM_TESTS = NAMED_TESTS.replace("const test = require('node:test')", "import test from 'node:test'")
+  .replace("const assert = require('node:assert')", "import assert from 'node:assert'")
+  .replace("const age = require('./age.js')", "import age from './age.js'")
+
+const JAVASCRIPT = { '.cjs': NAMED_TESTS, '.jsx': NAMED_TESTS, '.ts': NAMED_TESTS, '.mjs': ESM_TESTS }
+
+for (const [extension, before] of Object.entries(JAVASCRIPT)) {
+  test(`a ${extension} file is read as its tests`, () => {
+    assert.equal(outcomeAfter(otherTest, { before, file: `age.test${extension}` }), 'carried')
+  })
+}
+
+const WITH_IT = NAMED_TESTS.replace("require('./age.js')\n", "require('./age.js')\nconst { it, describe } = test\n")
+const CATCHING = ['test("an adult"', 'test(`an adult`', "it('an adult'", "describe('an adult'"]
+
+for (const spelling of CATCHING) {
+  test(`a test written as ${spelling} is named by its failure`, () => {
+    assert.equal(outcomeAfter(otherTest, { before: WITH_IT.replace("test('an adult'", spelling) }), 'carried')
+  })
+}
+
+test('a test that is awaited is named by its failure', () => {
+  const before = ESM_TESTS.replace("test('an adult'", "await test('an adult'")
+  assert.equal(outcomeAfter(otherTest, { before, file: 'age.test.mjs' }), 'carried')
+})
+
+test('a loop that makes its tests with `it` only makes tests', () => {
+  const before = WITH_IT.replace('  test(`a child of', '  it(`a child of')
+  assert.equal(outcomeAfter(replaced('[3, 4]', '[3, 5]'), { before }), 'carried')
+})
+
+test('tests inside a condition are not a loop of tests', () => {
+  const before = `${NAMED_TESTS}\nif (CHILD_AGE) {\n  test('an old child', () => {})\n}\n`
+  assert.equal(outcomeAfter(replaced('if (CHILD_AGE)', 'if (!CHILD_AGE)'), { before }), 'caught')
+})
+
+test('a test inside another that alone runs is a change of which tests run', () => {
+  const only = "describe('children', () => {\n  it.only('a child', () => {\n    assert.equal(isYoung(CHILD_AGE), true)\n  })\n})\n"
+  assert.notEqual(outcomeAfter(replaced(/test\('a child', [^]*?\n}\)\n/, only), { before: WITH_IT }), 'carried')
+})
+
+const DEFINED = [
+  'function extra () {\n  return 1\n}',
+  'async function extra () {\n  return 1\n}',
+  'function * extra () {\n  return 1\n}',
+  'const extra = async () => 1',
+  'const extra = async years => 1'
+]
+
+for (const definition of DEFINED) {
+  test(`a caught mutation carries over when a fix changes ${definition.split(' (')[0].split(' =>')[0]}, which only other tests use`, () => {
+    const before = NAMED_TESTS.replace('assert.equal(isYoung(CHILD_AGE), true)', 'extra()\n  assert.equal(isYoung(CHILD_AGE), true)') + `\n${definition}\n`
+    assert.equal(outcomeAfter(tests => tests.replace(/1(\n}|)\n$/, '2$1\n'), { before }), 'carried')
+  })
+}
+
+test('a constant that waits for its value is a statement', () => {
+  const before = ESM_TESTS.replace('CHILD_AGE = 11', 'CHILD_AGE = await 11')
+  assert.equal(outcomeAfter(replaced('await 11', 'await 10'), { before, file: 'age.test.mjs' }), 'caught')
+})
+
+const FAILURE_LINES = ['   × an adult 6ms', ' FAIL  age.test.js > an adult', 'not ok 1 - an adult']
+
+for (const line of FAILURE_LINES) {
+  test(`a failure printed as "${line.trim()}" names its test`, () => {
+    const mutation = { ...NAMED, test: `${NAMED.test} > /dev/null || { printf '%s\\n' '${line}'; exit 1; }` }
+    assert.equal(outcomeAfter(otherTest, { mutation }), 'carried')
+  })
+}
