@@ -22,7 +22,7 @@ States, one BOT line each:
   asked      a person posted its request command after its last check and after
              the head was pushed (its first check suite, else its commit time),
              and it has not answered with a rate limit, in a comment of its own or
-             by editing its limit notice
+             by an edit of its limit notice that its edit history shows as its own
   skipped    its check completed without the conclusion and title of a review
              (rate limited, skipped, paused, cancelled, failed, a usage limit),
              or it answered an ask with a rate limit
@@ -221,8 +221,8 @@ def announced_at(notice):
     return notice.get('announced_at') or notice['updated_at']
 
 
-def as_reply(notice):
-    return {**notice, 'created_at': announced_at(notice)}
+def bot_edits_as_replies(notices):
+    return [{**notice, 'created_at': notice['announced_at']} for notice in notices if notice.get('announced_at')]
 
 
 def remaining_wait(body, announced, moment):
@@ -296,7 +296,7 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, 
         return {**result, 'state': 'unavailable'}
     asks = requests(comments, bot['commands'])
     ask = latest(asks, 'created_at')
-    replies = rate_limit_replies(login, [*comments, *map(as_reply, notices)], asks)
+    replies = rate_limit_replies(login, [*comments, *bot_edits_as_replies(notices)], asks)
     reply = latest(replies, 'created_at')
     asked_since_check = ask is not None and ask['created_at'] > max((check or {}).get('started_at') or '', pushed_at)
     answered = asked_since_check and reply is not None and answers(reply, ask)

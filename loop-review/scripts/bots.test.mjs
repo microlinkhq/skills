@@ -939,6 +939,7 @@ test('CodeRabbit answers an ask by editing its limit into its first comment, so 
     comments: [limit, ask],
     checks: [[coderabbit({ title: 'Review skipped: incremental reviews are disabled', started: '2027-01-02T01:28:20Z' }), bugbot()]],
     env: DEFAULT_ASK_BOTS,
+    edits: [edit('2027-01-02T01:29:21Z', 'coderabbitai'), edit('2027-01-02T01:14:06Z', 'coderabbitai')],
     args: [PR, '--wait', WAIT_PAST_HUNG],
     now: '2027-01-02T01:29:45Z',
     ...options
@@ -949,14 +950,16 @@ test('CodeRabbit answers an ask by editing its limit into its first comment, so 
   assert.equal(refused.checkReads, 1)
   const ticked = run({ comments: [{ ...limit, updated_at: '2027-01-02T01:29:40Z' }, ask], edits: [edit('2027-01-02T01:29:40Z', 'Kikobeats'), edit('2027-01-02T01:29:21Z', 'coderabbitai')] })
   assert.match(ticked.out, /^DISMISS=coderabbitai\[bot\] 7$/m)
-  const announcedBefore = run({ comments: [{ ...limit, updated_at: '2027-01-02T01:28:30Z' }, ask], args: [PR] })
+  const announcedBefore = run({ comments: [{ ...limit, updated_at: '2027-01-02T01:28:30Z' }, ask], edits: [edit('2027-01-02T01:28:30Z', 'coderabbitai'), edit('2027-01-02T01:14:06Z', 'coderabbitai')], args: [PR] })
   assert.equal(stateOf(announcedBefore.out, 'coderabbitai[bot]'), 'asked')
   const tickedAfter = run({ comments: [limit, ask], edits: [edit('2027-01-02T01:29:21Z', 'Kikobeats'), edit('2027-01-02T01:28:30Z', 'coderabbitai')], args: [PR] })
   assert.equal(stateOf(tickedAfter.out, 'coderabbitai[bot]'), 'asked')
+  const tickedWithHistoryUnread = run({ comments: [{ ...limit, updated_at: '2027-01-02T01:29:40Z' }, ask], env: { ...DEFAULT_ASK_BOTS, FAKE_FAIL_EDITS: '1' }, args: [PR] })
+  assert.equal(stateOf(tickedWithHistoryUnread.out, 'coderabbitai[bot]'), 'asked')
 })
 
 test('an ask answered by an edited limit is not spent', () => {
   const asks = ['2026-12-07T13:36:00Z', '2026-12-07T13:38:00Z'].map(created => person('@coderabbitai review', created))
-  const { out } = pullRequest45({ comments: [{ ...NOTICE_45[0], updated_at: '2026-12-07T13:38:07Z' }, ...asks], now: '2026-12-07T13:56:00Z' })
+  const { out } = pullRequest45({ comments: [{ ...NOTICE_45[0], updated_at: '2026-12-07T13:38:07Z' }, ...asks], edits: [edit('2026-12-07T13:38:07Z', 'coderabbitai'), edit('2026-12-07T13:35:24Z', 'coderabbitai')], now: '2026-12-07T13:56:00Z' })
   assert.match(out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
 })
