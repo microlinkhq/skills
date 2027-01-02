@@ -730,7 +730,7 @@ const age = require('./age.js')
 const ADULT_AGE = 18
 const CHILD_AGE = 11
 
-const isAdult = (years, check = (() => age.isAdult)()) => check(years)
+const isAdult = (years, check = age.isAdult) => check(years)
 
 const isChild = years => age.isChild(years)
 
@@ -1047,8 +1047,7 @@ for (const line of FAILURE_LINES) {
 const AROUND = {
   'a comment above the next test': replaced("test('a child'", "// about children\ntest('a child'"),
   'an empty line inside it': replaced("test('an adult', () => {\n", "test('an adult', () => {\n\n"),
-  'its closing bracket on a line of its own': replaced('isAdult(ADULT_AGE), true)\n})', 'isAdult(ADULT_AGE), true)\n}\n)'),
-  'a loop whose list closes on a line of its own': replaced('[3, 4]) {', '[\n  3,\n  4\n]) {')
+  'its closing bracket on a line of its own': replaced('isAdult(ADULT_AGE), true)\n})', 'isAdult(ADULT_AGE), true)\n}\n)')
 }
 
 for (const [what, shape] of Object.entries(AROUND)) {
@@ -1065,4 +1064,20 @@ test('a record from before tests were kept runs its mutation again', () => {
   writeFileSync(recordOf(tree), JSON.stringify(records))
   commit({ 'age.test.js': otherTest(NAMED_TESTS) })
   assert.match(mutate([NAMED]).stdout, /^caught adult/m)
+})
+
+const LOOPS = {
+  'a list that closes on a line of its own': replaced('[3, 4]) {', '[\n  3,\n  4\n]) {'),
+  'a comment in it': replaced('[3, 4]) {', '[\n  3,\n  4\n]) {\n  // every age')
+}
+
+for (const [what, shape] of Object.entries(LOOPS)) {
+  test(`a loop still only makes tests with ${what}`, () => {
+    assert.equal(outcomeAfter(replaced('  4\n', '  5\n'), { before: shape(NAMED_TESTS) }), 'carried')
+  })
+}
+
+test('a statement that was there runs a mutation again when it uses a function that changed', () => {
+  const before = `${NAMED_TESTS}\nisYoung(CHILD_AGE)\n`
+  assert.equal(outcomeAfter(OUT_OF_REACH['a function only other tests use'], { before }), 'caught')
 })
