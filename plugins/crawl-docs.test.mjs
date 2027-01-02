@@ -5,6 +5,7 @@ import { test } from 'node:test'
 
 import { section, skillDocs } from './skill-docs.mjs'
 
+const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000
 const root = path.join(import.meta.dirname, '..')
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
 
@@ -87,17 +88,24 @@ test('every section says that a crawl is kept from its end, never from its first
   const kept = 'until `expiresAt`: the `ttl` of the call that started the crawl, counted from its end, or 24 hours without one'
   const setByFirstCall = ['never later than 30 days and 1 hour after the crawl started', 'Reading them, a webhook or a later call with another `ttl` does not move it']
   assertPhrases({
-    sdk: [kept, ...setByFirstCall, 'After that, it starts a new crawl and pays for it'],
-    http: [kept, ...setByFirstCall, 'After that, the same call starts a new crawl and pays for it'],
-    mcp: ['until `expiresAt`, 24 hours after the crawl ended. Reading them does not move it', 'the crawl is kept until 24 hours after its end']
+    sdk: [kept, ...setByFirstCall, 'After that, the same call without `start: false` starts a new crawl and pays for it'],
+    http: [kept, ...setByFirstCall, 'After that, the same call without `crawl.start=false` starts a new crawl and pays for it'],
+    mcp: ['until `expiresAt`, 24 hours after the end of a crawl that this tool started. Reading them does not move it', 'a crawl that this tool started is kept until 24 hours after its end']
   })
   for (const file of skillDocs()) assert.doesNotMatch(read(file), /after the first read|28 days after the end/, file)
+  const { sdk, http, mcp } = texts()
+  for (const text of [sdk, http, mcp]) assert.doesNotMatch(text, /first read|28 days|no page worked|at least 24 hours/i)
+})
+
+test('the HTTP example expires 24 hours after its crawl ended', () => {
+  const time = field => Date.parse(texts().http.match(new RegExp(`"${field}": "([^"]+)"`))[1])
+  assert.equal(time('expiresAt') - time('endedAt'), DAY_IN_MILLISECONDS)
 })
 
 test('the HTTP and MCP sections say that a cursor reads only the crawl that returned it', () => {
   assertPhrases({
-    http: ['or the `cursor` is of a crawl that expired, even when the same crawl ran again: read the new one from its first page'],
-    mcp: ['the crawl that returned it can also have expired, even when the same crawl ran again: read the new one with `start: false` and no `cursor`']
+    http: ['or the `cursor` is of a crawl that expired, even when the same crawl ran again, which you then read from its first page'],
+    mcp: ['the crawl that returned it can also have expired, even when the same crawl ran again, which you then read with `start: false` and no `cursor`']
   })
 })
 
@@ -147,6 +155,7 @@ test('the SDK section says what await and a loop do on a crawl with a webhook', 
 
 test('the SDK section does not date a running crawl with expiresAt', () => {
   assert.match(texts().sdk, /the crawl is kept for its `ttl` after it ends, 24 hours without one/)
+  assert.doesNotMatch(texts().sdk, /kept until its `expiresAt`/)
 })
 
 test('the MCP section tells a cut page from cut pages by the cursor field', () => {
