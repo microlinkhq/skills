@@ -192,7 +192,9 @@ const READY_TO_LAUNCH = {
   'grok --trust': { stdout: '' }
 }
 const RUNNING = { url: MR, agent: 'claude', prompt: `/acme-loop-review ${MR}`, paneKey: 'tab:leaf', terminal: 'term_1', pending: false }
-const reviewer = (state, lastAssistantMessage = null) => ok({ agents: [{ paneKey: 'tab:leaf', state, lastAssistantMessage, updatedAt: Date.now() }] })
+const SETTLED_MS = 61_000
+const JUST_BEGAN_MS = 5_000
+const reviewer = (state, lastAssistantMessage = null, ageMs = SETTLED_MS) => ok({ agents: [{ paneKey: 'tab:leaf', state, lastAssistantMessage, updatedAt: Date.now() - ageMs }] })
 
 const gitlabIssue = (iid, labels, createdAt = '2026-11-01T00:00:00Z') => ({
   iid, title: `issue ${iid}`, web_url: `https://gitlab.com/acme/api/-/issues/${iid}`, created_at: createdAt, labels, assignees: []
@@ -2164,7 +2166,7 @@ test('next drops a recorded pull request that closed when only the issue list wa
 test('review-stop falls back to the stored handle when Orca cannot list terminals', t => {
   const { run, setState, calls } = setup(t)
   setState({ review: { ...RUNNING, startedAt: Date.now() } })
-  const { json, stderr } = run(['review-stop'], {
+  const { json, stderr } = run(['review-stop', '--force'], {
     'orca agent list': reviewer('working'),
     'orca terminal show': ALIVE,
     'orca terminal list': { stdout: 'timed out', code: 1 },
@@ -2177,16 +2179,18 @@ test('review-stop falls back to the stored handle when Orca cannot list terminal
 })
 
 test('review-stop keeps a waiting reviewer as waiting past the time limit, so its question is escalated', t => {
-  const { run, setState } = setup(t)
-  setState({ review: { ...RUNNING, startedAt: Date.now() - 8 * 60 * 60 * 1000 - 5000 } })
-  const { json } = run(['review-stop'], {
-    'orca agent list': reviewer('waiting', 'Allow git push?'),
-    'orca terminal show': ALIVE,
-    'orca terminal read': ok({ terminal: { tail: [] } }),
-    'orca terminal close': ok({}),
-    'orca terminal list': ok({ terminals: [] })
-  })
-  assert.equal(json.reviewer, 'waiting')
+  for (const waitingForMs of [SETTLED_MS, JUST_BEGAN_MS]) {
+    const { run, setState } = setup(t)
+    setState({ review: { ...RUNNING, startedAt: Date.now() - 8 * 60 * 60 * 1000 - 5000 } })
+    const { json } = run(['review-stop'], {
+      'orca agent list': reviewer('waiting', 'Allow git push?', waitingForMs),
+      'orca terminal show': ALIVE,
+      'orca terminal read': ok({ terminal: { tail: [] } }),
+      'orca terminal close': ok({}),
+      'orca terminal list': ok({ terminals: [] })
+    })
+    assert.equal(json.reviewer, 'waiting', `waiting for ${waitingForMs} ms`)
+  }
 })
 
 test('a review that passed but waits on CI is remembered, so next says to poll CI after a compaction', t => {
@@ -3012,7 +3016,7 @@ const OTHER_MR = 'https://gitlab.com/acme/api/-/merge_requests/6'
 const THIRD_MR = 'https://gitlab.com/acme/api/-/merge_requests/7'
 const reviewOf = (url, pane, fields = {}) => ({ ...RUNNING, url, paneKey: pane, terminal: `term_${pane}`, tree: `/reviews/${pane}`, startedAt: Date.now(), ...fields })
 const twoRunning = (a = {}, b = {}) => ({ [MR]: reviewOf(MR, 'a', a), [OTHER_MR]: reviewOf(OTHER_MR, 'b', b) })
-const agentsIn = states => ok({ agents: Object.entries(states).map(([paneKey, state]) => ({ paneKey, state, lastAssistantMessage: null, updatedAt: Date.now() })) })
+const agentsIn = states => ok({ agents: Object.entries(states).map(([paneKey, state]) => ({ paneKey, state, lastAssistantMessage: null, updatedAt: Date.now() - SETTLED_MS })) })
 const recorded = (issue, fields = {}) => ({ issue, head: `fix-${issue}`, reviewed: false, ...fields })
 
 test('next hands out another issue while a review runs, and never the one under review', t => {
@@ -3487,4 +3491,29 @@ test('the saved reviewer lasts as long as its run', t => {
   assert.equal(reviewerAfter('goal', '--done'), 'claude')
   assert.equal(reviewerAfter('scope', '4'), 'claude')
   assert.equal(reviewerAfter('scope', '--all'), 'claude')
+})
+
+test('review-stop leaves alone a reviewer that review-wait would keep waiting for', t => {
+  const notFinal = { working: reviewer('working'), idle: reviewer('done', 'Pushed the fix.'), starting: ok({ agents: [] }) }
+  for (const [reviewerIs, agents] of Object.entries(notFinal)) {
+    const { run, setState, state, calls } = setup(t)
+    setState({ review: { ...RUNNING, startedAt: Date.now() } })
+    const replies = { 'orca agent list': agents, 'orca terminal show': ALIVE }
+    assert.equal(run(['review-wait', '--max-seconds', '0'], replies).json.final, false, reviewerIs)
+    const { stderr } = run(['review-stop'], replies)
+    assert.match(stderr, new RegExp(`the reviewer of .+ is ${reviewerIs}: run review-wait until it is final, or pass --force`))
+    assert.ok(!calls().some(call => call[0] === 'orca' && call[2] === 'close'), reviewerIs)
+    assert.equal(onlyReview(state()).terminal, 'term_1', reviewerIs)
+  }
+})
+
+test('a wait that just began is not a verdict, and does not close the reviewer', t => {
+  const { run, setState } = setup(t)
+  setState({ review: { ...RUNNING, startedAt: Date.now() } })
+  for (const asks of ['waiting', 'blocked']) {
+    const replies = { 'orca agent list': reviewer(asks, null, JUST_BEGAN_MS), 'orca terminal show': ALIVE }
+    const { state, final } = run(['review-wait', '--max-seconds', '0'], replies).json
+    assert.deepEqual([state, final], ['working', false], asks)
+    assert.match(run(['review-stop'], replies).stderr, /is working: run review-wait/, asks)
+  }
 })

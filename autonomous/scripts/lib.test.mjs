@@ -377,9 +377,19 @@ test('reviewerState measures a pause from the reviewer\'s last update, not from 
   assert.equal(stateOf(agents, late + 60).state, 'idle')
 })
 
+test('reviewerState counts a wait or a block as work until it has lasted a minute', () => {
+  for (const state of ['waiting', 'blocked']) {
+    const agents = [{ paneKey: 'p', state, lastAssistantMessage: null }]
+    assert.equal(stateOf(agents, 59).state, 'working', state)
+    assert.equal(stateOf(agents, 60).state, state, state)
+    const pastTheLimit = REVIEW_CAP_SECONDS + 1
+    assert.equal(stateOf([{ ...agents[0], updatedAt: at(pastTheLimit) }], pastTheLimit).state, state, `${state} past the time limit`)
+  }
+})
+
 test('reviewerState tells a closed reviewer apart and passes Orca\'s own states through', () => {
   assert.equal(stateOf([], 5, false).state, 'gone')
-  assert.equal(stateOf([{ paneKey: 'p', state: 'waiting', lastAssistantMessage: null }], 5).state, 'waiting')
+  assert.equal(stateOf([{ paneKey: 'p', state: 'waiting', lastAssistantMessage: null }], 60).state, 'waiting')
   assert.equal(stateOf([{ paneKey: 'p', state: 'working', lastAssistantMessage: null }], 5).state, 'working')
 })
 
