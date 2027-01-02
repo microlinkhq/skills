@@ -88,9 +88,9 @@ test('every section says that a crawl is kept from its end, never from its first
   const kept = 'until `expiresAt`: the `ttl` of the call that started the crawl, counted from its end, or 24 hours without one'
   const setByFirstCall = ['never later than 30 days and 1 hour after the crawl started', 'Reading them, a webhook or a later call with another `ttl` does not move it']
   assertPhrases({
-    sdk: [kept, ...setByFirstCall, 'After that, the same call without `start: false` starts a new crawl and pays for it'],
-    http: [kept, ...setByFirstCall, 'After that, the same call without `crawl.start=false` starts a new crawl and pays for it'],
-    mcp: ['until `expiresAt`, 24 hours after the end of a crawl that this tool started. Reading them does not move it', 'One that another client started with a `ttl` is kept for that `ttl`: read `expiresAt`', 'this call paid for no page', 'a crawl that this tool started is kept until 24 hours after its end']
+    sdk: [kept, ...setByFirstCall, 'Until then the same call gives the same pages, and there is no way to ask for new ones', 'After that, the same call without `start: false` starts a new crawl and pays for it'],
+    http: [kept, ...setByFirstCall, 'There is no fresh run while one is kept', 'After that, the same call without `crawl.start=false` starts a new crawl and pays for it'],
+    mcp: ['until `expiresAt`, 24 hours after the end of a crawl that this tool started. Reading them does not move it', 'One that another client started with a `ttl` is kept for that `ttl`: read `expiresAt`', 'Until then the same call gives the same pages', 'this call paid for no page', 'a crawl that this tool started is kept until 24 hours after its end']
   })
   for (const file of skillDocs()) assert.doesNotMatch(read(file), /after the first read|28 days after the end/, file)
   const { sdk, http, mcp } = texts()
@@ -145,7 +145,7 @@ test('the SDK section bounds the wait between checks by the ttl', () => {
 })
 
 test('the SDK section says that a longer ttl needs a key', () => {
-  assertPhrases({ sdk: ['send a longer `ttl` in the first call, with an `apiKey`'] })
+  assertPhrases({ sdk: ["send a longer `ttl` in the first call, with an `apiKey`: `{ limit: 50, ttl: '7d' }`"] })
 })
 
 test('the SDK section says what await and a loop do on a crawl with a webhook', () => {
