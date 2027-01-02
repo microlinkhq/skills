@@ -98,30 +98,62 @@ test('a caught mutation is not run again while nothing changed, a green one alwa
   assert.equal(alone.runs, 0)
 })
 
-const AGAIN = {
-  'its function changed': { 'age.js': SOURCE.replace('  return age >= 18', '  const limit = 18\n  return age >= 18') },
+test('a caught mutation runs again when its function changed', () => {
+  const { commit, mutate } = repository()
+  mutate([ADULT])
+  commit({ 'age.js': SOURCE.replace('  return age >= 18', '  const limit = 18\n  return age >= 18') })
+  const { status, stdout, runs } = mutate([ADULT])
+  assert.equal(status, 0)
+  assert.match(stdout, /^caught adult/m)
+  assert.doesNotMatch(stdout, /^RECHECK/m)
+  assert.equal(runs, 2)
+})
+
+const POSTPONED = {
   'a line of its test changed': { 'age.test.js': TESTS.replace('isAdult(17)', 'isAdult(16)') },
   'a line of its test went away': { 'age.test.js': TESTS.replace('assert.equal(isAdult(17), false)\n', '') }
 }
-for (const [why, files] of Object.entries(AGAIN)) {
-  test(`a caught mutation runs again when ${why}`, () => {
+for (const [why, files] of Object.entries(POSTPONED)) {
+  test(`a caught mutation is postponed when ${why}, and --recheck runs it once`, () => {
     const { commit, mutate } = repository()
     mutate([ADULT])
     commit(files)
-    const { status, stdout, runs } = mutate([ADULT])
-    assert.equal(status, 0)
-    assert.match(stdout, /^caught adult/m)
-    assert.equal(runs, 2)
+    const postponed = mutate([ADULT])
+    assert.equal(postponed.status, 0)
+    assert.match(postponed.stdout, /^postponed adult \(caught at [0-9a-f]{7}\)$/m)
+    assert.match(postponed.stdout, /^MUTATIONS caught=0 carried=0 green=0 left=0\nRECHECK=1$/m)
+    assert.equal(postponed.runs, 0)
+    const rechecked = mutate([ADULT], '--recheck')
+    assert.match(rechecked.stdout, /^caught adult/m)
+    assert.doesNotMatch(rechecked.stdout, /^RECHECK/m)
+    assert.equal(rechecked.runs, 2)
+    assert.match(mutate([ADULT], '--recheck').stdout, /^carried adult/m)
   })
 }
 
-test('a caught mutation runs again when its test has a name that git reads as a pattern', () => {
+test('--recheck finds a mutation that a changed test no longer catches', () => {
+  const { commit, mutate } = repository()
+  mutate([ADULT])
+  commit({ 'age.test.js': TESTS.replace('assert.equal(isAdult(18), true)\n', '') })
+  assert.equal(mutate([ADULT]).status, 0)
+  const { status, stdout } = mutate([ADULT], '--recheck')
+  assert.equal(status, 1)
+  assert.match(stdout, /^GREEN adult$/m)
+  assert.match(mutate([ADULT]).stdout, /^GREEN adult$/m)
+})
+
+test('--full and --recheck do not go together', () => {
+  const { mutate } = repository()
+  assert.equal(mutate([ADULT], '--full', '--recheck').status, 2)
+})
+
+test('a caught mutation is postponed when its test has a name that git reads as a pattern', () => {
   const name = 'age[1].test.js'
   const { commit, mutate } = repository({ 'age.js': SOURCE, [name]: TESTS })
   const plan = [{ ...ADULT, test: ['node', name], reads: [name] }]
   mutate(plan)
   commit({ [name]: TESTS.replace('isAdult(17)', 'isAdult(16)') })
-  assert.match(mutate(plan).stdout, /^caught adult/m)
+  assert.match(mutate(plan).stdout, /^postponed adult/m)
 })
 
 test('a caught mutation carries over when a comment with brackets comes before its block', () => {
@@ -133,22 +165,38 @@ test('a caught mutation carries over when a comment with brackets comes before i
 })
 
 for (const file of ['age.js', 'age.test.js']) {
-  test(`a caught mutation runs again when the mode of ${file} changed`, () => {
+  test(`a caught mutation is postponed when the mode of ${file} changed`, () => {
     const { tree, git, mutate } = repository()
     mutate([ADULT])
     chmodSync(join(tree, file), 0o755)
     git('commit', '-qam', 'mode')
-    assert.match(mutate([ADULT]).stdout, /^caught adult/m)
+    assert.match(mutate([ADULT]).stdout, /^postponed adult/m)
   })
 }
 
-test('a caught mutation runs again when another line of its own file changed and that file holds the test', () => {
-  const source = `${SOURCE}\nif (require.main === module) require('node:assert').equal(exports.isAdult(18), true)\n`
-  const { commit, mutate } = repository({ 'age.js': source })
-  const plan = [{ ...ADULT, test: 'node age.js', reads: ['age.js'] }]
-  assert.equal(mutate(plan).status, 0)
-  commit({ 'age.js': source.replace('isAdult(18), true', 'isAdult(19), true') })
-  assert.match(mutate(plan).stdout, /^GREEN adult$/m)
+const OWN_TEST_FILE = {
+  'as git does': { file: 'age.js', reads: ['age.js'] },
+  'another way in reads': { file: 'age.js', reads: ['./age.js'] },
+  'another way in file': { file: './age.js', reads: ['age.js'] }
+}
+for (const [spelled, paths] of Object.entries(OWN_TEST_FILE)) {
+  test(`a caught mutation is postponed when another line of its own file changed and that file holds the test, spelled ${spelled}`, () => {
+    const source = `${SOURCE}\nif (require.main === module) require('node:assert').equal(exports.isAdult(18), true)\n`
+    const { commit, mutate } = repository({ 'age.js': source })
+    const plan = [{ ...ADULT, ...paths, test: 'node age.js' }]
+    assert.equal(mutate(plan).status, 0)
+    commit({ 'age.js': source.replace('isAdult(18), true', 'isAdult(19), true') })
+    assert.match(mutate(plan).stdout, /^postponed adult/m)
+    assert.match(mutate(plan, '--recheck').stdout, /^GREEN adult$/m)
+  })
+}
+
+test('a caught mutation carries over when another function of its file changed and the plan spells that file another way', () => {
+  const { commit, mutate } = repository()
+  const plan = [{ ...ADULT, file: './age.js' }]
+  mutate(plan)
+  commit({ 'age.js': SOURCE.replace('age < 12', 'age < 13') })
+  assert.match(mutate(plan).stdout, /^carried adult/m)
 })
 
 const DOCUMENTED = `exports.first = 0\n  \n/**\n * Whether a person is of age.\n */\n${SOURCE}`
@@ -304,14 +352,6 @@ test('the hooks of the user do not run in a copy', () => {
   writeFileSync(env.GIT_CONFIG_GLOBAL, `[core]\n\thooksPath = ${dirname(hook)}\n`)
   assert.equal(mutate([ADULT]).status, 0)
   assert.ok(!existsSync(join(root, 'hooked')))
-})
-
-test('a mutation that went from caught to green is not carried afterwards', () => {
-  const { commit, mutate } = repository()
-  mutate([ADULT])
-  commit({ 'age.test.js': "require('./age.js')\n" })
-  assert.match(mutate([ADULT]).stdout, /^GREEN adult$/m)
-  assert.match(mutate([ADULT]).stdout, /^GREEN adult$/m)
 })
 
 test('a mutation a full run found green is not carried from an older result', () => {

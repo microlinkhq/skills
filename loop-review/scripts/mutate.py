@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Break the code on purpose, one mutation at a time, and see whether a test notices.
 
-    mutate.py <plan.json> [--full] [--jobs <n>] [--seconds <n>]
+    mutate.py <plan.json> [--full | --recheck] [--jobs <n>] [--seconds <n>]
 
 Run it from the pull request's tree, with everything committed. The plan is a
 JSON list, one object per mutation:
@@ -23,8 +23,10 @@ nothing, so the run stops.
 
 A mutation a test caught is not run again while nothing it depends on changed:
 the mutation itself, the top-level block of code around it, and the files in
-`reads`, which may gain lines but not lose or change one. `--full` forgets what was
-caught and runs them all; when it ends with 3, go on without `--full`.
+`reads`, which may gain lines but not lose or change one. One whose `reads` files
+changed in any other way is `postponed`, so that several fixes to a test cost one
+run: a last `RECHECK=<n>` line counts those, and `--recheck` runs them. `--full`
+forgets what was caught and runs them all; when it ends with 3, go on without `--full`.
 
 It prints one line per mutation and a MUTATIONS line, and exits 0 when every one
 is caught, 1 when one is green, 2 when it could not run or `--seconds` (default
@@ -170,6 +172,7 @@ def read_plan(path, tree):
         wrong = wrong_fields(mutation)
         if wrong:
             raise Blocked(f"{mutation['name']}: wrong value for {', '.join(wrong)}")
+        mutation.update(file=os.path.normpath(mutation['file']), reads=[*map(os.path.normpath, mutation['reads'])])
         name = mutation['name']
         if name in names:
             raise Blocked(f'{name}: the name is used twice')
@@ -247,13 +250,16 @@ def tests_only_gained_lines(tree, commit, mutation):
     return True
 
 
-def still_caught(tree, mutation, record):
+def standing(tree, mutation, record):
+    """What a mutation caught earlier is now: 'carried', 'postponed', or None when it has to run."""
     if not record or record['mutation'] != mutation:
-        return False
+        return None
     commit = record['commit']
     before = block_around(show(tree, commit, mutation['file']), mutation['old'])
     now = block_around(show(tree, 'HEAD', mutation['file']), mutation['old'])
-    return before == now and tests_only_gained_lines(tree, commit, mutation)
+    if before != now:
+        return None
+    return 'carried' if tests_only_gained_lines(tree, commit, mutation) else 'postponed'
 
 
 def read_records(path):
@@ -385,11 +391,12 @@ class Sweep:
         code, seconds = self.in_copy(work)
         with self.lock:
             if code == 0:
+                self.records.pop(mutation['name'], None)
                 print(f"GREEN {mutation['name']}{self.doubt(mutation['file'])}", flush=True)
             else:
                 self.records[mutation['name']] = {'mutation': mutation, 'commit': self.head}
                 print(f"caught {mutation['name']} ({'timed out after ' if code is None else ''}{seconds:.0f}s)", flush=True)
-                write_records(self.records_path, self.records)
+            write_records(self.records_path, self.records)
         return code != 0
 
 
@@ -411,13 +418,19 @@ def unchanged_checks(commands, jobs):
     return checks
 
 
-def sweep_plan(plan, sweep, full, jobs):
+def sweep_plan(plan, sweep, full, recheck, jobs):
     if full:
         sweep.forget()
-    carried = [mutation for mutation in plan if still_caught(sweep.tree, mutation, sweep.records.get(mutation['name']))]
-    for mutation in carried:
-        print(f"carried {mutation['name']} (caught at {sweep.records[mutation['name']]['commit'][:7]})")
-    todo = [mutation for mutation in plan if mutation not in carried]
+    counts = Counter()
+    todo = []
+    for mutation in plan:
+        record = sweep.records.get(mutation['name'])
+        state = standing(sweep.tree, mutation, record)
+        if state is None or (recheck and state == 'postponed'):
+            todo.append(mutation)
+            continue
+        counts[state] += 1
+        print(f"{state} {mutation['name']} (caught at {record['commit'][:7]})")
     checks = unchanged_checks([mutation['test'] for mutation in todo], jobs)
     with ThreadPoolExecutor(jobs) as pool:
         list(pool.map(lambda command: attempt(sweep.check_unchanged, command), checks))
@@ -427,14 +440,18 @@ def sweep_plan(plan, sweep, full, jobs):
     if left and left == len(todo):
         raise Blocked('no mutation finished before the run ended: name a narrower test, or pass more --seconds')
     green = results.count(False)
-    print(f'MUTATIONS caught={results.count(True)} carried={len(carried)} green={green} left={left}')
+    print(f"MUTATIONS caught={results.count(True)} carried={counts['carried']} green={green} left={left}")
+    if counts['postponed']:
+        print(f"RECHECK={counts['postponed']}")
     return 1 if green else 3 if left else 0
 
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument('plan')
-    parser.add_argument('--full', action='store_true')
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument('--full', action='store_true')
+    scope.add_argument('--recheck', action='store_true')
     parser.add_argument('--jobs', type=int, default=max(1, min(MAX_JOBS, (os.cpu_count() or 1) // CORES_PER_JOB)))
     parser.add_argument('--seconds', type=float, default=DEFAULT_SECONDS)
     options = parser.parse_args(argv)
@@ -477,7 +494,7 @@ def main(argv):
         with only_run(logs), temp_root() as root:
             plan = read_plan(options.plan, tree)
             sweep = Sweep(tree, os.path.join(logs, 'mutations.json'), runner, root)
-            return sweep_plan(plan, sweep, options.full, options.jobs)
+            return sweep_plan(plan, sweep, options.full, options.recheck, options.jobs)
     except Blocked as blocked:
         print(f'STATUS=blocked\nREASON={blocked}')
         if blocked.detail:
