@@ -184,8 +184,19 @@ test('the SDK and HTTP sections keep the one-page limit of a site without a site
   })
 })
 
-test('the line on the MCP tool says how to keep a crawl for longer', () => {
-  assertPhrases({ mcpLine: ['pass `ttl` in the first call'] })
+test('the MCP texts say how to keep a crawl for longer', () => {
+  assertPhrases({
+    mcp: [
+      'Reading them or a later call with another `ttl` does not move it',
+      'When the user will come back to the pages later, set `ttl` in the first call',
+      'Some plans allow less than 30 days, so give the user the `expiresAt` of the answer',
+      'the crawl is kept for its `ttl` after it ends, 24 hours without one'
+    ],
+    mcpLine: ['pass `ttl` in the first call (from 4.5.0, with a key)']
+  })
+  const skill = read('microlink-mcp/SKILL.md')
+  assert.ok(skill.includes('`microlink_crawl` only `ttl`'))
+  assert.ok(skill.includes('`crawl(url, { limit, depth, ttl })`'))
 })
 
 test('every text that lists the options of a crawl has `depth`', () => {
