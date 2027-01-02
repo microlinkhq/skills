@@ -818,6 +818,8 @@ test('a function that reaches the catching test through others runs its mutation
 })
 
 const otherTest = OUT_OF_REACH['another test']
+const printed = output => ({ ...NAMED, test: `${NAMED.test} > /dev/null || { printf '${output}'; exit 1; }` })
+const onlyFailurePrinted = printed(' FAIL  age.test.js > an adult\\n')
 
 test('a mutation runs again when nothing names the test that caught it', () => {
   const quiet = { ...NAMED, test: `(${NAMED.test}) > /dev/null` }
@@ -835,6 +837,7 @@ test('a failure is not taken for that of a test whose name only starts or ends l
 test('two tests with one name do not say which of them caught a mutation', () => {
   const before = NAMED_TESTS.replace("'a child',", "'an adult',")
   assert.equal(outcomeAfter(otherTest, { before }), 'caught')
+  assert.equal(outcomeAfter(otherTest, { before, mutation: onlyFailurePrinted }), 'caught')
 })
 
 test('ava names the test that failed below its failures, without the message beside it', () => {
@@ -949,12 +952,16 @@ const PASSING_ADULT = NAMED_TESTS.replace("test('an adult', () => {\n  assert.eq
 
 test('a test inside another does not lend its name to a top-level one', () => {
   const before = `${PASSING_ADULT}\ntest('grown', async t => {\n  await t.test('an adult', () => {\n    assert.equal(isAdult(ADULT_AGE), true)\n  })\n})\n`
-  assert.equal(outcomeAfter(replaced('isAdult(ADULT_AGE), true', 'isAdult(ADULT_AGE), !false'), { before }), 'caught')
+  const edit = replaced('isAdult(ADULT_AGE), true', 'isAdult(ADULT_AGE), !false')
+  assert.equal(outcomeAfter(edit, { before }), 'caught')
+  assert.equal(outcomeAfter(edit, { before, mutation: onlyFailurePrinted }), 'caught')
 })
 
 test('a title that ends like another one, after a separator, names neither', () => {
   const before = `${PASSING_ADULT}\ntest('older > an adult', () => {\n  assert.equal(isAdult(ADULT_AGE), true)\n})\n`
-  assert.equal(outcomeAfter(replaced('isAdult(ADULT_AGE), true', 'isAdult(ADULT_AGE), !false'), { before }), 'caught')
+  const edit = replaced('isAdult(ADULT_AGE), true', 'isAdult(ADULT_AGE), !false')
+  assert.equal(outcomeAfter(edit, { before }), 'caught')
+  assert.equal(outcomeAfter(edit, { before, mutation: onlyFailurePrinted }), 'caught')
 })
 
 const SHARED = {
@@ -1050,21 +1057,21 @@ for (const line of FAILURE_LINES) {
   })
 }
 
-const ADULT_TEST = "test('an adult', () => {\n  assert.equal(isAdult(ADULT_AGE), true)\n})"
-const ADULT_TEST_ON_ONE_LINE = "test('an adult', () => assert.equal(isAdult(ADULT_AGE), true))"
+const CHILD_TEST = "test('a child', () => {\n  assert.equal(isYoung(CHILD_AGE), true)\n})"
+const CHILD_TEST_ON_ONE_LINE = "test('a child', () => assert.equal(isYoung(CHILD_AGE), true))"
 
 const AROUND = {
-  'a comment above the next test': replaced("test('a child'", "// about children\ntest('a child'"),
-  'an empty line inside it': replaced("test('an adult', () => {\n", "test('an adult', () => {\n\n"),
-  'its closing bracket on a line of its own': replaced('isAdult(ADULT_AGE), true)\n})', 'isAdult(ADULT_AGE), true)\n}\n)'),
-  'a semicolon at its end': replaced('isAdult(ADULT_AGE), true)\n})', 'isAdult(ADULT_AGE), true)\n});'),
-  'a semicolon at the end of its only line': replaced(ADULT_TEST, `${ADULT_TEST_ON_ONE_LINE};`),
-  'a comment with a comma after its only line': replaced(ADULT_TEST, `${ADULT_TEST_ON_ONE_LINE} // one, two`),
-  'a closed comment with a comma after its only line': replaced(ADULT_TEST, `${ADULT_TEST_ON_ONE_LINE} /* one, two */`)
+  'a comment above what follows it': replaced('for (const years', '// about every age\nfor (const years'),
+  'an empty line inside it': replaced("test('a child', () => {\n", "test('a child', () => {\n\n"),
+  'its closing bracket on a line of its own': replaced('isYoung(CHILD_AGE), true)\n})', 'isYoung(CHILD_AGE), true)\n}\n)'),
+  'a semicolon at its end': replaced('isYoung(CHILD_AGE), true)\n})', 'isYoung(CHILD_AGE), true)\n});'),
+  'a semicolon at the end of its only line': replaced(CHILD_TEST, `${CHILD_TEST_ON_ONE_LINE};`),
+  'a comment with a comma after its only line': replaced(CHILD_TEST, `${CHILD_TEST_ON_ONE_LINE} // one, two`),
+  'a closed comment with a comma after its only line': replaced(CHILD_TEST, `${CHILD_TEST_ON_ONE_LINE} /* one, two */`)
 }
 
 for (const [what, shape] of Object.entries(AROUND)) {
-  test(`a test is still one statement with ${what}`, () => {
+  test(`a test that a fix changes is still one statement with ${what}`, () => {
     assert.equal(outcomeAfter(otherTest, { before: shape(NAMED_TESTS) }), 'carried')
   })
 }
@@ -1110,8 +1117,6 @@ for (const [what, [line, now]] of Object.entries(SECOND_STATEMENTS)) {
     assert.equal(outcomeAfter(edit, { before: `${NAMED_TESTS}\n${line}\n` }), 'caught')
   })
 }
-
-const printed = output => ({ ...NAMED, test: `${NAMED.test} > /dev/null || { printf '${output}'; exit 1; }` })
 
 const LONGER_TITLES = {
   'a line that is the start of its title': 'an adult\\n✖ an adult of 18 (1ms)\\n',

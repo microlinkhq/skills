@@ -79,7 +79,6 @@ TEST_MODIFIERS = r'(?:\.(?:skip|todo|serial|failing|concurrent))*'
 TEST_TITLE = re.compile(rf'(?:await )?(?:test|it|describe){TEST_MODIFIERS}\(\s*{TITLE}\s*,')
 TITLE_AT_ANY_DEPTH = re.compile(rf'(?:test|it|describe)(?:\.\w+)*\(\s*{TITLE}')
 JAVASCRIPT = re.compile(r'\.[cm]?[jt]sx?$')
-RUNS_ONLY_SOME = re.compile(r'\b(?:test|it|describe)(?:\.\w+)*\.only\b')
 FUNCTION = re.compile(
     r'(?:(?:async )?function\b\s*\*?\s*(\w+)|const (\w+) = (?:async )?(?:\((?:[^()]|\([^()]*\))*\)|\w+) =>)')
 PLAIN_CONSTANT = re.compile(r'''const (\w+) = (?!new |await |delete |[^=]*(?:\+\+|--))[\w\s.+*/'"-]+$''')
@@ -389,7 +388,7 @@ def words_of(block):
 def unaffected_tests(before, now):
     """The titles of the tests that a change of their file cannot reach; None when it may reach any test, of any file."""
     old, new = split_blocks(before), split_blocks(now)
-    if not any(map(title_of, new)) or RUNS_ONLY_SOME.search(now) or statements(old) != statements(new):
+    if not any(map(title_of, new)) or statements(old) != statements(new):
         return None
     changed = set(map(name_defined_by, set(old) ^ set(new))) - {None}
     definitions = [(name_defined_by(block), words_of(block)) for block in new if name_defined_by(block)]
