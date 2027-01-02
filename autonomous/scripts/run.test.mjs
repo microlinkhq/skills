@@ -193,6 +193,7 @@ const READY_TO_LAUNCH = {
 }
 const RUNNING = { url: MR, agent: 'claude', prompt: `/acme-loop-review ${MR}`, paneKey: 'tab:leaf', terminal: 'term_1', pending: false }
 const SETTLED_MS = 61_000
+const JUST_BEGAN_MS = 5_000
 const reviewer = (state, lastAssistantMessage = null, ageMs = SETTLED_MS) => ok({ agents: [{ paneKey: 'tab:leaf', state, lastAssistantMessage, updatedAt: Date.now() - ageMs }] })
 
 const gitlabIssue = (iid, labels, createdAt = '2026-11-01T00:00:00Z') => ({
@@ -2178,7 +2179,7 @@ test('review-stop falls back to the stored handle when Orca cannot list terminal
 })
 
 test('review-stop keeps a waiting reviewer as waiting past the time limit, so its question is escalated', t => {
-  for (const waitingForMs of [SETTLED_MS, 5_000]) {
+  for (const waitingForMs of [SETTLED_MS, JUST_BEGAN_MS]) {
     const { run, setState } = setup(t)
     setState({ review: { ...RUNNING, startedAt: Date.now() - 8 * 60 * 60 * 1000 - 5000 } })
     const { json } = run(['review-stop'], {
@@ -3510,7 +3511,7 @@ test('a wait that just began is not a verdict, and does not close the reviewer',
   const { run, setState } = setup(t)
   setState({ review: { ...RUNNING, startedAt: Date.now() } })
   for (const asks of ['waiting', 'blocked']) {
-    const replies = { 'orca agent list': reviewer(asks, null, 5_000), 'orca terminal show': ALIVE }
+    const replies = { 'orca agent list': reviewer(asks, null, JUST_BEGAN_MS), 'orca terminal show': ALIVE }
     const { state, final } = run(['review-wait', '--max-seconds', '0'], replies).json
     assert.deepEqual([state, final], ['working', false], asks)
     assert.match(run(['review-stop'], replies).stderr, /is working: run review-wait/, asks)
