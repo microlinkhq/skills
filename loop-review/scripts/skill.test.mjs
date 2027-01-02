@@ -183,6 +183,7 @@ test('the third fix to one rule replaces the approach, or stops for a person', (
   const third = between('## Third fix', '## Simplify loop')
   assert.match(third, /one more case in which that promise does not hold, even in another function or file/)
   assert.match(third, /the rounds Autopilot sends back included/)
+  assert.match(between('## Autopilot', '## Merge'), /Make each of those fixes as the review loop's step 2 does, its count included: a third fix to one rule goes through \[Third fix\]\(#third-fix\) here too/)
   assert.match(third, /Cases fixed in one commit are one fix, and a fix that only adds a test does not count/)
   assert.match(third, /When a finding would bring the third fix to one rule, do not patch it/)
   assert.match(third, /the simplest one that holds for all of them without naming them: do it in one place that every path goes through, check it where it is used rather than where it changes, or remove the option or the shortcut that creates the cases\. Prefer the one that deletes code/)
