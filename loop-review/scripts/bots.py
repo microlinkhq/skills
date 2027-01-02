@@ -22,7 +22,7 @@ States, one BOT line each:
   asked      a person posted its request command after its last check and after
              the head was pushed (its first check suite, else its commit time),
              and it has not answered with a rate limit, in a comment of its own or
-             by any edit of its limit notice that its edit history shows as its own
+             by an edit of its own that wrote a limit into its limit notice
   skipped    its check completed without the conclusion and title of a review
              (rate limited, skipped, paused, cancelled, failed, a usage limit),
              or it answered an ask with a rate limit
@@ -117,7 +117,7 @@ PULL_REQUEST_QUERY = ('query($owner:String!,$name:String!,$number:Int!){reposito
                       '{state headRefOid commits(last:2){nodes{commit{oid committedDate}}}}}}')
 EDITS_READ = 20
 NOTICE_QUERY = (f'query($id:ID!){{node(id:$id){{... on IssueComment{{body updatedAt '
-                f'userContentEdits(first:{EDITS_READ}){{nodes{{editedAt editor{{login}}}}}}}}}}}}')
+                f'userContentEdits(first:{EDITS_READ}){{nodes{{editedAt diff editor{{login}}}}}}}}}}}}')
 EXIT_PENDING = 3
 EXIT_BLOCKED = 2
 
@@ -214,15 +214,16 @@ def subscription_lapsed(notices):
 
 def bot_edits(comment, edits):
     bot = login_of(comment).removesuffix('[bot]')
-    return [edit['editedAt'] for edit in edits if (edit.get('editor') or {}).get('login', bot) == bot]
+    return [{'created_at': edit['editedAt'], 'body': edit.get('diff') or ''}
+            for edit in edits if (edit.get('editor') or {}).get('login', bot) == bot]
 
 
 def announced_at(notice):
-    return max(notice.get('bot_edits', ()), default=None) or notice['updated_at']
+    return max((edit['created_at'] for edit in notice.get('bot_edits', ())), default=None) or notice['updated_at']
 
 
-def bot_edits_as_replies(notices):
-    return [{**notice, 'created_at': edited_at} for notice in notices for edited_at in notice.get('bot_edits', ())]
+def limits_edited_in(login, bot, notices):
+    return limit_notices(login, bot, [{**notice, **edit} for notice in notices for edit in notice.get('bot_edits', ())])
 
 
 def remaining_wait(body, announced, moment):
@@ -296,7 +297,7 @@ def bot_state(login, reviews, comments, check_runs, previous_checks, pushed_at, 
         return {**result, 'state': 'unavailable'}
     asks = requests(comments, bot['commands'])
     ask = latest(asks, 'created_at')
-    replies = rate_limit_replies(login, [*comments, *bot_edits_as_replies(notices)], asks)
+    replies = rate_limit_replies(login, [*comments, *limits_edited_in(login, bot, notices)], asks)
     reply = latest(replies, 'created_at')
     asked_since_check = ask is not None and ask['created_at'] > max((check or {}).get('started_at') or '', pushed_at)
     answered = asked_since_check and reply is not None and answers(reply, ask)

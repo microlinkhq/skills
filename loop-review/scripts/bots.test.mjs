@@ -576,7 +576,7 @@ test('the edit history is read only for a limit notice, by its node id, newest e
   const { calls } = pullRequest45({ now: '2026-12-07T13:37:55Z' })
   const edits = calls.filter(call => call.includes('userContentEdits'))
   assert.equal(edits.length, 1)
-  assert.match(edits[0], /^api graphql -f query=.*userContentEdits\(first:\d+\)\{nodes\{editedAt editor\{login\}\}\}.* -f id=IC_kwDORAS7kM8AAAABvhBtAw$/)
+  assert.match(edits[0], /^api graphql -f query=.*userContentEdits\(first:\d+\)\{nodes\{editedAt diff editor\{login\}\}\}.* -f id=IC_kwDORAS7kM8AAAABvhBtAw$/)
   assert.equal(bots({}).calls.filter(call => call.includes('userContentEdits')).length, 0)
 })
 
@@ -933,13 +933,15 @@ test('every standing change request of the bot is dismissed, oldest first, and n
 test('CodeRabbit answers an ask by editing its limit into its first comment, so the ask is not waited for', () => {
   const ask = person('@coderabbitai review', '2027-01-02T01:29:14Z')
   const limit = { ...NOTICE_45[0], created_at: '2027-01-02T01:14:06Z', updated_at: '2027-01-02T01:29:21Z', body: '<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n**Next included review available in 44 minutes.**' }
+  const limited = editedAt => ({ ...edit(editedAt, 'coderabbitai'), diff: limit.body })
+  const summarized = editedAt => ({ ...edit(editedAt, 'coderabbitai'), diff: 'Summary of the changes, with no limit.' })
   const run = options => bots({
     headDate: '2027-01-02T01:28:00Z',
     reviews: [botReview('coderabbitai[bot]', 'CHANGES_REQUESTED', '2027-01-02T01:18:19Z', 7)],
     comments: [limit, ask],
     checks: [[coderabbit({ title: 'Review skipped: incremental reviews are disabled', started: '2027-01-02T01:28:20Z' }), bugbot()]],
     env: DEFAULT_ASK_BOTS,
-    edits: [edit('2027-01-02T01:29:21Z', 'coderabbitai'), edit('2027-01-02T01:14:06Z', 'coderabbitai')],
+    edits: [limited('2027-01-02T01:29:21Z'), summarized('2027-01-02T01:14:06Z')],
     args: [PR, '--wait', WAIT_PAST_HUNG],
     now: '2027-01-02T01:29:45Z',
     ...options
@@ -948,22 +950,24 @@ test('CodeRabbit answers an ask by editing its limit into its first comment, so 
   assert.equal(stateOf(refused.out, 'coderabbitai[bot]'), 'skipped')
   assert.match(refused.out, /^DISMISS=coderabbitai\[bot\] 7$/m)
   assert.equal(refused.checkReads, 1)
-  const ticked = run({ comments: [{ ...limit, updated_at: '2027-01-02T01:29:40Z' }, ask], edits: [edit('2027-01-02T01:29:40Z', 'Kikobeats'), edit('2027-01-02T01:29:21Z', 'coderabbitai')] })
+  const ticked = run({ comments: [{ ...limit, updated_at: '2027-01-02T01:29:40Z' }, ask], edits: [edit('2027-01-02T01:29:40Z', 'Kikobeats'), limited('2027-01-02T01:29:21Z')] })
   assert.match(ticked.out, /^DISMISS=coderabbitai\[bot\] 7$/m)
-  const announcedBefore = run({ comments: [{ ...limit, updated_at: '2027-01-02T01:28:30Z' }, ask], edits: [edit('2027-01-02T01:28:30Z', 'coderabbitai'), edit('2027-01-02T01:14:06Z', 'coderabbitai')], args: [PR] })
+  const announcedBefore = run({ comments: [{ ...limit, updated_at: '2027-01-02T01:28:30Z' }, ask], edits: [limited('2027-01-02T01:28:30Z'), summarized('2027-01-02T01:14:06Z')], args: [PR] })
   assert.equal(stateOf(announcedBefore.out, 'coderabbitai[bot]'), 'asked')
-  const tickedAfter = run({ comments: [limit, ask], edits: [edit('2027-01-02T01:29:21Z', 'Kikobeats'), edit('2027-01-02T01:28:30Z', 'coderabbitai')], args: [PR] })
+  const tickedAfter = run({ comments: [limit, ask], edits: [edit('2027-01-02T01:29:21Z', 'Kikobeats'), limited('2027-01-02T01:28:30Z')], args: [PR] })
   assert.equal(stateOf(tickedAfter.out, 'coderabbitai[bot]'), 'asked')
-  const rewrittenLater = run({ comments: [{ ...limit, updated_at: '2027-01-02T01:34:00Z' }, ask], edits: [edit('2027-01-02T01:34:00Z', 'coderabbitai'), edit('2027-01-02T01:29:21Z', 'coderabbitai'), edit('2027-01-02T01:14:06Z', 'coderabbitai')], now: '2027-01-02T01:35:00Z' })
+  const rewrittenLater = run({ comments: [{ ...limit, updated_at: '2027-01-02T01:34:00Z' }, ask], edits: [limited('2027-01-02T01:34:00Z'), limited('2027-01-02T01:29:21Z'), summarized('2027-01-02T01:14:06Z')], now: '2027-01-02T01:35:00Z' })
   assert.match(rewrittenLater.out, /^DISMISS=coderabbitai\[bot\] 7$/m)
   assert.equal(rewrittenLater.checkReads, 1)
+  const summarizedAfterTheAsk = run({ comments: [{ ...limit, updated_at: '2027-01-02T01:34:00Z' }, ask], edits: [limited('2027-01-02T01:34:00Z'), summarized('2027-01-02T01:29:21Z')], args: [PR], now: '2027-01-02T01:35:00Z' })
+  assert.equal(stateOf(summarizedAfterTheAsk.out, 'coderabbitai[bot]'), 'asked')
   const tickedWithHistoryUnread = run({ comments: [{ ...limit, updated_at: '2027-01-02T01:29:40Z' }, ask], env: { ...DEFAULT_ASK_BOTS, FAKE_FAIL_EDITS: '1' }, args: [PR] })
   assert.equal(stateOf(tickedWithHistoryUnread.out, 'coderabbitai[bot]'), 'asked')
 })
 
 test('an ask answered by an edited limit is not spent, whatever the bot edits into it later', () => {
   const asks = ['2026-12-07T13:36:00Z', '2026-12-07T13:38:00Z', '2026-12-07T13:40:00Z'].map(created => person('@coderabbitai review', created))
-  const edits = ['2026-12-07T13:40:07Z', '2026-12-07T13:38:07Z', '2026-12-07T13:36:07Z', '2026-12-07T13:35:24Z'].map(editedAt => edit(editedAt, 'coderabbitai'))
+  const edits = ['2026-12-07T13:40:07Z', '2026-12-07T13:38:07Z', '2026-12-07T13:36:07Z', '2026-12-07T13:35:24Z'].map(editedAt => ({ ...edit(editedAt, 'coderabbitai'), diff: NOTICE_45[0].body }))
   const { out } = pullRequest45({ comments: [{ ...NOTICE_45[0], updated_at: '2026-12-07T13:40:07Z' }, ...asks], edits, now: '2026-12-07T13:56:00Z' })
   assert.match(out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
 })
