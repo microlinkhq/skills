@@ -76,8 +76,9 @@ DURATION = re.compile(r'\s+(?:\([\d.]+m?s\)|\d+m?s)$')
 TITLE_PARTS = re.compile(r' [›>] ')
 TITLE = rf'({DOUBLE_QUOTED}|{SINGLE_QUOTED}|`[^`$\\]*`)'
 TEST_MODIFIERS = r'(?:\.(?:skip|todo|serial|failing|concurrent))*'
-TEST_TITLE = re.compile(rf'(?:await )?(?:test|it|describe){TEST_MODIFIERS}\(\s*{TITLE}\s*,')
-TITLE_AT_ANY_DEPTH = re.compile(rf'(?:test|it|describe)(?:\.\w+)*\(\s*{TITLE}')
+TITLED_TEST = rf'(?:test|it|describe)(?:\.\w+)*\(\s*{TITLE}'
+TEST_TITLE = re.compile(rf'(?:await )?{TITLED_TEST}')
+TITLE_AT_ANY_DEPTH = re.compile(TITLED_TEST)
 JAVASCRIPT = re.compile(r'\.[cm]?[jt]sx?$')
 FUNCTION = re.compile(
     r'(?:(?:async )?function\b\s*\*?\s*(\w+)|const (\w+) = (?:async )?(?:\((?:[^()]|\([^()]*\))*\)|\w+) =>)')
