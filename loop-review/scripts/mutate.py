@@ -200,6 +200,7 @@ def read_plan(path, tree):
         if name in names:
             raise Blocked(f'{name}: the name is used twice')
         names.add(name)
+        mutation.update(file=os.path.normpath(mutation['file']), reads=[*map(os.path.normpath, mutation['reads'])])
         if mutation['old'] == mutation['new']:
             raise Blocked(f'{name}: old and new are the same')
         if not mutation['reads']:
@@ -315,7 +316,7 @@ def is_test_loop(block):
     body = [line for line in lines[opening + 1:] if line.strip()]
     depth = min(filter(None, map(indentation, body)), default=0)
     own = [line.lstrip() for line in body if indentation(line) <= depth]
-    return all(line.startswith((')', '}', *COMMENT_STARTS)) or TEST_CALL.match(line) for line in own)
+    return all(line.startswith(COMMENT_STARTS) or CLOSING_LINE.match(line) or TEST_CALL.match(line) and not goes_on(line) for line in own)
 
 
 def only_makes_tests(block):
@@ -374,6 +375,12 @@ def names_reached_by(definitions, changed):
         reached |= more
 
 
+def names_kept(blocks, others):
+    """The names `blocks` define that `others` define too, in the order of `blocks`: one that moved may be read before it is there."""
+    kept = set(map(name_defined_by, others)) - {None}
+    return [name for name in map(name_defined_by, blocks) if name in kept]
+
+
 def words_of(block):
     return set(WORD.findall(block))
 
@@ -381,7 +388,7 @@ def words_of(block):
 def unaffected_tests(before, now):
     """The titles of the tests that a change of their file cannot reach; None when it may reach any test, of any file."""
     old, new = split_blocks(before), split_blocks(now)
-    if not any(map(title_of, new)) or statements(old) != statements(new):
+    if not any(map(title_of, new)) or statements(old) != statements(new) or names_kept(old, new) != names_kept(new, old):
         return None
     changed = set(map(name_defined_by, set(old) ^ set(new))) - {None}
     definitions = [(name_defined_by(block), words_of(block)) for block in new if name_defined_by(block)]

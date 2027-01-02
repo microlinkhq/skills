@@ -1184,3 +1184,33 @@ test('a statement on the line that closes a loop is not left out of it', () => {
   const before = NAMED_TESTS.replace('isChild(years), true)\n  })\n}', 'isChild(years), true)\n  })\n  globalThis.changed = years }')
   assert.equal(outcomeAfter(replaced('changed = years', 'changed = -years'), { before }), 'caught')
 })
+
+const AFTER_A_TEST_OF_A_LOOP = {
+  'the line that closes it': replaced('  })\n}', '  }); globalThis.changed = years\n}'),
+  'its only line': replaced(/ {2}test\(`a child of [^]*?\n {2}}\)\n}/, '  test(String(years), () => {}); globalThis.changed = years\n}')
+}
+
+for (const [where, shape] of Object.entries(AFTER_A_TEST_OF_A_LOOP)) {
+  test(`a statement after a test of a loop, on ${where}, is not left out of the loop`, () => {
+    const before = shape(NAMED_TESTS)
+    assert.notEqual(before, NAMED_TESTS)
+    assert.equal(outcomeAfter(replaced('changed = years', 'changed = -years'), { before }), 'caught')
+  })
+}
+
+test('a file of tests is the same file however the plan spells its path', () => {
+  assert.equal(outcomeAfter(IN_REACH['the test that caught it'], { file: './age.test.js' }), 'caught')
+  assert.equal(outcomeAfter(otherTest, { file: './age.test.js' }), 'carried')
+})
+
+test('definitions that change places run a mutation again', () => {
+  const isChild = 'const isChild = years => age.isChild(years)\n\n'
+  const isYoung = 'const isYoung = years => isChild(years)\n\n'
+  assert.equal(outcomeAfter(replaced(isChild + isYoung, isYoung + isChild)), 'caught')
+})
+
+test('a fix that adds a definition, or takes one no test uses away, moves none', () => {
+  const unused = 'const unused = () => 1\n'
+  assert.equal(outcomeAfter(tests => otherTest(tests) + `\n${unused}`), 'carried')
+  assert.equal(outcomeAfter(tests => otherTest(tests).replace(`\n${unused}`, ''), { before: `${NAMED_TESTS}\n${unused}` }), 'carried')
+})
