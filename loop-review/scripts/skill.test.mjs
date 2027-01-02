@@ -177,6 +177,27 @@ test('after a push the bots are read before the CI wait, and a fix does not wait
   assert.match(autopilot, /On GitLab, where `bots\.py` prints `STATUS=unsupported`, run the CI wait with `LOOP_REVIEW_TIMEOUT=240` in place of 540, and each time it ends with exit 124, read the threads before running it again: when one needs a code change, start that round instead/)
 })
 
+test('the third fix to one rule replaces the approach, or stops for a person', () => {
+  assert.match(between('## Terms', '## Progress'), /to count the fixes to one rule \(\[Third fix\]\(#third-fix\)\)/)
+  assert.match(between('## Review loop', '## Third fix'), /Before a fix, count the ones this run already made to the same rule: the third goes through \[Third fix\]\(#third-fix\)/)
+  const third = between('## Third fix', '## Simplify loop')
+  assert.match(third, /one more case in which that promise does not hold, even in another function or file/)
+  assert.match(third, /the rounds Autopilot sends back included/)
+  assert.match(between('## Autopilot', '## Merge'), /Make each of those fixes as the review loop's step 2 does, its count included: a third fix to one rule goes through \[Third fix\]\(#third-fix\) here too/)
+  assert.match(third, /Cases fixed in one commit are one fix, and a fix that only adds a test does not count/)
+  assert.match(third, /When a finding would bring the third fix to one rule, do not patch it/)
+  assert.match(third, /the simplest one that holds for all of them without naming them: do it in one place that every path goes through, check it where it is used rather than where it changes, or remove the option or the shortcut that creates the cases\. Prefer the one that deletes code/)
+  assert.match(third, /Write the promise in one sentence, and list every case found so far, this one included/)
+  assert.match(third, /Remove the patches it makes useless, and keep the test of every case, except one that tests only what the new approach removed/)
+  assert.match(third, /Commit it alone, as the review loop's step 3 does, then go on with the pass's other findings\. The count of that rule starts again at zero/)
+  assert.match(third, /Stop as BLOCKED instead, with the promise, the cases and the approach you propose, when the new approach would change a public API, drop something the pull request or its issue asks for, or leave a case unhandled/)
+  assert.match(third, /Stop the same way when the new approach needs a third fix too/)
+  assert.match(third, /The pull request can also be split: say so when the rest of it is ready without this rule/)
+  assert.match(between('## Exit', '## Push'), /- A rule needs a third fix, and its new approach is for a person to decide, or was already replaced once \(Third fix\)\./)
+  assert.match(between('## Exit', '## Push'), /A new approach that removes the patches it replaces \(Third fix\) is not this case/)
+  assert.match(skill, /\*\*Redesigned:\*\* <promise>: <the cases found> → <the new approach> in <sha>, one per line, or none \(Third fix\)/)
+})
+
 test('a wait ends with what it waits for, not after a fixed time', () => {
   const budget = between('## Token budget', '## Terms')
   assert.match(budget, /- Never wait with a fixed `sleep`: what it waits for can end, or fail, long before/)
