@@ -3498,7 +3498,7 @@ test('review-stop leaves alone a reviewer that review-wait would keep waiting fo
     const { run, setState, state, calls } = setup(t)
     setState({ review: { ...RUNNING, startedAt: Date.now() } })
     const replies = { 'orca agent list': agents, 'orca terminal show': ALIVE }
-    assert.deepEqual([run(['review-wait', '--max-seconds', '0'], replies).json.final, reviewerIs], [false, reviewerIs])
+    assert.equal(run(['review-wait', '--max-seconds', '0'], replies).json.final, false, reviewerIs)
     const { stderr } = run(['review-stop'], replies)
     assert.match(stderr, new RegExp(`the reviewer of .+ is ${reviewerIs}: run review-wait until it is final, or pass --force`))
     assert.ok(!calls().some(call => call[0] === 'orca' && call[2] === 'close'), reviewerIs)
