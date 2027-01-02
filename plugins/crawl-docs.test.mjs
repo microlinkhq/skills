@@ -83,10 +83,18 @@ test('no section promises that a crawl waits until the quota resets', () => {
   }
 })
 
-test('the SDK and HTTP sections give the same number of days that a crawl is kept', () => {
-  const { sdk, http } = texts()
-  const daysIn = text => text.match(/up to (\d+) days after the end/)[1]
-  assert.equal(daysIn(sdk), daysIn(http))
+test('every section says that a crawl is kept from its end, never from its first read', () => {
+  const kept = 'until `expiresAt`: the `ttl` of the call that started the crawl, counted from its end, or 24 hours without one'
+  assertPhrases({
+    sdk: [kept, 'never later than 30 days and 1 hour after the crawl started'],
+    http: [kept, 'never later than 30 days and 1 hour after the crawl started'],
+    mcp: ['until `expiresAt`, 24 hours after the crawl ended']
+  })
+  for (const file of skillDocs()) assert.doesNotMatch(read(file), /first read|28 days/, file)
+})
+
+test('the HTTP section says that a cursor reads only the crawl that returned it', () => {
+  assertPhrases({ http: ['or the `cursor` is of a crawl that expired'] })
 })
 
 test('every section says what can be missing from an ended crawl', () => {
@@ -115,9 +123,9 @@ test('the SDK and MCP sections name both codes of a spent quota', () => {
   for (const text of [sdk, mcp]) assert.match(text, /`ERATE` or `ECREDITS`/)
 })
 
-test('the SDK and HTTP sections say that a crawl with no page that worked is kept 24 hours', () => {
+test('the SDK and HTTP sections say how to keep the pages when the quota runs out', () => {
   const { sdk, http } = texts()
-  for (const text of [sdk, http]) assert.match(text, /A crawl where no page worked is kept 24 hours after its end/)
+  for (const text of [sdk, http]) assert.match(text, /A longer `ttl` in the first call avoids that, and so does .*webhook.* for the pages that fit in its post/)
 })
 
 test('the SDK section says what await and a loop do on a crawl with a webhook', () => {
@@ -126,7 +134,7 @@ test('the SDK section says what await and a loop do on a crawl with a webhook', 
 })
 
 test('the SDK section does not date a running crawl with expiresAt', () => {
-  assert.match(texts().sdk, /the crawl is kept, at least 24 hours after its end/)
+  assert.match(texts().sdk, /the crawl is kept until its `expiresAt`/)
 })
 
 test('the MCP section tells a cut page from cut pages by the cursor field', () => {

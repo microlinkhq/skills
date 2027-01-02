@@ -187,7 +187,7 @@ Every other parameter runs on each page, such as `data.markdown.attr=markdown`. 
   "truncated": false,
   "disallowed": 0,
   "endedAt": "2026-12-30T04:46:31.615Z",
-  "expiresAt": "2026-12-31T05:10:02.114Z"
+  "expiresAt": "2026-12-31T04:46:31.615Z"
 }
 ```
 
@@ -200,10 +200,10 @@ Every other parameter runs on each page, such as `data.markdown.attr=markdown`. 
 - With `crawl.depth`, `total` is final only in the `200`, which has `endedAt`: `completed` plus `failed` can reach it in a `202` with more pages to come. `truncated` is `true` when `crawl.limit` or a limit of the API left a page or a link out, when `errors` names a part that could not be listed, when the links of a page were lost, or when the crawl stopped before it followed them, never because of `crawl.depth`
 - With `crawl.depth`, each page is 1 request and its links cost nothing more. A page already cached by an ordinary request is read again. `pages` come by round, then depth, then address
 - A site that makes endless addresses that look exactly like its own sections can take most of `crawl.limit`: leave them out with `crawl.exclude`
-- The pages can be read until `expiresAt`: 24 hours after the first read, or up to 28 days after the end if nobody reads them. A crawl where no page worked is kept 24 hours after its end. There is no fresh run while one is kept
-- When the quota runs out, read the crawl with `crawl.start=false` once there is quota again. It can expire before the quota resets: then the same call without `crawl.start=false` starts it again and pays for every page. `detach.webhook` avoids that for the pages that fit in its post
+- The pages can be read until `expiresAt`: the `ttl` of the call that started the crawl, counted from its end, or 24 hours without one. Reading them, a webhook or a later call with another `ttl` does not move it, and it is never later than 30 days and 1 hour after the crawl started. There is no fresh run while one is kept. After that, the same call starts a new crawl and pays for it
+- When the quota runs out, read the crawl with `crawl.start=false` once there is quota again. It can expire before the quota resets: then the same call without `crawl.start=false` starts it again and pays for every page. A longer `ttl` in the first call avoids that, and so does `detach.webhook` for the pages that fit in its post
 - `detach.webhook` gets one post when it ends, with a `cursor` when the pages do not fit. It needs a key. A running crawl keeps the webhook it started with: another one is `EINVALQUERY`
-- `ECRAWLNOTFOUND` (404): with `crawl.start=false` or a `cursor`, there is no crawl to read. `ECRAWLQUEUE` (503): send the same call again after `retry-after`
+- `ECRAWLNOTFOUND` (404): with `crawl.start=false` or a `cursor`, there is no crawl to read, or the `cursor` is of a crawl that expired, even when the same crawl ran again: read the new one from its first page. `ECRAWLQUEUE` (503): send the same call again after `retry-after`
 
 ## network
 
