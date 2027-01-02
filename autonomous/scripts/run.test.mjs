@@ -3490,13 +3490,18 @@ test('the saved reviewer lasts as long as its run', t => {
   assert.equal(reviewerAfter('scope', '--all'), 'claude')
 })
 
-test('review-stop leaves a reviewer that works again alone', t => {
-  const { run, setState, state, calls } = setup(t)
-  setState({ review: { ...RUNNING, startedAt: Date.now() } })
-  const { stderr } = run(['review-stop'], { 'orca agent list': reviewer('working'), 'orca terminal show': ALIVE })
-  assert.match(stderr, /the reviewer of .+ is working: run review-wait until it is final, or pass --force/)
-  assert.ok(!calls().some(call => call[0] === 'orca' && call[2] === 'close'))
-  assert.equal(onlyReview(state()).terminal, 'term_1')
+test('review-stop leaves alone a reviewer that review-wait would keep waiting for', t => {
+  const notFinal = { working: reviewer('working'), idle: reviewer('done', 'Pushed the fix.'), starting: ok({ agents: [] }) }
+  for (const [reviewerIs, agents] of Object.entries(notFinal)) {
+    const { run, setState, state, calls } = setup(t)
+    setState({ review: { ...RUNNING, startedAt: Date.now() } })
+    const replies = { 'orca agent list': agents, 'orca terminal show': ALIVE }
+    assert.deepEqual([run(['review-wait', '--max-seconds', '0'], replies).json.final, reviewerIs], [false, reviewerIs])
+    const { stderr } = run(['review-stop'], replies)
+    assert.match(stderr, new RegExp(`the reviewer of .+ is ${reviewerIs}: run review-wait until it is final, or pass --force`))
+    assert.ok(!calls().some(call => call[0] === 'orca' && call[2] === 'close'), reviewerIs)
+    assert.equal(onlyReview(state()).terminal, 'term_1', reviewerIs)
+  }
 })
 
 test('a wait that just began is not a verdict, and does not close the reviewer', t => {

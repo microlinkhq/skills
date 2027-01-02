@@ -1343,6 +1343,7 @@ const liveTerminal = review => {
 }
 
 const NEVER_STARTED = new Set(['launch-failed'])
+const MAY_STILL_WORK = new Set(['working', 'starting', 'idle'])
 
 const reviewToStop = (state, url) => {
   if (state.stopped) throw new Failure(`the review of ${state.stopped.url} is already stopped: act on it, then run review-done`)
@@ -1366,8 +1367,8 @@ const reviewStop = (url, { 'abandon-launch': abandon, force }) => {
   if (status.state === 'launching' && !abandon) {
     throw new Failure(`the reviewer of ${review.url} may still be starting: run review-wait until it is final first`)
   }
-  if (status.state === 'working' && !status.timedOut && !force) {
-    throw new Failure(`the reviewer of ${review.url} is working: run review-wait until it is final, or pass --force to close its tab and lose what it did not commit`)
+  if (MAY_STILL_WORK.has(status.state) && !status.timedOut && !force) {
+    throw new Failure(`the reviewer of ${review.url} is ${status.state}: run review-wait until it is final, or pass --force to close its tab and lose what it did not commit`)
   }
   const current = readState(stateFile).running[review.url]
   const alive = !current.pending && status.state !== 'gone'
