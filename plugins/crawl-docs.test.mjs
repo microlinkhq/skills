@@ -85,10 +85,10 @@ test('no section promises that a crawl waits until the quota resets', () => {
 
 test('every section says that a crawl is kept from its end, never from its first read', () => {
   const kept = 'until `expiresAt`: the `ttl` of the call that started the crawl, counted from its end, or 24 hours without one'
-  const fixed = ['never later than 30 days and 1 hour after the crawl started', 'Reading them, a webhook or a later call with another `ttl` does not move it']
+  const setByFirstCall = ['never later than 30 days and 1 hour after the crawl started', 'Reading them, a webhook or a later call with another `ttl` does not move it']
   assertPhrases({
-    sdk: [kept, ...fixed, 'After that, it starts a new crawl and pays for it', 'never more than half the `ttl`'],
-    http: [kept, ...fixed, 'After that, the same call starts a new crawl and pays for it'],
+    sdk: [kept, ...setByFirstCall, 'After that, it starts a new crawl and pays for it'],
+    http: [kept, ...setByFirstCall, 'After that, the same call starts a new crawl and pays for it'],
     mcp: ['until `expiresAt`, 24 hours after the crawl ended. Reading them does not move it', 'the crawl is kept until 24 hours after its end']
   })
   for (const file of skillDocs()) assert.doesNotMatch(read(file), /after the first read|28 days after the end/, file)
@@ -130,6 +130,10 @@ test('the SDK and MCP sections name both codes of a spent quota', () => {
 test('the SDK and HTTP sections say how to keep the pages when the quota runs out', () => {
   const { sdk, http } = texts()
   for (const text of [sdk, http]) assert.match(text, /A `ttl` in the first call that outlasts the wait avoids that, and so does .*webhook.* for the pages that fit in its post\. Both need a key/)
+})
+
+test('the SDK section bounds the wait between checks by the ttl', () => {
+  assertPhrases({ sdk: ['never more than half the `ttl`'] })
 })
 
 test('the SDK section says that a longer ttl needs a key', () => {
