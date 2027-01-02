@@ -379,7 +379,7 @@ test('reviewerState measures a pause from the reviewer\'s last update, not from 
 
 test('reviewerState tells a closed reviewer apart and passes Orca\'s own states through', () => {
   assert.equal(stateOf([], 5, false).state, 'gone')
-  assert.equal(stateOf([{ paneKey: 'p', state: 'waiting', lastAssistantMessage: null }], 5).state, 'waiting')
+  assert.equal(stateOf([{ paneKey: 'p', state: 'waiting', lastAssistantMessage: null }], 60).state, 'waiting')
   assert.equal(stateOf([{ paneKey: 'p', state: 'working', lastAssistantMessage: null }], 5).state, 'working')
 })
 

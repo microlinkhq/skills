@@ -43,6 +43,8 @@ const LOOP_REVIEW_SKILL = 'loop-review'
 const REVIEW_STATUS = /\*\*Status:\*\*\s*(DONE|BLOCKED)\b/
 const REVIEW_AUTOPILOT = /\*\*Autopilot:\*\*\s*([^\n]+)/
 const LIVE_AGENT_STATES = new Set(['working', 'waiting', 'blocked'])
+const NEEDS_A_PERSON = new Set(['waiting', 'blocked'])
+const PASSING_WAIT_SECONDS = 60
 
 export const MAX_REVIEWS_PER_PULL_REQUEST = 3
 export const REVIEW_CAP_SECONDS = 8 * 60 * 60
@@ -353,11 +355,12 @@ export const reviewerState = ({ agents, review, terminalAlive, now }) => {
   }
   const report = agent.lastAssistantMessage ?? null
   const parsed = parseReport(report)
-  if (agent.state !== 'done') return { state: agent.state, report, ...parsed, ...timing }
+  const idle = secondsBetween(agent.updatedAt ?? review.startedAt, now)
+  const isPassingWait = NEEDS_A_PERSON.has(agent.state) && idle < PASSING_WAIT_SECONDS
+  if (agent.state !== 'done') return { state: isPassingWait ? 'working' : agent.state, report, ...parsed, ...timing }
   if (parsed.status) return { state: 'done', report, ...parsed, ...timing }
   if (asksAQuestion(report)) return { state: 'waiting', report, ...parsed, ...timing }
   if (report === null && elapsed <= STUCK_STARTING_SECONDS) return { state: 'starting', report, ...parsed, ...timing }
-  const idle = secondsBetween(agent.updatedAt ?? review.startedAt, now)
   return { state: idle > STALLED_IDLE_SECONDS ? 'stalled' : 'idle', report, ...parsed, ...timing }
 }
 
