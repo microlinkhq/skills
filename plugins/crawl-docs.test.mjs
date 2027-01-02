@@ -57,7 +57,7 @@ test('every section says that a changed option names another crawl, which only a
   assertPhrases({
     sdk: ['any other change names another crawl, which a call without `start: false` starts and pays for'],
     http: ['Any other change names another crawl: a call without `crawl.start=false` starts it, and pays for every page'],
-    mcp: ['Only `start`, `pageSize` and `cursor` can change: any other change names another crawl, which a call without `start: false` starts and pays for']
+    mcp: ['Only `start`, `pageSize`, `cursor` and `ttl` can change: any other change names another crawl, which a call without `start: false` starts and pays for']
   })
 })
 
@@ -90,7 +90,7 @@ test('every section says that a crawl is kept from its end, never from its first
   assertPhrases({
     sdk: [kept, ...setByFirstCall, 'Until then the same call gives the same pages, and there is no way to ask for new ones', 'After that, the same call without `start: false` starts a new crawl and pays for it'],
     http: [kept, ...setByFirstCall, 'There is no fresh run while one is kept', 'After that, the same call without `crawl.start=false` starts a new crawl and pays for it'],
-    mcp: ['until `expiresAt`, 24 hours after the end of a crawl that this tool started. Reading them does not move it', 'One that another client started with a `ttl` is kept for that `ttl`: read `expiresAt`', 'Until then the same call gives the same pages', 'this call paid for no page', 'a crawl that this tool started is kept until 24 hours after its end']
+    mcp: ['until `expiresAt`: the `ttl` of the call that started the crawl, counted from its end, or 24 hours without one', 'never later than 30 days and 1 hour after the crawl started', 'Until then the same call gives the same pages', 'this call paid for no page', 'A `ttl` in the first call that outlasts the wait avoids that', '`ttl` (how long the pages are kept, such as `7d`, new in 4.5.0, needs a key)']
   })
   for (const file of skillDocs()) assert.doesNotMatch(read(file), /after the first read|28 days after the end/, file)
   const { sdk, http, mcp } = texts()
@@ -182,6 +182,24 @@ test('the SDK and HTTP sections keep the one-page limit of a site without a site
     http: ['Without `crawl.depth`, when no sitemap could be read', 'send `crawl.depth` of `2` or more, since `1` only adds the page at `url`'],
     mcp: ['Set it in the first call when the site has no sitemap (2 or more)', 'Without a sitemap, the pages that `url` links to are the first level, so 1 reads no further']
   })
+})
+
+test('the MCP texts say how to keep a crawl for longer', () => {
+  assertPhrases({
+    mcp: [
+      'Reading them or a later call with another `ttl` does not move it',
+      'When the user will come back to the pages later, set `ttl` in the first call',
+      'Some plans allow less than 30 days, so give the user the `expiresAt` of the ended answer',
+      'the crawl is kept for its `ttl` after it ends, 24 hours without one'
+    ],
+    mcpLine: [
+      'To read the pages more than 24 hours after the crawl ends, pass `ttl` in the first call (from 4.5.0, with a key)',
+      'It does not extend a crawl that already ended, and some plans allow less, so give the user the `expiresAt` of the ended answer'
+    ]
+  })
+  const skill = read('microlink-mcp/SKILL.md')
+  assert.ok(skill.includes('`microlink_crawl` only `ttl`'))
+  assert.ok(skill.includes('`crawl(url, { limit, depth, ttl })`'))
 })
 
 test('every text that lists the options of a crawl has `depth`', () => {
