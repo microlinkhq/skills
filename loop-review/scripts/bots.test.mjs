@@ -929,3 +929,34 @@ test('every standing change request of the bot is dismissed, oldest first, and n
   const { out } = bots({ reviews, comments, checks: [[limitedCodeRabbit, bugbot()]], env: DEFAULT_ASK_BOTS })
   assert.match(out, /^DISMISS=coderabbitai\[bot\] 3 4$/m)
 })
+
+test('CodeRabbit answers an ask by editing its limit into its first comment, so the ask is not waited for', () => {
+  const ask = person('@coderabbitai review', '2027-01-02T01:29:14Z')
+  const limit = { ...NOTICE_45[0], created_at: '2027-01-02T01:14:06Z', updated_at: '2027-01-02T01:29:21Z', body: '<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n**Next included review available in 44 minutes.**' }
+  const run = options => bots({
+    headDate: '2027-01-02T01:28:00Z',
+    reviews: [botReview('coderabbitai[bot]', 'CHANGES_REQUESTED', '2027-01-02T01:18:19Z', 7)],
+    comments: [limit, ask],
+    checks: [[coderabbit({ title: 'Review skipped: incremental reviews are disabled', started: '2027-01-02T01:28:20Z' }), bugbot()]],
+    env: DEFAULT_ASK_BOTS,
+    args: [PR, '--wait', WAIT_PAST_HUNG],
+    now: '2027-01-02T01:29:45Z',
+    ...options
+  })
+  const refused = run()
+  assert.equal(stateOf(refused.out, 'coderabbitai[bot]'), 'skipped')
+  assert.match(refused.out, /^DISMISS=coderabbitai\[bot\] 7$/m)
+  assert.equal(refused.checkReads, 1)
+  const ticked = run({ comments: [{ ...limit, updated_at: '2027-01-02T01:29:40Z' }, ask], edits: [edit('2027-01-02T01:29:40Z', 'Kikobeats'), edit('2027-01-02T01:29:21Z', 'coderabbitai')] })
+  assert.match(ticked.out, /^DISMISS=coderabbitai\[bot\] 7$/m)
+  const announcedBefore = run({ comments: [{ ...limit, updated_at: '2027-01-02T01:28:30Z' }, ask], args: [PR] })
+  assert.equal(stateOf(announcedBefore.out, 'coderabbitai[bot]'), 'asked')
+  const tickedAfter = run({ comments: [limit, ask], edits: [edit('2027-01-02T01:29:21Z', 'Kikobeats'), edit('2027-01-02T01:28:30Z', 'coderabbitai')], args: [PR] })
+  assert.equal(stateOf(tickedAfter.out, 'coderabbitai[bot]'), 'asked')
+})
+
+test('an ask answered by an edited limit is not spent', () => {
+  const asks = ['2026-12-07T13:36:00Z', '2026-12-07T13:38:00Z'].map(created => person('@coderabbitai review', created))
+  const { out } = pullRequest45({ comments: [{ ...NOTICE_45[0], updated_at: '2026-12-07T13:38:07Z' }, ...asks], now: '2026-12-07T13:56:00Z' })
+  assert.match(out, /^ASK=coderabbitai\[bot\] @coderabbitai review$/m)
+})
