@@ -179,11 +179,11 @@ test('after a push the bots are read before the CI wait, and a fix does not wait
 
 test('a wait ends with what it waits for, not after a fixed time', () => {
   const budget = between('## Token budget', '## Terms')
-  assert.match(budget, /- Never wait with a fixed `sleep`/)
-  assert.match(budget, /Run tests, installs and builds in the foreground, through `run\.sh` with the host's longest command timeout/)
-  assert.match(budget, /Wait for CI with `run\.sh ci` and for the bots with `bots\.py --wait`/)
-  assert.match(budget, /For anything else, .* run one loop, `LOOP_REVIEW_TIMEOUT=540 <skill-dir>\/scripts\/run\.sh wait bash -c '<loop>'`/)
+  assert.match(budget, /- Never wait with a fixed `sleep`: what it waits for can end, or fail, long before/)
+  assert.match(budget, /Run tests, installs and builds through `run\.sh`, and run them and every wait in the foreground with the host's longest command timeout/)
+  assert.match(budget, /Wait for CI with `run\.sh ci` and for the bots with `bots\.py --wait`, as Autopilot says/)
+  assert.match(budget, /For anything else, such as a release or a merge, run one loop, `LOOP_REVIEW_TIMEOUT=540 <skill-dir>\/scripts\/run\.sh wait bash -c '<loop>'`/)
   assert.match(budget, /checks the condition every 10 to 30 seconds and exits 0 as soon as it holds, or 1 as soon as it can no longer hold/)
-  assert.match(budget, /Run it again when it ends with exit 124/)
+  assert.match(budget, /Run it again when it ends with exit 124, inside the cap Autopilot or Merge sets for that wait, or 60 minutes in all when neither does/)
   assert.match(budget, /The only fixed waits are those whose length is known: a rate limit that names its seconds, and the ones this skill writes as `run\.sh wait sleep`/)
 })
